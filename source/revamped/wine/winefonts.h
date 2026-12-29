@@ -5,6 +5,7 @@
 #pragma once
 
 #include "winegaps.h"
+#include "qtstartup.h"
 
 #include <QFont>
 #include <QFontDatabase>
@@ -49,11 +50,16 @@ inline QString sansFamily()
       return QString();
     }
 
-    QString chosen;
+    // Use real Segoe UI above when available, otherwise prefer the system
+    // sans face on Linux before falling back to Wine's bundled fonts.
+    QString chosen = nativeWine() ? notoSans() : QString();
     for (const QString& candidate :
          {QStringLiteral("Tahoma"), QStringLiteral("Arial"),
           QStringLiteral("Liberation Sans"), QStringLiteral("DejaVu Sans"),
           QStringLiteral("Noto Sans")}) {
+      if (!chosen.isEmpty()) {
+        break;
+      }
       if (QFontDatabase::hasFamily(candidate)) {
         chosen = candidate;
         break;
@@ -85,7 +91,7 @@ inline QString sansFamilyRule()
   if (family.isEmpty()) {
     return QString();
   }
-  return QStringLiteral("\nQWidget, QLabel#pageTitle { font-family: \"%1\"; }\n")
+  return QStringLiteral("\nQWidget, QMenu, QToolTip, QLabel#pageTitle { font-family: \"%1\"; }\n")
       .arg(family);
 }
 

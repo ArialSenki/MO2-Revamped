@@ -1327,6 +1327,97 @@ void scriptExtenderOffer()
     QTest::qWait(80);
     CHECK(d.titles.isEmpty());
   }
+  // in no game folder, but in a mod's Root folder
+  {
+    World w("extender-root");
+    auto extender    = std::make_shared<Extender>();
+    extender->loader = "skse64_loader.exe";
+    w.plugins.gameFeatures().features.push_back(extender);
+    addProgram(w, "Game");
+    const QString loader = w.instance + "/mods/SKSE64/Root/skse64_loader.exe";
+    QDir().mkpath(QFileInfo(loader).absolutePath());
+    QFile file(loader);
+    CHECK(file.open(QIODevice::WriteOnly));
+    file.close();
+    ModInfo::updateFromDisc(w.instance + "/mods", *w.core, false, 1);
+    kit::write(w.instance + "/profiles/Default/modlist.txt", "-SKSE64\r\n");
+    w.profile->refreshModStatus();
+    w.core->executables.setExecutable(
+        Executable().title("SKSE").binaryInfo(QFileInfo(loader)));
+    MainWindow& win = w.open();
+    {
+      // still listed, but its mod is off
+      Dialogs none;
+      win.show();
+      emit w.core->directoryStructureReady();
+      QTest::qWait(80);
+      CHECK(none.titles.isEmpty());
+    }
+    w.profile->setModEnabled(ModInfo::getIndex("SKSE64"), true);
+    Dialogs d({press("Use skse64")});
+    emit w.core->directoryStructureReady();
+    waitFor([&] { return d.done(); }, 3000);
+    CHECK(child<QComboBox>(win, "executablesListBox")->currentText() == "SKSE");
+  }
+  // in Overwrite's Root folder, which is always in use
+  {
+    World w("extender-overwrite");
+    auto extender    = std::make_shared<Extender>();
+    extender->loader = "skse64_loader.exe";
+    w.plugins.gameFeatures().features.push_back(extender);
+    addProgram(w, "Game");
+    const QString loader = w.instance + "/overwrite/Root/skse64_loader.exe";
+    kit::write(loader);
+    w.core->executables.setExecutable(
+        Executable().title("SKSE").binaryInfo(QFileInfo(loader)));
+    MainWindow& win = w.open();
+    Dialogs d({press("Use skse64")});
+    win.show();
+    emit w.core->directoryStructureReady();
+    waitFor([&] { return d.done(); }, 3000);
+    CHECK(child<QComboBox>(win, "executablesListBox")->currentText() == "SKSE");
+  }
+  // its mod switched on while MO2 runs: listed and offered at once, no refresh needed
+  {
+    World w("extender-switched-on");
+    auto extender    = std::make_shared<Extender>();
+    extender->loader = "skse64_loader.exe";
+    w.plugins.gameFeatures().features.push_back(extender);
+    addProgram(w, "Game");
+    const QString mods = w.instance + "/mods";
+    kit::write(mods + "/SKSE64/Root/skse64_loader.exe");
+    kit::write(mods + "/Textures/textures/a.dds");
+    ModInfo::updateFromDisc(mods, *w.core, false, 1);
+    kit::write(w.instance + "/profiles/Default/modlist.txt", "-SKSE64\r\n-Textures\r\n");
+    w.profile->refreshModStatus();
+    w.game.m_executables = {
+        MOBase::ExecutableInfo("SKSE", QFileInfo(w.root + "/game/skse64_loader.exe"))};
+    MainWindow& win = w.open();
+    auto* programs  = child<QComboBox>(win, "executablesListBox");
+    const int skse     = static_cast<int>(ModInfo::getIndex("SKSE64"));
+    const int textures = static_cast<int>(ModInfo::getIndex("Textures"));
+    QStandardItemModel rows(static_cast<int>(ModInfo::getNumMods()) + 1, 1);
+    {
+      Dialogs none;
+      win.show();
+      emit w.core->directoryStructureReady();
+      QTest::qWait(60);
+      // a mod without a Root folder, one still off and a row of no mod
+      w.profile->setModEnabled(textures, true);
+      emit w.core->mods.modStatesChanged({rows.index(textures, 0), rows.index(skse, 0),
+                                          rows.index(rows.rowCount() - 1, 0),
+                                          QModelIndex()});
+      QTest::qWait(60);
+      CHECK(none.titles.isEmpty() && programs->findText("SKSE") < 0);
+    }
+    w.profile->setModEnabled(skse, true);
+    Dialogs d({press("Use skse64")});
+    // (more rows after it need no second look)
+    emit w.core->mods.modStatesChanged({rows.index(skse, 0), rows.index(textures, 0)});
+    waitFor([&] { return d.done(); }, 3000);
+    CHECK(d.titles == QStringList({"Start the game with skse64?"}));
+    CHECK(programs->currentText() == "SKSE");
+  }
   // used: Run starts the loader
   {
     World w("extender-used");
@@ -1592,4 +1683,71 @@ void windowDrops()
   label->setToolTip("managed archives");
   QMetaObject::invokeMethod(label, "linkHovered", Qt::DirectConnection,
                             Q_ARG(QString, QString("#")));
+}
+
+// "Deployed" next to Run, and giving the game folder back from there
+void deployedSign()
+{
+  World w("deployed");
+  MainWindow& win = w.open();
+  CHECK(mw::called("dashboard not deployed"));
+  w.core->deployedNow = true;
+  emit w.core->deploymentStateChanged(true);
+  CHECK(mw::called("dashboard deployed"));
+  auto* dashboard = win.findChild<FluentDashboard*>();
+  CHECK(dashboard != nullptr);
+  if (dashboard == nullptr) {
+    return;
+  }
+  // refused while a program still runs: why is told
+  QStringList told;
+  Dialogs d({[&](QDialog* dlg) {
+    told << dlg->windowTitle() << qobject_cast<QMessageBox*>(dlg)->text();
+    dlg->accept();
+  }});
+  dashboard->deployedButton()->click();
+  CHECK(mw::called("give back now"));
+  CHECK(d.done() && told == QStringList({"Not given back yet", "still running"}));
+}
+
+// the game folder against Steam's lists, from the tools menu; only for a Steam game
+void gameFilesWindow()
+{
+  const auto entry = [](MainWindow& win) -> QAction* {
+    QMenu* tools = act(win, "actionTool")->menu();
+    emit tools->aboutToShow();
+    for (QAction* a : tools->actions()) {
+      if (a->text().startsWith("Check the game's files")) {
+        return a;
+      }
+    }
+    return nullptr;
+  };
+  {
+    World w("gamefiles-none");
+    CHECK(entry(w.open()) == nullptr);
+  }
+  for (const QString& data : {QString("/Data"), QString()}) {
+    World w(data.isEmpty() ? "gamefiles-root" : "gamefiles-data");
+    w.game.m_dir  = w.root + "/steamapps/common/Game";
+    w.game.m_data = data;
+    QDir().mkpath(w.game.m_dir + "/Data");
+    MainWindow& win = w.open();
+    QAction* files  = entry(win);
+    CHECK(files != nullptr);
+    if (files == nullptr) {
+      return;
+    }
+    QStringList titles;
+    Dialogs d({[&](QDialog* dlg) {
+      auto* title = dlg->findChild<QLabel*>("instanceDetailName");
+      QTest::qWaitFor([&] { return !title->text().startsWith("Checking"); }, 10000);
+      titles << title->text();
+      press("Close")(dlg);
+    }});
+    files->trigger();
+    waitFor([&] { return d.done(); }, 10000);
+    QTest::qWait(30);
+    CHECK(titles == QStringList({"This game can't be checked"}));
+  }
 }

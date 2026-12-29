@@ -539,7 +539,6 @@ TextEditorToolbar::TextEditorToolbar(TextEditor& editor)
 
   auto* layout = new QHBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
-  layout->setAlignment(Qt::AlignLeft);
 
   auto* b = new QToolButton;
   b->setDefaultAction(m_save);
@@ -553,7 +552,7 @@ TextEditorToolbar::TextEditorToolbar(TextEditor& editor)
   b->setDefaultAction(m_explore);
   layout->addWidget(b);
 
-  layout->addWidget(m_path);
+  layout->addWidget(m_path, 1);
 
   QObject::connect(&m_editor, &TextEditor::modified, [&](bool b) {
     onTextModified(b);
@@ -584,6 +583,7 @@ void TextEditorToolbar::onLoaded(const QString& path)
   m_wordWrap->setEnabled(hasDoc);
   m_path->setEnabled(hasDoc);
   m_path->setText(QDir::toNativeSeparators(path));
+  m_path->setToolTip(m_path->text());
   m_path->setCursorPosition(0);
 }
 

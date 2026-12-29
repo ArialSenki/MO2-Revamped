@@ -41,7 +41,6 @@ private:
 
   DWORD GetFile(const WCHAR* szUrl, const CHAR* szFileName);
   void getSettings(const std::filesystem::path& file);
-  std::string getOldDefaultRepoUrl(loot::GameId gameType);
   std::optional<std::string> GetLocalFolder(const toml::table& table);
   bool IsNehrim(const toml::table& table);
   bool IsEnderal(const toml::table& table, const std::string& expectedLocalFolder);

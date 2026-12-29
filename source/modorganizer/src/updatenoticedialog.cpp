@@ -259,8 +259,9 @@ UpdateNoticeDialog::UpdateNoticeDialog(
 
   auto* body = new QHBoxLayout;
   body->setSpacing(8);
-  body->addWidget(createListCard(currentVersion));
-  body->addWidget(createDetailsCard(settings), 1);
+  // Give the actions room before the version list reaches its usual width.
+  body->addWidget(createListCard(currentVersion), 3);
+  body->addWidget(createDetailsCard(settings), 7);
   layout->addLayout(body, 1);
 
   // Remind me later closes; Esc and the title bar do the same
@@ -285,7 +286,8 @@ QWidget* UpdateNoticeDialog::createListCard(const QString& currentVersion)
   auto* card = new QFrame(this);
   card->setObjectName(QStringLiteral("updateListCard"));
   card->setProperty("fluentCard", true);
-  card->setFixedWidth(280);
+  card->setMinimumWidth(178);
+  card->setMaximumWidth(280);
 
   auto* layout = new QVBoxLayout(card);
   layout->setContentsMargins(8, 10, 8, 8);

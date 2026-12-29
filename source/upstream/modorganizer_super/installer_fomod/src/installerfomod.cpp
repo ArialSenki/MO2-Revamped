@@ -12,6 +12,8 @@
 #include <utility.h>
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QPushButton>
 #include <QImageReader>
 #include <QStringList>
@@ -224,7 +226,22 @@ InstallerFomod::install(GuessedValue<QString>& modName,
   }
 
   auto installerFiles = buildFomodTree(tree);
-  if (manager()->extractFiles(installerFiles).size() == installerFiles.size()) {
+  const auto extracted = manager()->extractFiles(installerFiles);
+  if (extracted.size() == installerFiles.size()) {
+    // The manager owns a different temporary directory for each installation.
+    // Keep the archive prefix separate: updateTree still needs relative names.
+    QString moduleConfig;
+    for (const auto& path : extracted) {
+      const QFileInfo file(path);
+      if (file.isAbsolute() &&
+          file.fileName().compare("ModuleConfig.xml", Qt::CaseInsensitive) == 0) {
+        moduleConfig = file.absoluteFilePath();
+        break;
+      }
+    }
+    if (moduleConfig.isEmpty()) {
+      return IPluginInstaller::RESULT_FAILED;
+    }
     // the notice below is for an installer that can't be read; what goes
     // wrong once it runs is reported as before
     bool read = false;
@@ -235,7 +252,7 @@ InstallerFomod::install(GuessedValue<QString>& modName,
       // MO2 Revamped: over MO2's window, not parentless (it could open
       // behind MO2 and had a taskbar button of its own)
       FomodInstallerDialog dialog(
-          this, modName, fomodPath,
+          this, modName, fomodPath, moduleConfig,
           std::bind(&InstallerFomod::fileState, this, std::placeholders::_1),
           parentWidget());
       dialog.initData(m_MOInfo);

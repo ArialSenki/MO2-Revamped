@@ -278,7 +278,7 @@ bool confirmRestartAsAdmin(QWidget* parent, const SpawnParameters& sp)
       "This program is requesting to run as administrator but Mod Organizer "
       "itself is not running as administrator. Running programs as administrator "
       "is typically unnecessary as long as the game and Mod Organizer have been "
-      "installed outside \"Program Files\".\r\n\r\n"
+      "installed outside \"Program Files\".\n\n"
       "You can restart Mod Organizer as administrator and try launching the "
       "program again.");
 
@@ -330,7 +330,7 @@ QMessageBox::StandardButton confirmRestartAsAdminForSteam(QWidget* parent,
   const auto content  = QObject::tr(
       "Running Steam as administrator is typically unnecessary and can cause "
        "problems when Mod Organizer itself is not running as administrator."
-       "\r\n\r\n"
+       "\n\n"
        "You can restart Mod Organizer as administrator and try launching the "
        "program again.");
 
@@ -1083,16 +1083,6 @@ QString quoteArgument(const QString& argument)
   }
 
   return "\"" + argument + QString(backslashes, '\\') + "\"";
-}
-
-QString joinArguments(const QStringList& arguments)
-{
-  QStringList quoted;
-  for (const auto& a : arguments) {
-    quoted.append(quoteArgument(a));
-  }
-
-  return quoted.join(" ");
 }
 
 }  // namespace spawn

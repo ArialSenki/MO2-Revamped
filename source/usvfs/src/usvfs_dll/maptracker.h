@@ -133,7 +133,9 @@ class RerouteW
   bool m_PathCreated{false};
   bool m_NewReroute{false};
 
-  RedirectionTree::NodePtrT m_FileNode;
+  // the path is a file in the tree. No node is kept: the tree may move to another
+  // shared memory block while the object lives, which unmaps the one it was in
+  bool m_FoundFile{false};
 
 public:
   RerouteW() = default;
@@ -142,7 +144,7 @@ public:
       : m_Buffer(std::move(reference.m_Buffer)),
         m_RealPath(std::move(reference.m_RealPath)), m_Rerouted(reference.m_Rerouted),
         m_PathCreated(reference.m_PathCreated), m_NewReroute(reference.m_NewReroute),
-        m_FileNode(std::move(reference.m_FileNode))
+        m_FoundFile(reference.m_FoundFile)
   {
     m_FileName           = reference.m_FileName != nullptr ? m_Buffer.c_str() : nullptr;
     reference.m_FileName = nullptr;
@@ -156,7 +158,7 @@ public:
     m_PathCreated = reference.m_PathCreated;
     m_NewReroute  = reference.m_NewReroute;
     m_FileName    = reference.m_FileName != nullptr ? m_Buffer.c_str() : nullptr;
-    m_FileNode    = std::move(reference.m_FileNode);
+    m_FoundFile   = reference.m_FoundFile;
     return *this;
   }
 
@@ -172,10 +174,7 @@ public:
   bool newReroute() const { return m_NewReroute; }
 
   /// whether the path was found in the tree as a file rather than a directory
-  bool foundFileNode() const
-  {
-    return m_FileNode.get() != nullptr && !m_FileNode->isDirectory();
-  }
+  bool foundFileNode() const { return m_FoundFile; }
 
   void insertMapping(const HookContext::Ptr& context, bool directory = false)
   {
@@ -196,7 +195,7 @@ public:
           "mapping file in vfs: {}, {}",
           shared::string_cast<std::string>(m_RealPath, shared::CodePage::UTF8),
           shared::string_cast<std::string>(m_FileName, shared::CodePage::UTF8));
-      m_FileNode = context->redirectionTable().addFile(
+      context->redirectionTable().addFile(
           m_RealPath, RedirectionDataLocal(shared::string_cast<std::string>(
                           m_FileName, shared::CodePage::UTF8)));
 
@@ -227,8 +226,10 @@ public:
       addToDelete = true;
 
     if (wasRerouted()) {
-      if (m_FileNode.get())
-        m_FileNode->removeFromTree();
+      const auto node = readContext->redirectionTable()->findNodeUtf8(
+          shared::string_cast<std::string>(m_RealPath, shared::CodePage::UTF8));
+      if (node.get())
+        node->removeFromTree();
       else
         spdlog::get("usvfs")->warn("Node not removed: {}",
                                    shared::string_cast<std::string>(m_FileName));
@@ -315,9 +316,13 @@ public:
       return false;
     }
 
-    auto lookupParent =
-        context->redirectionTable()->findNode(originalPath.parent_path());
-    if (!lookupParent.get() || lookupParent->data().linkTarget.empty()) {
+    // the node is gone again before anything is added, which may move the tree
+    const auto parentMapped = [&] {
+      const auto parent =
+          context->redirectionTable()->findNode(originalPath.parent_path());
+      return parent.get() && !parent->data().linkTarget.empty();
+    };
+    if (!parentMapped()) {
       if (!addDirectoryMapping(context, originalPath.parent_path(),
                                reroutedPath.parent_path())) {
         spdlog::get("hooks")->error("RerouteW::addDirectoryMapping failed: {}, {}",
@@ -436,28 +441,29 @@ public:
       } else {
         const RedirectionTreeContainer& table =
             inverse ? context->inverseTable() : context->redirectionTable();
-        result.m_FileNode = table->findNodeUtf8(shared::string_cast<std::string>(
+        auto fileNode = table->findNodeUtf8(shared::string_cast<std::string>(
             result.m_RealPath, shared::CodePage::UTF8));
         // not found: maybe because of a short name (see withLongNames())
-        if (!mapped(result.m_FileNode)) {
+        if (!mapped(fileNode)) {
           std::wstring longPath = withLongNames(result.m_RealPath);
           if (!longPath.empty()) {
             auto node = table->findNodeUtf8(
                 shared::string_cast<std::string>(longPath, shared::CodePage::UTF8));
             if (mapped(node)) {
-              result.m_FileNode = node;
+              fileNode          = node;
               result.m_RealPath = std::move(longPath);
             }
           }
         }
 
-        if (result.m_FileNode.get() && (!result.m_FileNode->data().linkTarget.empty() ||
-                                        result.m_FileNode->isDirectory())) {
-          if (!result.m_FileNode->data().linkTarget.empty()) {
+        result.m_FoundFile = fileNode.get() != nullptr && !fileNode->isDirectory();
+
+        if (mapped(fileNode)) {
+          if (!fileNode->data().linkTarget.empty()) {
             result.m_Buffer = shared::string_cast<std::wstring>(
-                result.m_FileNode->data().linkTarget.c_str(), shared::CodePage::UTF8);
+                fileNode->data().linkTarget.c_str(), shared::CodePage::UTF8);
           } else {
-            result.m_Buffer = result.m_FileNode->path().wstring();
+            result.m_Buffer = fileNode->path().wstring();
           }
           found = true;
         }
@@ -620,6 +626,48 @@ private:
       }
     }
   };
+};
+
+// the path of a reroute as Windows takes it: where the mod or Overwrite is, a path of
+// MAX_PATH characters or more needs the \\?\ prefix, since the program asked for a short
+// one. What the program asked for itself stays as it is, and a short path is not copied
+class CallPath
+{
+public:
+  template <class Reroute>
+  explicit CallPath(const Reroute& reroute)
+      : CallPath(reroute.fileName(), reroute.wasRerouted())
+  {}
+
+  CallPath(LPCWSTR path, bool rerouted) : m_Path(path)
+  {
+    if (!rerouted || path == nullptr || wcsnlen(path, MAX_PATH) < MAX_PATH) {
+      return;
+    }
+    if (iswalpha(path[0]) && path[1] == L':' && path[2] == L'\\') {
+      m_Long = std::wstring(LR"(\\?\)") + path;
+    } else if (path[0] == L'\\' && path[1] == L'\\' && path[2] != L'?' && path[2] != L'.') {
+      m_Long = std::wstring(LR"(\\?\UNC)") + (path + 1);
+    } else {
+      return;
+    }
+    m_Path = m_Long.c_str();
+  }
+
+  CallPath(const CallPath&)            = delete;
+  CallPath& operator=(const CallPath&) = delete;
+
+  operator LPCWSTR() const { return m_Path; }
+
+  // whether a program asked for the path to be taken as it is
+  static bool verbatim(LPCWSTR path)
+  {
+    return path != nullptr && wcsncmp(path, LR"(\\?\)", 4) == 0;
+  }
+
+private:
+  std::wstring m_Long;
+  LPCWSTR m_Path;
 };
 
 class CreateRerouter

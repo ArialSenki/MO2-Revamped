@@ -228,6 +228,7 @@ struct ModListContextMenu::Peek
   static void move(ModListView& v, QMouseEvent* e) { v.mouseMoveEvent(e); }
   static void dragging(ModListView& v, bool inMove) { v.m_inDragMoveEvent = inMove; }
   static void startOpenTimer(ModListView& v) { v.m_openTimer.start(1, &v); }
+  static bool openTimerActive(const ModListView& v) { return v.m_openTimer.isActive(); }
   static void setDragState(ModListView& v, bool on)
   {
     v.setState(on ? ModListView::DraggingState : ModListView::NoState);
@@ -348,7 +349,7 @@ public:
   }
   void cancelModlistWrite() override {}
   void writeModlist() override {}
-  void writeModlistNow(bool) override {}
+  bool writeModlistNow(bool) override { return true; }
   void refreshModStatus() override {}
   void modStatusChanged(const QList<unsigned int>&) override {}
   std::optional<std::map<int, unsigned int>>
@@ -392,7 +393,7 @@ public:
   {
     return {};
   }
-  bool askRemove(const QString&) override { return false; }
+  bool askRemove(const QString&, bool) override { return false; }
   void warnScriptExtenderFilesKept(const QStringList&) override {}
   MOShared::ShellRemoveResult removeFolders(const QStringList&) override { return {}; }
 };
@@ -1481,6 +1482,30 @@ void doubleClicks()
     CHECK(ModListViewActions::calls == info("A1", tab));
   }
 
+  // a mod from another site (no Nexus id) with a new version: its version and flags
+  // columns open that page, the others do what they did
+  {
+    auto a1      = r.mod("A1");
+    a1->m_url    = "https://example.invalid/mod";
+    a1->m_update = true;
+    testShell::explored.clear();
+    double_("A1", ModList::COL_VERSION);
+    CHECK(ModListViewActions::calls.isEmpty());
+    CHECK(testShell::explored == QStringList{"https://example.invalid/mod"});
+    testShell::explored.clear();
+    double_("A1", ModList::COL_CONFLICTFLAGS);
+    CHECK(testShell::explored == QStringList{"https://example.invalid/mod"});
+    testShell::explored.clear();
+    double_("A1", ModList::COL_NOTES);
+    CHECK(testShell::explored.isEmpty() &&
+          ModListViewActions::calls == info("A1", ModInfoTabIDs::Notes));
+    a1->m_update = false;
+    double_("A1", ModList::COL_VERSION);
+    CHECK(testShell::explored.isEmpty() &&
+          ModListViewActions::calls == info("A1", ModInfoTabIDs::Nexus));
+    a1->m_url.clear();
+  }
+
   // a separator opens or closes, from any column
   double_("SepA", ModList::COL_VERSION);
   CHECK(ModListViewActions::calls.isEmpty());
@@ -1977,7 +2002,8 @@ void hovering()
   const auto fire = [&] {
     QCursor::setPos(v.viewport()->mapToGlobal(r.centre("SepA")));
     Peek::startOpenTimer(v);
-    wait(40);
+    // The timer stops after the view processes the hover, even for a no-op.
+    CHECK(QTest::qWaitFor([&v] { return !Peek::openTimerActive(v); }, 5000));
   };
   v.collapse(r.at("SepA", 0));
   // not dragging: nothing

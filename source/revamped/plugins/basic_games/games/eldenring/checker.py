@@ -514,6 +514,7 @@ class EldenRingModDataChecker(BasicModDataChecker):
         if loader_files or me3 is not None or modengine is not None:
             for folder in (me3, modengine):
                 if folder is not None:
+                    self._lift_loader_payload(filetree, folder)
                     folder.detach()
             for entry in list(filetree):
                 name = entry.name().casefold()
@@ -528,6 +529,48 @@ class EldenRingModDataChecker(BasicModDataChecker):
             for entry in list(filetree):
                 if is_directory(entry) and entry.name().casefold() not in self._reforged_kept_directories:
                     self._remove_loader_launchers(entry, depth + 1)
+
+    # what tells game files from a loader's own (its DLLs, fonts, licences)
+    _game_file_extensions = {
+        ".bdt", ".bhd", ".bin", ".bk2", ".bnk", ".dcx", ".fmg", ".gfx", ".tpf", ".wem",
+    }  # fmt: skip
+
+    @classmethod
+    def _files_below(cls, folder: mobase.IFileTree, path: str) -> list[tuple[mobase.FileTreeEntry, str]]:
+        found = []
+        for entry in folder:
+            if is_directory(entry):
+                found += cls._files_below(entry, f"{path}{entry.name()}/")
+            else:
+                found.append((entry, path + entry.name()))
+        return found
+
+    @classmethod
+    def _loader_payload(cls, folder: mobase.IFileTree) -> list[tuple[mobase.FileTreeEntry, str]]:
+        """The game files in a loader's folder, at any level (me3/mod/parts), and
+        the path each has in the game."""
+        found = []
+        for entry in folder:
+            name = entry.name()
+            if not is_directory(entry):
+                if name.casefold() == "regulation.bin":
+                    found.append((entry, name))
+            elif name.casefold() not in cls._asset_directories:
+                found += cls._loader_payload(entry)
+            else:
+                files = cls._files_below(entry, f"{name}/")
+                if any(Path(path).suffix.casefold() in cls._game_file_extensions for _entry, path in files):
+                    found += files
+        return found
+
+    def _lift_loader_payload(self, filetree: mobase.IFileTree, folder: mobase.IFileTree) -> None:
+        """The mod some packages keep inside the loader's folder, out of it and
+        beside it, with the package's mod/ if it has one. A file the package also
+        has outside stays as it is there."""
+        target = "mod/" if self._direct_directory(filetree, "mod") is not None else ""
+        for entry, path in self._loader_payload(folder):
+            if not filetree.exists(target + path):
+                filetree.move(entry, target + path)
 
     _optional_folder_names = re.compile(
         r"(^|[\s_\-.])optionals?($|[\s_\-.])|^(extras?|add-?ons?)$", re.IGNORECASE

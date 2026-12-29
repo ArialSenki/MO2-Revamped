@@ -64,7 +64,7 @@ class SaveSources(ToolCase):
         inside = write(self.steam / ACCOUNT / "ER0000.sl2")
         outside = write(Path(tempfile.mkdtemp(prefix="er-out-")) / "ER0000.sl2")
 
-        def listed(root, _suffixes):
+        def listed(root, _suffixes, _any_extension):
             return [outside, inside, inside] if root == self.steam else []
 
         with mock.patch.object(Tool, "_list_transferable_saves", staticmethod(listed)):

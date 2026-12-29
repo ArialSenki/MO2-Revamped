@@ -4,8 +4,8 @@ Update.esm
 Dawnguard.esm
 HearthFires.esm
 Dragonborn.esm
-Ext Light.esl
 Master.esm
+Ext Light.esl
 Active.esp
 Inactive.esp
 Flagged Light.esp

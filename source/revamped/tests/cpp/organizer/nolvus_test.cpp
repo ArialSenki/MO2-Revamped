@@ -64,6 +64,8 @@ QString InstanceManager::globalInstancesRootPath() const
   return {};
 }
 
+#include "no_current_instance.inc"
+
 QString InstanceManager::portableInstancesRootPath() const
 {
   return g_portable;
@@ -353,15 +355,6 @@ void helpers()
   CHECK(iniValue(s, "bytes") == "text");
   CHECK(iniValue(s, "plain") == "words");
   CHECK(iniValue(s, "missing").isEmpty());
-
-  // a group copied
-  QSettings from(g_root + "/from.ini", QSettings::IniFormat);
-  from.setValue("Plugins/a", 1);
-  from.setValue("Plugins/b", 2);
-  from.setValue("Other/c", 3);
-  QSettings to(g_root + "/to.ini", QSettings::IniFormat);
-  copyIniGroup(from, to, "Plugins");
-  CHECK(to.value("Plugins/a") == 1 && to.value("Plugins/b") == 2 && !to.contains("Other/c"));
 
   // what a new instance carries over from Nolvus' MO2: the version and the interface settings, not
   // its folders, theme or log level; what the instance has already stays

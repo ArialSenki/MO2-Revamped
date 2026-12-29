@@ -102,7 +102,8 @@ struct ContentShape
 };
 
 ContentShape toContentShape(QDialog* dialog, const QString& title,
-                            const QPixmap& titleIcon = {}, int minimumWidth = 440)
+                            const QPixmap& titleIcon = {}, int bodyWidth = 440,
+                            QSizePolicy::Policy widthPolicy = QSizePolicy::Fixed)
 {
   auto* root = qobject_cast<QVBoxLayout*>(dialog->layout());
   if (root != nullptr) {
@@ -128,7 +129,7 @@ ContentShape toContentShape(QDialog* dialog, const QString& title,
   root->addLayout(body, 1);
   body->setContentsMargins(24, 20, 24, 24);
   body->setSpacing(8);
-  body->addSpacerItem(new QSpacerItem(minimumWidth, 0, QSizePolicy::Fixed, QSizePolicy::Fixed));
+  body->addSpacerItem(new QSpacerItem(bodyWidth, 0, widthPolicy, QSizePolicy::Fixed));
 
   if (!title.trimmed().isEmpty() || !titleIcon.isNull()) {
     auto* head = new QHBoxLayout;
@@ -230,7 +231,15 @@ void shapeInputDialog(QInputDialog* dialog)
       widgets.append(widget);
     }
   }
-  const ContentShape shape = toContentShape(dialog, dialog->windowTitle());
+  // Match a short message box: 392 for the field plus two 24 px margins.
+  // The field can shrink if DialogPlacement limits the width on a small screen.
+  // Multi-line editors and list pickers keep their wider minimum.
+  const bool compact = !dialog->testOption(QInputDialog::UsePlainTextEditForTextInput) &&
+                       !dialog->testOption(QInputDialog::UseListViewForComboBoxItems);
+  const ContentShape shape = compact
+                                 ? toContentShape(dialog, dialog->windowTitle(), {}, 392,
+                                                  QSizePolicy::Preferred)
+                                 : toContentShape(dialog, dialog->windowTitle());
   for (QWidget* widget : widgets) {
     shape.body->addWidget(widget);
     widget->show();

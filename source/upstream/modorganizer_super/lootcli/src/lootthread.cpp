@@ -248,12 +248,6 @@ void LOOTWorker::getSettings(const fs::path& file)
             newSettings.SetMaster(*master);
           }
 
-          const auto minimumHeaderVersion =
-              gameTable["minimumHeaderVersion"].value<double>();
-          if (minimumHeaderVersion) {
-            newSettings.SetMinimumHeaderVersion((float)*minimumHeaderVersion);
-          }
-
           auto source = gameTable["masterlistSource"].value<std::string>();
           if (source) {
             newSettings.SetMasterlistSource(migrateMasterlistSource(*source));
@@ -384,34 +378,6 @@ bool LOOTWorker::IsEnderal(const toml::table& table)
 bool LOOTWorker::IsEnderalSE(const toml::table& table)
 {
   return IsEnderal(table, "Enderal Special Edition");
-}
-
-std::string LOOTWorker::getOldDefaultRepoUrl(loot::GameId GameId)
-{
-  switch (GameId) {
-  case loot::GameId::tes3:
-    return "https://github.com/loot/morrowind.git";
-  case loot::GameId::tes4:
-    return "https://github.com/loot/oblivion.git";
-  case loot::GameId::tes5:
-    return "https://github.com/loot/skyrim.git";
-  case loot::GameId::tes5se:
-    return "https://github.com/loot/skyrimse.git";
-  case loot::GameId::tes5vr:
-    return "https://github.com/loot/skyrimvr.git";
-  case loot::GameId::fo3:
-    return "https://github.com/loot/fallout3.git";
-  case loot::GameId::fonv:
-    return "https://github.com/loot/falloutnv.git";
-  case loot::GameId::fo4:
-    return "https://github.com/loot/fallout4.git";
-  case loot::GameId::fo4vr:
-    return "https://github.com/loot/fallout4vr.git";
-  default:
-    throw std::runtime_error(
-        "Unrecognised game type: " +
-        std::to_string(static_cast<std::underlying_type_t<loot::GameId>>(GameId)));
-  }
 }
 
 bool LOOTWorker::isLocalPath(const std::string& location, const std::string& filename)

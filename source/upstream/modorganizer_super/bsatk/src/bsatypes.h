@@ -108,23 +108,8 @@ static T readType(std::fstream& file)
   return value;
 }
 
-template <typename T>
-static void writeType(std::fstream& file, const T& value)
-{
-  union
-  {
-    char buffer[sizeof(T)];
-    T valueTemp;
-  };
-  valueTemp = value;
-
-  file.write(buffer, sizeof(T));
-}
-
 std::string readBString(std::fstream& file);
-void writeBString(std::fstream& file, const std::string& string);
 
 std::string readZString(std::fstream& file);
-void writeZString(std::fstream& file, const std::string& string);
 
 #endif  // BSATYPES_H

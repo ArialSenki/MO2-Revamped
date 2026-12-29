@@ -43,7 +43,9 @@ class Roots(Base):
             def absolutePath(inner):
                 return str(steam)
 
-        other = Path("D:/elsewhere/EldenRing")
+        # The test temp folder may itself be on D:.
+        drive = "E:" if steam.parent.resolve().drive.casefold() == "d:" else "D:"
+        other = Path(f"{drive}/elsewhere/EldenRing")
         fake = mock.Mock()
         fake.parent = self.steam.parent
         fake.resolve.return_value = other

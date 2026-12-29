@@ -31,9 +31,9 @@ still applies.
 1. **Create an instance.** An instance is one game's setup: its mods,
    downloads and profiles. **Manage instances…** on the command bar creates
    one: choose **Global (recommended)**, the game, its edition and a name.
-2. **Connect your Nexus account.** In beta 21, go to Settings > Nexus >
-   **Enter API key manually**. Keep the key private. Register Nexus download
-   links to use the **Mod manager download** buttons.
+2. **Connect your Nexus account.** Choose **Settings → Nexus → Enter API key manually**.
+   Keep the key private. To use **Mod manager download** on Nexus, register MO2
+   for Nexus download links in the same settings panel.
 3. **Install mods.** Double-click an archive in **Downloads** to install it,
    or use **Install** (Ctrl+M) for one on your PC. Tick a mod in the list to
    turn it on; a mod lower in the list wins a conflict.
@@ -44,8 +44,8 @@ still applies.
    Always start it from MO2: started from Steam or its launcher, it doesn't
    see the mods.
 6. **If something goes wrong.** The bell on the command bar lists the
-   problems MO2 found. **…** > **Create bug report** creates a report. Review it
-   for personal details before sharing an excerpt.
+   problems MO2 found. **…** > **Create bug report** opens a preview.
+   Review every file and remove personal data before sharing it.
 
 The same steps are in the app: **…** > **MO2 Revamped guide**. A new instance
 with no mods offers them once. When the current game has its own page in the
@@ -67,7 +67,7 @@ Settings overview for the other pages.
   **Refresh**, **Executables**, **Tools**, **Settings** and the notification
   bell. **…** holds the links, updates and help.
 - **Keyboard:** Ctrl+M install a mod, Ctrl+P profiles, Ctrl+E executables,
-  Ctrl+I tools, Ctrl+S settings, Ctrl+N Nexus, Ctrl+H help, F5 refresh,
+  Ctrl+I tools, Ctrl+S settings, Ctrl+N Nexus, Ctrl+H open the **…** menu, F5 refresh,
   Ctrl+F search the list, Esc clear the search.
 - **Help on the interface:** **…** > **Help on the interface**, then click any
   part of the window to read what it does.

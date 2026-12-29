@@ -20,6 +20,14 @@ public:
   }
 };
 
+// a plugin whose method of that name takes something else: it can't be asked
+class OddGame : public QObject
+{
+  Q_OBJECT
+public:
+  Q_INVOKABLE QVariant deploymentTargets(int) const { return QVariantMap{{"executables", "a.exe"}}; }
+};
+
 class PlainGame : public QObject
 {
   Q_OBJECT

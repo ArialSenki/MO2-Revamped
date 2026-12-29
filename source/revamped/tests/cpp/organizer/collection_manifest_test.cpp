@@ -191,6 +191,18 @@ void testLinks()
   CHECK(l && l->game == "fallout4" && l->slug == "xyz789");
   CHECK(!parseCollectionLink("https://www.nexusmods.com/games/skyrim/collections/abc123/revisions/0"));
   CHECK(!parseCollectionLink("https://www.nexusmods.com/games/skyrim/collections/abc123/revisions/99999999999"));
+  const QString page = "https://www.nexusmods.com/games/skyrim/collections/abc123";
+  CHECK(!parseCollectionLink(page + "/revisions/abc"));
+  CHECK(!parseCollectionLink(page + "/revisions/-1"));
+  CHECK(!parseCollectionLink(page + "/Revisions/3abc?tab=mods"));
+  CHECK(!parseCollectionLink(page + "/revisions/0foo#top"));
+  CHECK(!parseCollectionLink(page + "/revisions//3"));
+  l = parseCollectionLink(page + "/revisions/3/?tab=mods");
+  CHECK(l && l->revision == 3);
+  l = parseCollectionLink(page + "/revisions");
+  CHECK(l && l->revision == -1);
+  l = parseCollectionLink(page + "/bugs?tab=comments");
+  CHECK(l && l->revision == -1);
 
   l = parseCollectionLink("  abc123  ");
   CHECK(l && l->game.isEmpty() && l->slug == "abc123" && l->revision == -1);

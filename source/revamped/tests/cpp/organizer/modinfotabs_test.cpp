@@ -285,6 +285,43 @@ void espActivate()
   CHECK(emptyShown(r.ui.inactiveESPList));
 }
 
+// the dialog fills the tab again after each move: the folder is still known
+void espBackToItsFolder()
+{
+  Esps r("itsfolder", {"extras/x.esp"});
+  const auto refill = [&](const QString& file) {
+    r.tab->clear();
+    r.tab->feedFile(r.root, r.root + "/" + file);
+    r.tab->update();
+  };
+  const auto thereAndBack = [&](const QString& from, const std::function<void()>& meanwhile) {
+    select(r.ui.inactiveESPList, "x.esp");
+    r.ui.activateESP->click();
+    CHECK(r.exists("x.esp") && !r.exists(from));
+    refill("x.esp");
+    meanwhile();
+    select(r.ui.activeESPList, "x.esp");
+    r.ui.deactivateESP->click();
+    CHECK(!r.exists("x.esp"));
+  };
+  thereAndBack("extras/x.esp", [] {});
+  CHECK(r.content("extras/x.esp") == "extras/x.esp" && !r.exists("optional/x.esp"));
+  // another one took its place there: to "optional"
+  refill("extras/x.esp");
+  thereAndBack("extras/x.esp", [&] {
+    kit::write(r.root + "/extras/x.esp", "other");
+  });
+  CHECK(r.content("extras/x.esp") == "other");
+  CHECK(r.content("optional/x.esp") == "extras/x.esp");
+  // its folder is gone: to "optional" too
+  QFile::remove(r.root + "/optional/x.esp");
+  refill("extras/x.esp");
+  thereAndBack("extras/x.esp", [&] {
+    QDir(r.root).rmdir("extras");
+  });
+  CHECK(r.content("optional/x.esp") == "other" && !r.exists("extras"));
+}
+
 void espNameTaken()
 {
   Esps r("taken", {"a.esp", "optional/a.esp"});
@@ -445,8 +482,8 @@ void espOdd()
 
 void categories()
 {
-  kit::write(g_root + "/categories.dat", "1|Armour||0\n2|Heavy||1\n3|Plate||2\n"
-                                         "4|Weapons||0\n");
+  kit::write(g_root + "/categories.dat", "4|Weapons||0\n1|Armour||0\n2|Heavy||1\n"
+                                         "3|Plate||2\n");
   // without this file the default categories are added on top
   kit::write(g_root + "/nexuscatmap.dat", "");
   CategoryFactory::instance().reset();
@@ -461,7 +498,10 @@ void categories()
   // none yet: the tree as the categories are, nothing checked, nothing changed
   tab.update();
   QTreeWidget* tree = r.ui.categories;
-  CHECK(tree->topLevelItemCount() >= 2);
+  // from A to Z after "None", whatever the order of the file
+  CHECK(tree->topLevelItemCount() == 3);
+  CHECK(tree->topLevelItem(0)->text(0) == "None" && tree->topLevelItem(1)->text(0) == "Armour" &&
+        tree->topLevelItem(2)->text(0) == "Weapons");
   CHECK(item(tree, "Armour") && item(tree, "Heavy") && item(tree, "Plate"));
   CHECK(item(tree, "Heavy")->parent() == item(tree, "Armour"));
   CHECK(item(tree, "Plate")->parent() == item(tree, "Heavy"));
@@ -676,7 +716,7 @@ int main(int argc, char** argv)
   app.setProperty("dataPath", g_root);
 
   const std::pair<const char*, void (*)()> parts[] = {
-      {"espLists", espLists},         {"espActivate", espActivate},
+      {"espLists", espLists},         {"espActivate", espActivate}, {"espBackToItsFolder", espBackToItsFolder},
       {"espNameTaken", espNameTaken}, {"espDeactivate", espDeactivate},
       {"espOdd", espOdd},
       {"categories", categories},     {"common", common},

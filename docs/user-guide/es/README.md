@@ -34,9 +34,9 @@ conserva de Mod Organizer 2 sirve la
    mods, descargas y perfiles. **Gestionar instancias…**, en la barra de
    comandos, crea una: elige **Global (recomendada)**, el juego, su edición y
    un nombre.
-2. **Conecta tu cuenta de Nexus.** En la beta 21, entra en Ajustes > Nexus >
-   **Introducir la clave API manualmente**. Guarda la clave en privado.
-   Activa el registro de enlaces para usar **Mod manager download**.
+2. **Conecta tu cuenta de Nexus.** Ve a **Ajustes → Nexus → Introducir la clave de API manualmente**.
+   Mantén tu clave en privado. Para usar **Mod manager download** en Nexus,
+   registra MO2 para los enlaces de descarga desde ese mismo panel.
 3. **Instala mods.** Haz doble clic en un archivo de **Descargas** para
    instalarlo, o usa **Instalar** (Ctrl+M) para uno de tu PC. Marca un mod en la
    lista para activarlo; el mod más abajo en la lista gana un conflicto.
@@ -47,8 +47,8 @@ conserva de Mod Organizer 2 sirve la
    **Ejecutar**. Inícialo siempre desde MO2: desde Steam o su lanzador no ve los
    mods.
 6. **Si algo va mal.** La campana de la barra de comandos lista los problemas
-   que MO2 ha encontrado. **…** > **Crear informe de errores** prepara un
-   informe. Revisa los datos personales antes de enviar un fragmento.
+   que MO2 ha encontrado. **…** > **Crear informe de errores** abre una vista
+   previa. Revisa cada archivo y retira tus datos personales antes de compartirlo.
 
 Los mismos pasos están en el programa: **…** > **Guía de MO2 Revamped**. Una
 instancia nueva sin mods los ofrece una vez. Cuando el juego actual tiene su
@@ -72,7 +72,7 @@ y el resumen de Ajustes en las demás páginas.
   **Actualizar**, **Ejecutables**, **Herramientas**, **Ajustes** y la campana
   de notificaciones. **…** tiene los enlaces, las actualizaciones y la ayuda.
 - **Teclado:** Ctrl+M instalar un mod, Ctrl+P perfiles, Ctrl+E ejecutables,
-  Ctrl+I herramientas, Ctrl+S ajustes, Ctrl+N Nexus, Ctrl+H ayuda, F5
+  Ctrl+I herramientas, Ctrl+S ajustes, Ctrl+N Nexus, Ctrl+H abrir el menú **…**, F5
   actualizar, Ctrl+F buscar en la lista, Esc borrar la búsqueda.
 - **Ayuda sobre la interfaz:** **…** > **Ayuda sobre la interfaz** y haz clic
   en cualquier parte de la ventana para leer qué hace.

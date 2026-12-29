@@ -17,9 +17,11 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "../../revamped/safeinput.h"
 #include <tuple>
 
 #include "installationmanager.h"
+#include "archivebudget.h"
 #include "installationdecisions.h"
 #include "installslots.h"
 #include "mergestaging.h"
@@ -43,10 +45,12 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QInputDialog>
 #include <QLibrary>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QStorageInfo>
 #include <QTextDocument>
@@ -181,11 +185,13 @@ InstallationManager::InstallationManager(IInstallHost* host)
 
 InstallationManager::~InstallationManager() {}
 
-void InstallationManager::cancelExtraction()
+bool InstallationManager::cancelExtraction()
 {
+  const bool extracting = m_Extracting;
   if (m_ArchiveHandler) {
     m_ArchiveHandler->cancel();
   }
+  return extracting;
 }
 
 void InstallationManager::setParentWidget(QWidget* widget)
@@ -223,6 +229,38 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
                                        bool showFilenames, bool silent)
 {
   TimeThis tt("InstallationManager::extractFiles");
+
+  // QStorageInfo on Windows reports -1 until the destination exists.
+  // Ask the nearest existing parent on the same volume before any write.
+  QDir probe(extractPath);
+  while (!probe.exists()) {
+    const auto parent = QFileInfo(probe.absolutePath()).absolutePath();
+    if (parent == probe.absolutePath()) break;
+    probe.setPath(parent);
+  }
+  QStorageInfo volume(probe.absolutePath());
+  Revamped::ExtractionBudget budget(volume.bytesAvailable());
+  const auto ceiling = budget.remaining;
+  const auto spaceError = tr("Not enough free space or extraction limit exceeded "
+                             "(128 GiB, with 512 MiB left free).");
+  for (auto* entry : m_ArchiveHandler->getFileList()) {
+    if (!budget.admit(entry->getSize(), entry->getOutputFilePaths().size()))
+      throw MyException(spaceError);
+  }
+  std::atomic_bool outOfSpace{false};
+  quint64 nextCheck = 0;
+  auto checkSpace = [&](Archive::ProgressType type, quint64 current, quint64) {
+    if (type != Archive::ProgressType::EXTRACTION) return;
+    if (current >= nextCheck) {
+      volume.refresh();
+      nextCheck = current + (8ULL << 20);
+    }
+    if (current > ceiling ||
+        volume.bytesAvailable() < qint64(Revamped::ExtractionBudget::reserve)) {
+      outOfSpace = true;
+      m_ArchiveHandler->cancel();
+    }
+  };
 
   // Callback for errors:
   QString errorMessage;
@@ -262,7 +300,9 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
           }
         }
       } done{this, programThread, finished};
-      return m_ArchiveHandler->extract(extractPath.toStdWString(), nullptr, nullptr,
+      m_Extracting       = true;
+      const auto ended = qScopeGuard([this] { m_Extracting = false; });
+      return m_ArchiveHandler->extract(extractPath.toStdWString(), checkSpace, nullptr,
                                        errorCallback);
     });
     if (programThread) {
@@ -345,8 +385,9 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
     tick.start();
 
     // The callbacks:
-    auto progressCallback = [&currentProgress](auto progressType, uint64_t current,
+    auto progressCallback = [&currentProgress, &checkSpace](auto progressType, uint64_t current,
                                                uint64_t total) {
+      checkSpace(progressType, current, total);
       // an archive that doesn't give its files' sizes has no total
       if (progressType == Archive::ProgressType::EXTRACTION && total > 0) {
         currentProgress = InstallDecisions::extractionPercent(current, total);
@@ -365,6 +406,8 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
     connect(&futureWatcher, &QFutureWatcher<bool>::finished, &loop, &QEventLoop::wakeUp,
             Qt::QueuedConnection);
     futureWatcher.setFuture(QtConcurrent::run([&]() -> bool {
+      m_Extracting       = true;
+      const auto ended = qScopeGuard([this] { m_Extracting = false; });
       return m_ArchiveHandler->extract(extractPath.toStdWString(), progressCallback,
                                        showFilenames ? fileChangeCallback : nullptr,
                                        errorCallback);
@@ -397,8 +440,20 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
         std::scoped_lock guard(mutex);
         fileName = currentFileName;
       }
-      if (fileName != installationProgress->labelText()) {
-        installationProgress->setLabelText(fileName);
+      // Keep the filename visible when a path exceeds the fixed dialog width.
+      QString display = fileName;
+      if (auto* label = installationProgress->findChild<QLabel*>(Qt::FindDirectChildrenOnly)) {
+        if (label->toolTip() != fileName) {
+          label->setToolTip(fileName);
+          label->setAccessibleName(fileName);
+        }
+        const int room = label->contentsRect().width() - 2 * label->margin() - 2;
+        if (room > 0) {
+          display = label->fontMetrics().elidedText(fileName, Qt::ElideLeft, room);
+        }
+      }
+      if (display != installationProgress->labelText()) {
+        installationProgress->setLabelText(display);
       }
     }
     tick.stop();
@@ -412,6 +467,7 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
     future = futureWatcher.future();
   }
 
+  if (outOfSpace) throw MyException(spaceError);
   const auto verdict = InstallDecisions::extractVerdict(
       future.result(), errorMessage, m_PasswordCancelled, m_PasswordAsked,
       m_ArchiveHandler->getLastError(),
@@ -450,31 +506,35 @@ QStringList InstallationManager::extractFiles(
                  return entry->isFile();
                });
 
-  // Update the archive:
-  ArchiveFileTree::mapToArchive(*m_ArchiveHandler, files);
+  const QString root = wizardDirectory();
+  if (root.isEmpty()) return {};
 
-  // Retrieve the file path:
   QStringList result;
-
-  for (auto& entry : files) {
-    auto path = entry->path();
-    result.append(QDir::tempPath().append("/").append(path));
-    m_TempFilesToDelete.insert(path);
+  for (const auto& entry : files) {
+    const auto path = entry->pathFrom(m_LoggerRoot);
+    if (path.isEmpty() || !Revamped::archivePath(path)) return {};
+    result.append(QDir(root).filePath(path));
   }
-
-  if (!extractFiles(QDir::tempPath(), tr("Extracting files"), false, silent)) {
-    return QStringList();
-  }
+  ArchiveFileTree::mapToArchive(*m_ArchiveHandler, files, m_LoggerRoot);
+  if (!extractFiles(root, tr("Extracting files"), false, silent)) return {};
 
   return result;
+}
+
+QString InstallationManager::wizardDirectory()
+{
+  if (!m_WizardDirectory)
+    m_WizardDirectory = std::make_unique<QTemporaryDir>(
+        QDir::temp().filePath(QStringLiteral("mo2-wizard-XXXXXX")));
+  return m_WizardDirectory->isValid() ? m_WizardDirectory->path() : QString();
 }
 
 QString
 InstallationManager::createFile(std::shared_ptr<const MOBase::FileTreeEntry> entry)
 {
-  // Use QTemporaryFile to create the temporary file with the given template:
-  QTemporaryFile tempFile(
-      QDir::cleanPath(QDir::tempPath() + QDir::separator() + "mo2-install"));
+  const auto root = wizardDirectory();
+  if (root.isEmpty()) return {};
+  QTemporaryFile tempFile(QDir(root).filePath(QStringLiteral("mo2-install-XXXXXX")));
 
   // Turn-off autoRemove otherwise the file is deleted when destructor is called:
   tempFile.setAutoRemove(false);
@@ -489,7 +549,6 @@ InstallationManager::createFile(std::shared_ptr<const MOBase::FileTreeEntry> ent
   const QString absPath = tempFile.fileName();
 
   m_CreatedFiles[entry] = absPath;
-  m_TempFilesToDelete.insert(QDir::temp().relativeFilePath(absPath));
 
   // Returns the path with native separators:
   return QDir::toNativeSeparators(absPath);
@@ -712,6 +771,18 @@ using InstallSlots::MergeManifestName;
 using InstallSlots::MergeMetaName;
 using InstallSlots::MergePlanName;
 using InstallSlots::ReplacedManifestName;
+
+// the plan first: with it left and part of the files gone, the next start's Undo
+// would take the mod's own files for the merge's
+void dropMergeSlot(const QString& slot)
+{
+  const QString plan = slot + "/" + MergePlanName;
+  if (QFileInfo(plan).isFile() && !QFile::remove(plan)) {
+    log::warn("the files of a merge could not be removed from {}", slot);
+    return;
+  }
+  InstallSlots::removeMergeSlot(slot);
+}
 }  // namespace
 
 QStringList InstallationManager::replacedFolderRoots() const
@@ -761,7 +832,9 @@ bool InstallationManager::finishMerge(const MergeLeftover& leftover)
   const QString target =
       QDir::cleanPath(QDir::fromNativeSeparators(m_ModsDirectory)) + "/" + leftover.mod;
   const MergeStaging::Result merged =
-      MergeStaging::apply(leftover.slot + "/new", target, leftover.slot + "/old");
+      MergeStaging::finishInterrupted(leftover.slot + "/" + MergePlanName,
+                                      leftover.slot + "/new", target,
+                                      leftover.slot + "/old");
   if (!merged.ok) {
     log::error("finishing the merge into {} stopped at {}", target, merged.failed);
     return false;
@@ -772,7 +845,7 @@ bool InstallationManager::finishMerge(const MergeLeftover& leftover)
           InstallDecisions::loadMetaValues(leftover.slot + "/" + MergeMetaName)) {
     InstallDecisions::writeInstallMeta(target + "/meta.ini", *values);
   }
-  InstallSlots::removeMergeSlot(leftover.slot);
+  dropMergeSlot(leftover.slot);
   return true;
 }
 
@@ -788,7 +861,7 @@ bool InstallationManager::undoMerge(const MergeLeftover& leftover)
     return false;
   }
   log::info("undid the unfinished merge into {}", target);
-  InstallSlots::removeMergeSlot(leftover.slot);
+  dropMergeSlot(leftover.slot);
   return true;
 }
 
@@ -982,7 +1055,7 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
   }
   ON_BLOCK_EXIT([&]() {
     if (!mergeSlot.isEmpty() && !keepMergeSlot) {
-      InstallSlots::removeMergeSlot(mergeSlot);
+      dropMergeSlot(mergeSlot);
     }
   });
   // an extraction that throws (a damaged archive, a full disk) also leaves it whole
@@ -1004,10 +1077,28 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
     }
   }
 
+  // Remap before writing the recovery plan. Replace still has the old
+  // directory set aside here, and a failure restores it through ON_BLOCK_EXIT.
+  if (merge || !m_ReplacedFolder.isEmpty()) {
+    const auto failed = MergeStaging::preservePakLayout(
+        extractDirectory, merge ? targetDirectory : m_ReplacedFolder, gameName);
+    if (!failed.isEmpty()) {
+      reportError(tr("Could not preserve the installed path for %1. Check for duplicate "
+                     "PAK files or a blocked PAK_FILES folder.").arg(failed));
+      return {IPluginInstaller::RESULT_FAILED};
+    }
+  }
+
   InstallDecisions::MetaValues values;
   values.gameName         = gameName;
   values.modID            = modID;
   values.version          = version;
+  if ((merge || result.replaced()) && !m_ArchiveDateFallback.isEmpty() &&
+      version == m_ArchiveDateFallback) {
+    values.version = InstallDecisions::versionForReinstall(
+        targetDirectory + "/meta.ini", m_CurrentFile, gameName, modID,
+        m_ArchiveFileID, version);
+  }
   values.newestVersion    = newestVersion;
   values.categoryID       = categoryID;
   values.fileCategoryID   = fileCategoryID;
@@ -1188,8 +1279,7 @@ void InstallationManager::postInstallCleanup()
   m_ArchiveHandler->close();
   endWinRARFallback();
 
-  InstallDecisions::removeTempFiles(m_TempFilesToDelete, QDir::tempPath());
-  m_TempFilesToDelete.clear();
+  m_WizardDirectory.reset();
 }
 
 namespace
@@ -1260,6 +1350,40 @@ InstallationResult InstallationManager::install(const QString& fileName,
   }  // cov-exclude: both ways out of the try return or throw; the compiler's end of the block
 }
 
+// 7-Zip can recover a prefix of a truncated ZIP as a successful extraction.
+// Never let that partial file list replace an installed mod. Other formats
+// (including custom installers with a .zip extension) keep their own checks.
+static bool missingZipEnd(const QFileInfo& info)
+{
+  if (info.suffix().compare("zip", Qt::CaseInsensitive) != 0) {
+    return false;
+  }
+  QFile file(info.filePath());
+  if (!file.open(QIODevice::ReadOnly) || file.read(4) != "PK\x03\x04") {
+    return false;
+  }
+  // The end record is at least 22 bytes and has a 16-bit comment length.
+  // ZIP64 still has this record. A comment may itself contain the signature.
+  constexpr qint64 limit = 22 + 65535;
+  const auto size = file.size();
+  if (size < 22 || !file.seek(std::max<qint64>(0, size - limit))) {
+    return true;
+  }
+  const auto tail = file.read(limit);
+  for (auto i = tail.size() - 22; i >= 0; --i) {
+    if (tail[i] != 'P' || tail[i + 1] != 'K' || tail[i + 2] != '\x05' ||
+        tail[i + 3] != '\x06') {
+      continue;
+    }
+    const auto length = static_cast<unsigned char>(tail[i + 20]) |
+                        (static_cast<unsigned char>(tail[i + 21]) << 8);
+    if (i + 22 + length <= tail.size()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 InstallationResult InstallationManager::installNow(const QString& fileName,
                                                    GuessedValue<QString>& modName,
                                                    int modID)
@@ -1274,6 +1398,12 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
   QFileInfo fileInfo(fileName);
   if (!getSupportedExtensions().contains(fileInfo.suffix(), Qt::CaseInsensitive)) {
     reportError(InstallDecisions::unsupportedFileMessage(fileInfo.suffix()));
+    return InstallationResult(IPluginInstaller::RESULT_FAILED);
+  }
+
+  if (missingZipEnd(fileInfo)) {
+    log::error("Incomplete ZIP, missing end record: {}", fileInfo.fileName());
+    reportError(tr("failed to open archive") + ": " + fileInfo.fileName());
     return InstallationResult(IPluginInstaller::RESULT_FAILED);
   }
 
@@ -1319,13 +1449,21 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
   }
 
   // a file downloaded by hand has no meta file, but Nexus's name says the version
+  m_ArchiveDateFallback.clear();
+  m_ArchiveFileID = 0;
+  bool missingVersion = false;
   version = InstallDecisions::guessVersion(
       version, fileInfo.fileName(), fileInfo.lastModified(),
-      [this](const QString& name, QString& v) {
+      [this, &missingVersion](const QString& name, QString& v) {
         QString nameInFile;
         int idInFile = -1;
         m_Host->parseNexusFileName(name, nameInFile, idInFile, v);
+        missingVersion = v.isEmpty();
       });
+  if (missingVersion) {
+    m_ArchiveDateFallback = version;
+    m_ArchiveFileID = QSettings(metaName, QSettings::IniFormat).value("fileID").toInt();
+  }
 
   {  // guess the mod name and mod if from the file name if there was no meta
      // information
@@ -1420,6 +1558,10 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
 
   std::shared_ptr<IFileTree> filesTree =
       archiveOpen ? ArchiveFileTree::makeTree(*m_ArchiveHandler) : nullptr;
+  if (archiveOpen && !filesTree) {
+    reportError(tr("Unsafe archive path or archive limits exceeded (250000 entries, 64 path components, 4096 characters per path, 32 MiB of names). Installation stopped."));
+    return InstallationResult(IPluginInstaller::RESULT_FAILED);
+  }
 
   // MO2 Revamped: the script extender's loader goes next to the game's exe
   if (filesTree != nullptr) {
@@ -1487,8 +1629,35 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
             dynamic_cast<IPluginInstallerSimple*>(installer);
         if ((installerSimple != nullptr) && (filesTree != nullptr) &&
             (installer->isArchiveSupported(filesTree))) {
-          installResult.m_result =
-              installerSimple->install(modName, filesTree, version, modID);
+          log::info("trying installer '{}' (priority {})", installer->name(),
+                    installer->priority());
+          if (installer->name() == QStringLiteral("FOMOD Logger Native Installer")) {
+            // Logger builds paths as tempPath()/archiveParent/fomod. Give it
+            // a view rooted at this wizard's private directory, without changing
+            // process TEMP or writing into a shared fomod directory.
+            const auto root = wizardDirectory();
+            if (root.isEmpty()) return InstallationResult(IPluginInstaller::RESULT_FAILED);
+            const auto prefix = QFileInfo(root).fileName();
+            std::shared_ptr<IFileTree> view =
+                ArchiveFileTree::makeTree(*m_ArchiveHandler, prefix);
+            if (!view || view->size() != 1 || !view->at(0)->isDir())
+              return InstallationResult(IPluginInstaller::RESULT_FAILED);
+            const auto wrapper = view;
+            const auto reset = qScopeGuard([this] { m_LoggerRoot.reset(); });
+            m_LoggerRoot = view->at(0)->astree();
+            installResult.m_result =
+                installerSimple->install(modName, view, version, modID);
+            // Only the result tree may reach the installed mod. Manual or
+            // declined installs must continue with the original archive.
+            if (installResult) {
+              if (!view || view == wrapper)
+                return InstallationResult(IPluginInstaller::RESULT_FAILED);
+              filesTree = std::move(view);
+            }
+          } else {
+            installResult.m_result =
+                installerSimple->install(modName, filesTree, version, modID);
+          }
           if (installResult) {
 
             // Downcast to an actual ArchiveFileTree and map to the archive. Test if
@@ -1526,6 +1695,8 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
               installerCustom->isArchiveSupported(fileName)))) {
           std::set<QString> installerExt = installerCustom->supportedExtensions();
           if (installerExt.find(fileInfo.suffix()) != installerExt.end()) {
+            log::info("trying custom installer '{}' (priority {})", installer->name(),
+                      installer->priority());
             installResult.m_result =
                 installerCustom->install(modName, gameName, fileName, version, modID);
             if (installResult.result() == IPluginInstaller::RESULT_SUCCESS ||
@@ -1583,6 +1754,51 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
   return installResult;
 }
 
+namespace
+{
+
+// makes the mod of Choice::Mod out of the archive: the tree to install, with
+// the game files moved to its Root folder; null when that can't be done
+std::shared_ptr<IFileTree>
+extenderModWithRoot(std::shared_ptr<IFileTree> archive,
+                    const ScriptExtenderSetup::Layout& layout)
+{
+  // found again through their folder: the layout has them read-only
+  std::vector<std::shared_ptr<FileTreeEntry>> gameFiles;
+  for (const auto& entry : layout.gameFiles) {
+    auto found = layout.base->find(entry->name(), FileTreeEntry::FILE);
+    if (found == nullptr) {
+      return nullptr;  // cov-exclude: the layout was made from that folder's files
+    }
+    gameFiles.push_back(std::move(found));
+  }
+
+  std::shared_ptr<IFileTree> mod = layout.data;
+  if (mod != nullptr) {
+    mod->detach();
+  } else {
+    for (const auto& entry : gameFiles) {
+      entry->detach();
+    }
+    archive->removeIf([](const auto&) {
+      return true;
+    });
+    mod = archive;
+  }
+  const auto root = mod->addDirectory(QStringLiteral("Root"));
+  if (root == nullptr) {
+    return nullptr;  // cov-exclude: only a file named Root stops it; no extender has one
+  }
+  for (const auto& entry : gameFiles) {
+    if (root->insert(entry, IFileTree::InsertPolicy::REPLACE) == root->end()) {
+      return nullptr;  // cov-exclude: replacing takes any file that has no folder above it
+    }
+  }
+  return mod;
+}
+
+}  // namespace
+
 std::optional<InstallationResult> InstallationManager::installScriptExtender(
     std::shared_ptr<IFileTree> tree, GuessedValue<QString>& modName,
     const QString& gameName, int modID, const QString& version,
@@ -1601,9 +1817,6 @@ std::optional<InstallationResult> InstallationManager::installScriptExtender(
   QWidget* parent = m_ParentWidget != nullptr ? m_ParentWidget : qApp->activeWindow();
   const auto choice = m_Host->askScriptExtender(parent, *extender, *layout);
   switch (choice) {
-  case ScriptExtenderSetup::Choice::RegularMod:
-    log::info("{}: installed as a regular mod", m_CurrentFile);
-    return std::nullopt;
   case ScriptExtenderSetup::Choice::Cancel:
     return InstallationResult(IPluginInstaller::RESULT_CANCELED);
   default:
@@ -1612,6 +1825,29 @@ std::optional<InstallationResult> InstallationManager::installScriptExtender(
 
   // its name, not the one Nexus's file naming makes of skse64_2_02_06
   modName.update(m_Host->scriptExtenderName(*extender), GUESS_GOOD);
+
+  // MO2 Revamped: everything in one mod, the loader and DLLs in its Root
+  // folder: MO2 puts them next to the game's exe only while it runs
+  if (choice == ScriptExtenderSetup::Choice::Mod) {
+    const auto withRoot = extenderModWithRoot(tree, *layout);
+    auto* modTree       = dynamic_cast<ArchiveFileTree*>(withRoot.get());
+    if (modTree == nullptr) {
+      return InstallationResult(IPluginInstaller::RESULT_FAILED);
+    }
+    modTree->mapToArchive(*m_ArchiveHandler);
+    InstallationResult result =
+        doInstall(modName, gameName, modID, version, newestVersion, categoryID,
+                  fileCategoryID, repository);
+    if (result) {
+      log::info("script extender: {} installed as a mod, its loader in Root",
+                QString(modName));
+      // a mod of only a Root folder would be flagged by the data checker
+      QSettings meta(QDir(m_ModsDirectory).absoluteFilePath(modName) + "/meta.ini",
+                     QSettings::IniFormat);
+      meta.setValue("validated", true);
+    }
+    return result;
+  }
 
   // where the plugin looks for the loader: the game folder for these games
   const QDir gameDir = m_Host->scriptExtenderDir(*extender);

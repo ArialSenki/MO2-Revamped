@@ -6,6 +6,7 @@
 #include <QCloseEvent>
 #include <QDir>
 #include <QEasingCurve>
+#include <QElapsedTimer>
 #include <QEnterEvent>
 #include <QFile>
 #include <QFileDialog>
@@ -13,7 +14,6 @@
 #include <QDialog>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QJsonArray>
@@ -61,6 +61,13 @@
 #include <QWidget>
 #include <QtMath>
 #include <utility>
+#include <vector>
+
+#include "../../fonts/cjkfonts.h"
+#include "../../wine/qtstartup.h"
+#ifdef Q_OS_WIN
+#include "../../wine/winegaps.h"
+#endif
 
 namespace {
 
@@ -240,16 +247,55 @@ QString systemDirectory() {
     return QDir::rootPath();  // cov-exclude: GetSystemDirectoryW always answers on Windows; this is the fallback of a build for another system
 }
 
-QString languageName(const QString &code) {
-    if (code == QStringLiteral("en")) return QStringLiteral("English");
-    if (code == QStringLiteral("fr")) return QStringLiteral("Français");
-    if (code == QStringLiteral("de")) return QStringLiteral("Deutsch");
-    if (code == QStringLiteral("it")) return QStringLiteral("Italiano");
-    if (code == QStringLiteral("pt-BR")) return QStringLiteral("Português (Brasil)");
-    return QStringLiteral("Español");
+// the setup's languages (InstallerText.cs has the same ones), in the menu's order
+struct Language {
+    const char *code;
+    QString name;
+};
+const std::vector<Language> &languages() {
+    static const std::vector<Language> all = {
+        {"es", QStringLiteral("Español")},
+        {"en", QStringLiteral("English")},
+        {"fr", QStringLiteral("Français")},
+        {"de", QStringLiteral("Deutsch")},
+        {"it", QStringLiteral("Italiano")},
+        {"pt-BR", QStringLiteral("Português (Brasil)")},
+        {"cs", QStringLiteral("Čeština")},
+        {"hu", QStringLiteral("Magyar")},
+        {"nl-NL", QStringLiteral("Nederlands")},
+        {"pl-PL", QStringLiteral("Polski")},
+        {"sv", QStringLiteral("Svenska")},
+        {"tr", QStringLiteral("Türkçe")},
+        {"ru", QStringLiteral("Русский")},
+        {"uk", QStringLiteral("Українська")},
+        {"zh-CN", QStringLiteral("简体中文")},
+        {"zh-TW", QStringLiteral("繁體中文")},
+        {"ja", QStringLiteral("日本語")},
+        {"ko", QStringLiteral("한국어")}};
+    return all;
 }
 
-void fadeIn(QWidget *widget, int duration = 190) {
+// empty for a code the setup hasn't
+QString languageName(const QString &code) {
+    for (const Language &language : languages())
+        if (code == QLatin1String(language.code)) return language.name;
+    return {};
+}
+
+// Read the user's current preference at each transition. A settings change
+// while setup is open applies to the next transition without a restart.
+bool clientAnimationsEnabled() {
+#ifdef Q_OS_WIN
+    BOOL enabled = TRUE;
+    if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
+        return enabled != FALSE;
+#endif
+    return true;
+}
+
+constexpr int PageFadeMs = 190;
+void fadeIn(QWidget *widget, int duration = PageFadeMs) {
+    if (!clientAnimationsEnabled()) return;
     auto *effect = new QGraphicsOpacityEffect(widget);
     effect->setOpacity(0.0);
     widget->setGraphicsEffect(effect);
@@ -409,8 +455,13 @@ private:
         connect(animation, &QVariantAnimation::valueChanged, this, [this, target](const QVariant &value) { *target = value.toReal(); update(); });
         return animation;
     }
-    static void animateTo(QVariantAnimation *animation, qreal current, qreal target) {
+    void animateTo(QVariantAnimation *animation, qreal &current, qreal target) {
         animation->stop();
+        if (!clientAnimationsEnabled()) {
+            current = target;
+            update();
+            return;
+        }
         animation->setStartValue(current);
         animation->setEndValue(target);
         animation->start();
@@ -422,6 +473,96 @@ private:
     qreal check_ = 0.0;
     QVariantAnimation *hoverAnimation_ = nullptr;
     QVariantAnimation *checkAnimation_ = nullptr;
+};
+
+// the options in three columns, or in two or one where the window is too narrow for
+// their texts. A wide option takes more than one column
+class ChecksLayout final : public QLayout {
+public:
+    explicit ChecksLayout(QWidget *parent) : QLayout(parent) {}
+    ~ChecksLayout() override { for (const Cell &cell : cells_) delete cell.item; }
+    void add(QWidget *widget, int span) {
+        span_ = span;
+        addWidget(widget);
+        span_ = 1;
+    }
+    void addItem(QLayoutItem *item) override { cells_.append({item, span_}); }
+    int count() const override { return int(cells_.size()); }   // cov-exclude: QLayout must have it; the arrangement never asks
+    QLayoutItem *itemAt(int index) const override { return index >= 0 && index < cells_.size() ? cells_[index].item : nullptr; }
+    QLayoutItem *takeAt(int index) override { return index >= 0 && index < cells_.size() ? cells_.takeAt(index).item : nullptr; }   // cov-exclude: QLayout must have it; no option is ever taken out
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int width) const override { return arrange(QRect(0, 0, width, 0), false); }
+    QSize minimumSize() const override {
+        int width = 0;
+        for (const Cell &cell : cells_) if (!cell.item->isEmpty()) width = qMax(width, cell.item->minimumSize().width());
+        const QMargins m = contentsMargins();
+        return {width + m.left() + m.right(), 0};
+    }
+    QSize sizeHint() const override {
+        const QMargins m = contentsMargins();
+        const int width = total(widths(Columns)) + m.left() + m.right();
+        return {width, heightForWidth(width)};
+    }
+    void setGeometry(const QRect &rect) override {
+        QLayout::setGeometry(rect);
+        arrange(rect, true);
+    }
+private:
+    struct Cell { QLayoutItem *item; int span; };
+    static constexpr int Columns = 3, Across = 28, Down = 9;
+
+    static int total(const QList<int> &widths) {
+        int sum = Across * int(widths.size() - 1);
+        for (int width : widths) sum += width;
+        return sum;
+    }
+    // what each column takes with this many of them
+    QList<int> widths(int columns) const {
+        QList<int> result(columns, 0);
+        for (int span = 1; span <= columns; ++span)
+            walk(columns, [&](const Cell &cell, int, int column, int used) {
+                if (used != span) return;
+                int have = Across * (used - 1);
+                for (int i = 0; i < used; ++i) have += result[column + i];
+                result[column + used - 1] += qMax(0, cell.item->sizeHint().width() - have);
+            });
+        return result;
+    }
+    template <typename Visit>
+    void walk(int columns, Visit visit) const {
+        int row = 0, column = 0;
+        for (const Cell &cell : cells_) {
+            if (cell.item->isEmpty()) continue;
+            const int span = qMin(cell.span, columns);
+            if (column + span > columns) { ++row; column = 0; }
+            visit(cell, row, column, span);
+            column += span;
+        }
+    }
+    int arrange(const QRect &rect, bool apply) const {
+        const QRect inside = rect.marginsRemoved(contentsMargins());
+        int columns = Columns;
+        QList<int> width = widths(columns);
+        while (columns > 1 && total(width) > inside.width()) width = widths(--columns);
+        QList<int> heights;
+        walk(columns, [&](const Cell &cell, int row, int, int) {
+            if (row >= heights.size()) heights.append(0);
+            heights[row] = qMax(heights[row], cell.item->sizeHint().height());
+        });
+        QList<int> tops;
+        int bottom = inside.top();
+        for (int height : heights) { tops.append(bottom); bottom += height + Down; }
+        if (apply)
+            walk(columns, [&](const Cell &cell, int row, int column, int) {
+                int left = inside.left();
+                for (int i = 0; i < column; ++i) left += width[i] + Across;
+                cell.item->setGeometry({left, tops[row], qMin(cell.item->sizeHint().width(), inside.right() - left + 1), heights[row]});
+            });
+        const int used = heights.isEmpty() ? 0 : bottom - Down - inside.top();
+        return used + contentsMargins().top() + contentsMargins().bottom();
+    }
+    QList<Cell> cells_;
+    int span_ = 1;
 };
 
 class SetupCheckBox final : public QCheckBox {
@@ -455,12 +596,12 @@ public:
         if (fixedMode == QStringLiteral("uninstall")) fixedMode_ = 5;
         else if (fixedMode == QStringLiteral("restore")) fixedMode_ = 4;
         detectTheme(themeOverride);
-        if (languageName(language_) == QStringLiteral("Español") && language_ != QStringLiteral("es"))
-            language_ = QStringLiteral("es");
+        if (languageName(language_).isEmpty()) language_ = QStringLiteral("es");
         loadTranslations(language_);
         setWindowTitle(tr(QStringLiteral("Instalador de MO2 Revamped")));
-        // small enough for a 1366x768 screen at 150 %
-        setMinimumSize(800, 560);
+        // The work area is in logical pixels (e.g. 464 high on a 768p
+        // screen at 150% with a taskbar). Leave room for the native frame.
+        setMinimumSize(640, 296);
         resize(1080, 760);
         if (QScreen *screen = QGuiApplication::primaryScreen()) {
             const QSize available = screen->availableGeometry().size();
@@ -505,7 +646,11 @@ public:
             if (process->state() == QProcess::NotRunning) continue;
             // the request that opens MO2 after a task finishes its job even
             // when the window closes first; it is left running on its own
-            if (process->property("keepOnClose").toBool()) { process->setParent(nullptr); continue; }
+            if (process->property("keepOnClose").toBool()) {
+                process->setParent(nullptr);
+                connect(process, &QProcess::finished, process, &QObject::deleteLater);
+                continue;
+            }
             process->kill();
             process->waitForFinished(1000);
         }
@@ -525,6 +670,36 @@ public:
         });
     }
 
+    void resizeEvent(QResizeEvent *event) override {
+        QMainWindow::resizeEvent(event);
+        const bool compact = height() < 570;
+        // On narrow screens the task menu replaces the sidebar. Keep the
+        // full page width and leave the primary action outside the scroll area.
+        const bool narrow = width() < 800;
+        if (taskButton_) {
+            taskButton_->setVisible(narrow && fixedMode_ < 0);
+            sidebar_->setVisible(!narrow && fixedMode_ < 0);
+            brandTitle_->setVisible(!narrow || fixedMode_ >= 0);
+            brandSub_->setVisible(!narrow);
+            const bool tight = narrow || height() < ShortWindowHeight;
+            const int marginX = narrow ? 10 : 20;
+            const int marginY = tight ? 6 : 14;
+            centralWidget()->layout()->setContentsMargins(marginX, marginY, marginX, marginY);
+            centralWidget()->layout()->setSpacing(tight ? 5 : 14);
+        }
+        if (locationCard_ && reducedSpacing_ != (height() < ShortWindowHeight))
+            updatePageSpacing();
+        if (sideHint_) sideHint_->setVisible(!compact);
+        if (sideTitle_) sideTitle_->setVisible(!compact);
+        if (sideTitle_) {
+            auto *layout = sideTitle_->parentWidget()->layout();
+            layout->setContentsMargins(10, compact ? 4 : 14, 10, compact ? 4 : 12);
+            layout->setSpacing(compact ? 1 : 4);
+        }
+        for (TaskCard *tile : taskTiles_)
+            tile->setFixedHeight(compact ? 44 : 58);
+    }
+
     void showModeSnapshot(int mode, const QString &path) {
         setMode(mode);
         QTimer::singleShot(700, this, [this, path] { grab().save(path); QApplication::quit(); });
@@ -539,7 +714,8 @@ private:
         else if (themeOverride == QStringLiteral("light")) dark = false;
         else {
             QSettings settings(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), QSettings::NativeFormat);
-            dark = settings.value(QStringLiteral("AppsUseLightTheme"), 1).toInt() == 0;
+            const int fallback = mo2r::wine::lightThemeDefault(mo2r::wine::nativeWine());
+            dark = settings.value(QStringLiteral("AppsUseLightTheme"), fallback).toInt() == 0;
         }
         theme_ = makeTheme(dark);
         themeOverride_ = themeOverride;
@@ -639,8 +815,18 @@ private:
                     if (error.error == QJsonParseError::NoError && document.isObject()) result = document.object();
                 }
             }
-            if (!output.isEmpty()) QFile::remove(output);
-            process->deleteLater();
+            if (process->state() == QProcess::NotRunning) {
+                if (!output.isEmpty()) QFile::remove(output);
+                process->deleteLater();
+            } else {
+                // A timeout must unblock the UI now, but killing the helper
+                // is asynchronous. Let Windows close its output handle first.
+                QObject::connect(process, &QProcess::finished, process, [process, output] {
+                    if (!output.isEmpty()) QFile::remove(output);
+                    process->deleteLater();
+                });
+                process->kill();
+            }
             done(ran && exitOk, result);
         };
         connect(process, &QProcess::finished, this, [finish](int exitCode, QProcess::ExitStatus exitStatus) {
@@ -651,8 +837,8 @@ private:
         });
         // the same limit as the blocking version: 3 s to start plus `timeout`
         QTimer::singleShot(timeout + 3000, process, [process, finish] {
-            if (process->state() == QProcess::NotRunning) return;
-            process->kill();
+            // A launch detached by ~SetupWindow must never call back into it.
+            if (!process->parent() || process->state() == QProcess::NotRunning) return;
             finish(false, false);
         });
         startHost(process, arguments);
@@ -666,6 +852,7 @@ private:
 
     // only before the window is shown; a later change uses runHostAsync
     void loadTranslations(const QString &language) {
+        mo2r::useCjkFaces(language);
         const QString output = tempFile(QStringLiteral("localization/%1.json"));
         applyTranslations(runHost({QStringLiteral("--translations"), language, output}, output));
     }
@@ -693,7 +880,7 @@ private:
     }
 
     QVector<ModeInfo> modes() const {
-        if (isolated_) return {{1, QStringLiteral("Instalar Elden Ring y Nightreign aislado"), QStringLiteral("Crea una copia portable dedicada a Elden Ring y Nightreign."), QStringLiteral("install")},
+        if (isolated_) return {{1, QStringLiteral("Instalar Elden Ring y Nightreign aislados"), QStringLiteral("Crea una copia portable dedicada a Elden Ring y Nightreign."), QStringLiteral("install")},
                                {2, QStringLiteral("Actualizar instalación aislada"), QStringLiteral("Actualiza solo la copia aislada y conserva sus datos."), QStringLiteral("update")},
                                {4, QStringLiteral("Restaurar copia anterior"), QStringLiteral("Recupera la copia previa de una actualización."), QStringLiteral("restore")},
                                {5, QStringLiteral("Desinstalar instalación aislada"), QStringLiteral("Retira esta copia; puedes conservar o borrar sus datos."), QStringLiteral("remove")}};
@@ -720,13 +907,22 @@ private:
 
         auto *header = new QFrame;
         header->setObjectName(QStringLiteral("header"));
-        auto *headerLayout = new QHBoxLayout(header);
-        headerLayout->setContentsMargins(0, 0, 0, 14);
+        auto *headerLayout = headerLayout_ = new QHBoxLayout(header);
         headerLayout->setSpacing(13);
         headerLayout->addWidget(new BrandMark, 0, Qt::AlignVCenter);
         auto *brandText = new QVBoxLayout;
         brandText->setSpacing(1);
-        auto *brandTitle = new QLabel(QStringLiteral("MO2 Revamped"));
+        taskButton_ = new LanguageButton;
+        taskButton_->setObjectName(QStringLiteral("languageBox"));
+        taskButton_->setFixedHeight(40);
+        taskButton_->setCursor(Qt::PointingHandCursor);
+        taskButton_->setMenu(new QMenu(taskButton_));
+        taskButton_->menu()->setObjectName(QStringLiteral("languageMenu"));
+        taskButton_->setIconSize(QSize(20, 20));
+        taskButton_->setText(tr(QStringLiteral("¿Qué quieres hacer?")));
+        taskButton_->hide();
+        headerLayout->addWidget(taskButton_, 1);
+        auto *brandTitle = brandTitle_ = new QLabel(QStringLiteral("MO2 Revamped"));
         brandTitle->setObjectName(QStringLiteral("brandTitle"));
         brandSub_ = new QLabel(brandSubtitle());
         brandSub_->setObjectName(QStringLiteral("brandSub"));
@@ -751,28 +947,26 @@ private:
         languageMenu_->setWindowFlags(languageMenu_->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
         languageMenu_->setAttribute(Qt::WA_TranslucentBackground);
         languageMenu_->setMinimumWidth(206);
-        connect(languageMenu_, &QMenu::aboutToShow, this, [this] {
+        auto *menuFade = new QPropertyAnimation(languageMenu_, "windowOpacity", languageMenu_);
+        menuFade->setDuration(140);
+        menuFade->setStartValue(0.0);
+        menuFade->setEndValue(1.0);
+        menuFade->setEasingCurve(QEasingCurve::OutCubic);
+        connect(languageMenu_, &QMenu::aboutToShow, this, [this, menuFade] {
+            if (!clientAnimationsEnabled() || menuFade->state() != QAbstractAnimation::Stopped) {
+                menuFade->stop();
+                languageMenu_->setWindowOpacity(1.0);
+                return;
+            }
             languageMenu_->setWindowOpacity(0.0);
-            auto *animation = new QPropertyAnimation(languageMenu_, "windowOpacity", languageMenu_);
-            animation->setDuration(140);
-            animation->setStartValue(0.0);
-            animation->setEndValue(1.0);
-            animation->setEasingCurve(QEasingCurve::OutCubic);
-            animation->start(QAbstractAnimation::DeleteWhenStopped);
+            menuFade->start();
         });
-        const QPair<QString, QString> languages[] = {
-            {QStringLiteral("es"), QStringLiteral("Español")},
-            {QStringLiteral("en"), QStringLiteral("English")},
-            {QStringLiteral("fr"), QStringLiteral("Français")},
-            {QStringLiteral("de"), QStringLiteral("Deutsch")},
-            {QStringLiteral("it"), QStringLiteral("Italiano")},
-            {QStringLiteral("pt-BR"), QStringLiteral("Português (Brasil)")}
-        };
-        for (const auto &language : languages) {
-            QAction *action = languageMenu_->addAction(language.second);
-            action->setData(language.first);
+        for (const Language &language : languages()) {
+            QAction *action = languageMenu_->addAction(language.name);
+            const QString code = QString::fromLatin1(language.code);
+            action->setData(code);
             action->setCheckable(true);
-            action->setChecked(language.first == language_);
+            action->setChecked(code == language_);
             connect(action, &QAction::triggered, this, [this, action] {
                 const QString nextLanguage = action->data().toString();
                 if (busy_ || waiting_ || nextLanguage == language_) {
@@ -784,6 +978,7 @@ private:
                 languageButton_->setText(languageName(language_));
                 for (QAction *item : languageMenu_->actions())
                     item->setChecked(item->data().toString() == language_);
+                mo2r::useCjkFaces(language_);
                 setWaiting(true, tr(QStringLiteral("Cargando el idioma…")));
                 const QString output = tempFile(QStringLiteral("localization/%1.json"));
                 runHostAsync({QStringLiteral("--translations"), language_, output}, output, 8000,
@@ -802,9 +997,16 @@ private:
         auto *workspace = new QHBoxLayout;
         workspace->setSpacing(16);
         auto *sidebar = new QFrame;
-        sidebar_ = sidebar;
+        auto *navigation = new QScrollArea;
+        sidebar_ = navigation;
+        navigation->setFrameShape(QFrame::NoFrame);
+        navigation->setWidgetResizable(true);
+        navigation->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        navigation->setFixedWidth(268);
         sidebar->setObjectName(QStringLiteral("sidebar"));
-        sidebar->setFixedWidth(268);
+        navigation->setWidget(sidebar);
+        navigation->viewport()->setAutoFillBackground(false);
+        sidebar->setAutoFillBackground(false);
         auto *sideLayout = new QVBoxLayout(sidebar);
         sideLayout->setContentsMargins(10, 14, 10, 12);
         sideLayout->setSpacing(4);
@@ -814,23 +1016,29 @@ private:
         sideHint_ = new QLabel(tr(QStringLiteral("Selecciona una tarea para ver sus opciones y la ubicación afectada.")));
         sideHint_->setObjectName(QStringLiteral("secondary"));
         sideHint_->setWordWrap(true);
-        sideHint_->setContentsMargins(6, 0, 6, 0);
+        sideHint_->setContentsMargins(6, 0, 6, 10);
         sideLayout->addWidget(sideTitle_);
         sideLayout->addWidget(sideHint_);
-        sideLayout->addSpacing(10);
         for (const ModeInfo &info : modes()) {
             auto *tile = new TaskCard(info.id, info.glyph, theme_);
             tile->setText(tr(info.title));
             tile->setAccessibleDescription(tr(info.description));
             sideLayout->addWidget(tile);
             taskTiles_.append(tile);
+            auto *choice = taskButton_->menu()->addAction(tile->text());
+            choice->setCheckable(true);
+            connect(choice, &QAction::triggered, tile, [choice, tile] {
+                tile->click();
+                choice->setChecked(tile->isChecked());
+            });
+            connect(tile, &QAbstractButton::toggled, choice, &QAction::setChecked);
             connect(tile, &QAbstractButton::clicked, this, [this, tile, id = info.id] {
                 if (mode_ == id) tile->setChecked(true);
                 else setMode(id);
             });
         }
         sideLayout->addStretch();
-        workspace->addWidget(sidebar);
+        workspace->addWidget(navigation);
 
         scroll_ = new QScrollArea;
         scroll_->setObjectName(QStringLiteral("pageScroll"));
@@ -842,8 +1050,7 @@ private:
 
         auto *footer = new QFrame;
         footer->setObjectName(QStringLiteral("footer"));
-        auto *footerLayout = new QHBoxLayout(footer);
-        footerLayout->setContentsMargins(0, 12, 0, 0);
+        auto *footerLayout = footerLayout_ = new QHBoxLayout(footer);
         footerLayout->setSpacing(10);
         statusLabel_ = new QLabel(tr(QStringLiteral("Listo. Revisa la carpeta seleccionada antes de continuar.")));
         statusLabel_->setObjectName(QStringLiteral("statusLabel"));
@@ -899,7 +1106,7 @@ private:
     }
 
     QString brandSubtitle() const {
-        QString text = tr(QStringLiteral("Instalación y mantenimiento seguro"));
+        QString text = tr(QStringLiteral("Instalación y mantenimiento seguros"));
 #ifdef MO2R_VERSION
         text += QStringLiteral(" · v") + QStringLiteral(MO2R_VERSION);
 #endif
@@ -909,12 +1116,16 @@ private:
     void rebuildShellText() {
         setWindowTitle(tr(QStringLiteral("Instalador de MO2 Revamped")));
         if (brandSub_) brandSub_->setText(brandSubtitle());
+        taskButton_->setText(tr(QStringLiteral("¿Qué quieres hacer?")));
         if (sideTitle_) sideTitle_->setText(tr(QStringLiteral("¿Qué quieres hacer?")));
         if (sideHint_) sideHint_->setText(tr(QStringLiteral("Selecciona una tarea para ver sus opciones y la ubicación afectada.")));
         if (closeButton_) closeButton_->setText(tr(QStringLiteral("Cerrar")));
+        if (languageButton_) languageButton_->setAccessibleName(tr(QStringLiteral("Idioma")));
+        if (whatsNewButton_) whatsNewButton_->setText(tr(QStringLiteral("Novedades de esta versión")));
         for (TaskCard *tile : taskTiles_) {
             for (const ModeInfo &info : modes()) if (info.id == tile->mode()) {
                 tile->setText(tr(info.title));
+                taskButton_->menu()->actions().at(taskTiles_.indexOf(tile))->setText(tile->text());
                 tile->setAccessibleDescription(tr(info.description));
             }
         }
@@ -941,8 +1152,7 @@ private:
     QFrame *heroCard(const ModeInfo &info, const QString &title) {
         auto *frame = new QFrame;
         frame->setObjectName(QStringLiteral("heroCard"));
-        auto *layout = new QHBoxLayout(frame);
-        layout->setContentsMargins(18, 16, 18, 16);
+        auto *layout = heroLayout_ = new QHBoxLayout(frame);
         layout->setSpacing(15);
         layout->addWidget(new GlyphTile(info.glyph, 46, theme_), 0, Qt::AlignVCenter);
         auto *copy = new QVBoxLayout;
@@ -1091,6 +1301,7 @@ private:
         const bool changed = id != mode_ || !pageBuilt_;
         if (pageBuilt_ && !force) savePageState();
         mode_ = id;
+        taskButton_->setIcon(glyphIcon(currentModeInfo().glyph, theme_.tileInk, 20));
 #ifdef Q_OS_WIN
         // a failed run left the taskbar button red; the new page starts clean
         if (taskbar_) setTaskbarProgress(0);
@@ -1112,7 +1323,21 @@ private:
         actionButton_->setText(tr(action));
         actionButton_->setObjectName(mode_ == 5 ? QStringLiteral("dangerButton") : QStringLiteral("primaryButton"));
         repolish(actionButton_);
-        setStatus(tr(QStringLiteral("Listo. Revisa la carpeta seleccionada antes de continuar.")), QString());
+        setStatus(readyText(), QString());
+    }
+
+    QString readyText() const {
+        // The uninstall card already says it is checking the installation.
+        if (mode_ == 5 && (inspection_.isEmpty() || inspectProcess_ ||
+                           (inspectTimer_ && inspectTimer_->isActive()))) return {};
+        return tr(QStringLiteral("Listo. Revisa la carpeta seleccionada antes de continuar."));
+    }
+
+    void refreshInspectionFooter() {
+        // A preview must not replace a validation wait, a failure or a task result.
+        if (mode_ == 5 && !waiting_ && !busy_ && !hasCompleted_ &&
+            statusLabel_->property("state").toString().isEmpty())
+            statusLabel_->setText(readyText());
     }
 
     static void repolish(QWidget *widget) {
@@ -1170,43 +1395,55 @@ private:
         });
     }
 
-    QCheckBox *addCheck(QGridLayout *layout, const QString &key, const QString &label, bool fallback, int row, int column, int span = 1) {
+    QCheckBox *addCheck(ChecksLayout *layout, const QString &key, const QString &label, bool fallback, int span = 1) {
         auto *check = new SetupCheckBox(tr(label));
         check->setCursor(Qt::PointingHandCursor);
         const auto saved = savedChecks_.value(mode_);
         check->setChecked(saved.contains(key) ? saved.value(key) : fallback);
-        layout->addWidget(check, row, column, 1, span);
+        layout->add(check, span);
         checks_.insert(key, check);
         return check;
     }
 
-    QGridLayout *newGrid(QVBoxLayout *parent) {
+    ChecksLayout *newGrid(QVBoxLayout *parent) {
         auto *gridWidget = new QWidget;
-        auto *grid = new QGridLayout(gridWidget);
+        auto *grid = new ChecksLayout(gridWidget);
         grid->setContentsMargins(0, 2, 0, 0);
-        grid->setHorizontalSpacing(28);
-        grid->setVerticalSpacing(9);
         parent->addWidget(gridWidget);
         return grid;
     }
 
     // what a new installation (or an update) does once it is in place
-    void addAfterInstallChecks(QVBoxLayout *layout, QGridLayout *grid, int row, bool forceClose) {
-        addCheck(grid, QStringLiteral("startMenu"), QStringLiteral("Acceso en menú Inicio"), true, row, 0);
-        addCheck(grid, QStringLiteral("desktop"), QStringLiteral("Acceso en escritorio"), false, row, 1);
-        addCheck(grid, QStringLiteral("launch"), QStringLiteral("Abrir MO2 al terminar"), true, row, 2);
+    void addAfterInstallChecks(QVBoxLayout *layout, ChecksLayout *grid, bool forceClose) {
+        addCheck(grid, QStringLiteral("startMenu"), QStringLiteral("Acceso en menú Inicio"), true);
+        addCheck(grid, QStringLiteral("desktop"), QStringLiteral("Acceso en escritorio"), false);
+        addCheck(grid, QStringLiteral("launch"), QStringLiteral("Abrir MO2 al terminar"), true);
         // off until the engine says nothing else (alive) opens the links
-        QCheckBox *nxm = addCheck(grid, QStringLiteral("nxm"), QStringLiteral("Abrir los enlaces de Nexus (nxm://) con este MO2"), false, row + 1, 0, 2);
+        QCheckBox *nxm = addCheck(grid, QStringLiteral("nxm"), QStringLiteral("Abrir los enlaces de Nexus (nxm://) con este MO2"), false, 2);
         connect(nxm, &QCheckBox::clicked, this, [this] { nxmTouched_ = true; });
-        addCheck(grid, QStringLiteral("closeWhenDone"), QStringLiteral("Cerrar el instalador al terminar"), false, row + 1, 2);
+        addCheck(grid, QStringLiteral("closeWhenDone"), QStringLiteral("Cerrar el instalador al terminar"), false);
         if (forceClose)
             addCheck(grid, QStringLiteral("forceClose"), mode_ == 3 ? QStringLiteral("Forzar el cierre del MO2 de origen si sigue abierto")
                                                                     : QStringLiteral("Forzar el cierre de MO2 en esta carpeta si sigue abierto"),
-                     false, row + 2, 0, 3);
-        grid->setColumnStretch(3, 1);
+                     false, 3);
         nxmNote_ = noteLabel(QString());
         nxmNote_->hide();
         layout->addWidget(nxmNote_);
+    }
+
+    // At 640 x 296 keep the whole destination row above the footer.
+    // Leave the text, controls and scrolling intact, including after a resize.
+    static constexpr int ShortWindowHeight = 400;
+    void updatePageSpacing() {
+        const bool tight = height() < ShortWindowHeight;
+        reducedSpacing_ = tight;
+        headerLayout_->setContentsMargins(0, 0, 0, tight ? 4 : 14);
+        footerLayout_->setContentsMargins(0, tight ? 4 : 12, 0, 0);
+        pageLayout_->setSpacing(tight ? 6 : 12);
+        const int heroPadding = tight ? 6 : 16;
+        heroLayout_->setContentsMargins(18, heroPadding, 18, heroPadding);
+        locationCard_->layout()->setContentsMargins(18, tight ? 6 : 15, 18, tight ? 6 : 16);
+        locationCard_->layout()->setSpacing(tight ? 6 : 10);
     }
 
     void buildPage(bool animate) {
@@ -1221,9 +1458,8 @@ private:
         auto *page = new QWidget;
         page->setObjectName(QStringLiteral("setupPage"));
         page->setAttribute(Qt::WA_StyledBackground, true);
-        auto *pageLayout = new QVBoxLayout(page);
+        auto *pageLayout = pageLayout_ = new QVBoxLayout(page);
         pageLayout->setContentsMargins(0, 0, 8, 6);
-        pageLayout->setSpacing(12);
 
         const ModeInfo info = currentModeInfo();
         QString title = tr(info.title);
@@ -1251,29 +1487,27 @@ private:
         optionsCard_ = card(tr(QStringLiteral("Opciones")));
         auto *optionsLayout = qobject_cast<QVBoxLayout *>(optionsCard_->layout());
         if (mode_ == 0 || mode_ == 1 || mode_ == 2) {
-            if (mode_ == 2) optionsLayout->addWidget(noteLabel(tr(QStringLiteral("Los archivos reemplazados se guardan en una copia previa. Perfiles, mods, descargas y plugins adicionales se mantienen. Los accesos existentes se conservan; las casillas añaden los que falten."))));
-            QGridLayout *grid = newGrid(optionsLayout);
-            addAfterInstallChecks(optionsLayout, grid, 0, mode_ == 2);
+            if (mode_ == 2) optionsLayout->addWidget(noteLabel(tr(QStringLiteral("Se hace una copia antes de reemplazar archivos. Un plugin adicional puede reemplazarse si el paquete usa la misma ruta. Se conservan perfiles, mods, descargas y accesos directos. Marca los accesos que falten."))));
+            ChecksLayout *grid = newGrid(optionsLayout);
+            addAfterInstallChecks(optionsLayout, grid, mode_ == 2);
         } else if (mode_ == 3) {
             optionsLayout->addWidget(groupLabel(tr(QStringLiteral("Datos que se copiarán"))));
-            QGridLayout *data = newGrid(optionsLayout);
-            addCheck(data, QStringLiteral("profiles"), QStringLiteral("Perfiles y partidas"), true, 0, 0);
-            addCheck(data, QStringLiteral("mods"), QStringLiteral("Mods instalados"), true, 0, 1);
-            addCheck(data, QStringLiteral("downloads"), QStringLiteral("Descargas"), true, 0, 2);
-            addCheck(data, QStringLiteral("overwrite"), QStringLiteral("Overwrite"), true, 1, 0);
-            addCheck(data, QStringLiteral("settings"), QStringLiteral("Preferencias MO2"), true, 1, 1);
-            addCheck(data, QStringLiteral("categories"), QStringLiteral("Categorías y mapa Nexus"), true, 1, 2);
-            data->setColumnStretch(3, 1);
+            ChecksLayout *data = newGrid(optionsLayout);
+            addCheck(data, QStringLiteral("profiles"), QStringLiteral("Perfiles y partidas"), true);
+            addCheck(data, QStringLiteral("mods"), QStringLiteral("Mods instalados"), true);
+            addCheck(data, QStringLiteral("downloads"), QStringLiteral("Descargas"), true);
+            addCheck(data, QStringLiteral("overwrite"), QStringLiteral("Overwrite"), true);
+            addCheck(data, QStringLiteral("settings"), QStringLiteral("Preferencias MO2"), true);
+            addCheck(data, QStringLiteral("categories"), QStringLiteral("Categorías y mapa Nexus"), true);
             optionsLayout->addSpacing(4);
             optionsLayout->addWidget(groupLabel(tr(QStringLiteral("Tras la instalación"))));
-            QGridLayout *after = newGrid(optionsLayout);
-            addAfterInstallChecks(optionsLayout, after, 0, true);
+            ChecksLayout *after = newGrid(optionsLayout);
+            addAfterInstallChecks(optionsLayout, after, true);
         } else if (mode_ == 4) {
             optionsLayout->addWidget(noteLabel(tr(QStringLiteral("Recupera la versión anterior guardada al actualizar. Mantiene perfiles, mods, descargas y cualquier archivo que haya cambiado después."))));
-            QGridLayout *grid = newGrid(optionsLayout);
-            addCheck(grid, QStringLiteral("forceClose"), QStringLiteral("Forzar el cierre de MO2 en esta carpeta si sigue abierto"), false, 0, 0);
-            addCheck(grid, QStringLiteral("closeWhenDone"), QStringLiteral("Cerrar el instalador al terminar"), false, 1, 0);
-            grid->setColumnStretch(1, 1);
+            ChecksLayout *grid = newGrid(optionsLayout);
+            addCheck(grid, QStringLiteral("forceClose"), QStringLiteral("Forzar el cierre de MO2 en esta carpeta si sigue abierto"), false, 3);
+            addCheck(grid, QStringLiteral("closeWhenDone"), QStringLiteral("Cerrar el instalador al terminar"), false, 3);
         } else {
             // what goes depends on the kind of installation, which the
             // engine's inspection tells (applyInspection fills this in)
@@ -1296,18 +1530,19 @@ private:
             const auto saved = savedChecks_.value(mode_);
             (saved.value(QStringLiteral("removeAll"), false) ? removeAllRadio_ : keepDataRadio_)->setChecked(true);
             optionsLayout->addWidget(dataChoice_ = choice);
-            QGridLayout *data = newGrid(optionsLayout);
-            appDataCheck_ = addCheck(data, QStringLiteral("removeAppData"), QStringLiteral("Quitar también mis instancias, mods, descargas y ajustes"), false, 0, 0);
+            ChecksLayout *data = newGrid(optionsLayout);
+            appDataCheck_ = addCheck(data, QStringLiteral("removeAppData"), QStringLiteral("Quitar también mis instancias, mods, descargas y ajustes"), false);
             appDataCheck_->setProperty("danger", true);
-            data->setColumnStretch(1, 1);
+            connect(appDataCheck_, &QCheckBox::toggled, this, [this] {
+                if (mode_ == 5 && uninstallNote_) applyInspection();
+            });
             keptNote_ = noteLabel(QString());
             optionsLayout->addWidget(keptNote_);
             optionsLayout->addSpacing(4);
             optionsLayout->addWidget(groupLabel(tr(QStringLiteral("Al desinstalar"))));
-            QGridLayout *grid = newGrid(optionsLayout);
-            addCheck(grid, QStringLiteral("forceClose"), QStringLiteral("Forzar el cierre de MO2 en esta carpeta si sigue abierto"), false, 0, 0);
-            addCheck(grid, QStringLiteral("closeWhenDone"), QStringLiteral("Cerrar el instalador al terminar"), false, 1, 0);
-            grid->setColumnStretch(1, 1);
+            ChecksLayout *grid = newGrid(optionsLayout);
+            addCheck(grid, QStringLiteral("forceClose"), QStringLiteral("Forzar el cierre de MO2 en esta carpeta si sigue abierto"), false, 3);
+            addCheck(grid, QStringLiteral("closeWhenDone"), QStringLiteral("Cerrar el instalador al terminar"), false, 3);
             // nothing to choose until the folder's kind is known
             dataGroupLabel_->hide();
             dataChoice_->hide();
@@ -1376,11 +1611,17 @@ private:
         progressCard_->hide();
         pageLayout->addWidget(progressCard_);
         pageLayout->addStretch();
+        updatePageSpacing();
 
         QWidget *previous = scroll_->takeWidget();
         scroll_->setWidget(page);
+        // A burst of changes should not keep blanking the entire page.
+        // Count even the changes whose fade we skipped.
+        const bool rapid = (previous && previous->graphicsEffect()) ||
+                           (lastPageChange_.isValid() && lastPageChange_.elapsed() < PageFadeMs);
+        lastPageChange_.start();
         if (previous) previous->deleteLater();
-        if (animate) fadeIn(page);
+        if (animate && !rapid) fadeIn(page);
         updateModeLabels();
     }
 
@@ -1403,6 +1644,7 @@ private:
             "QLabel#statusLabel[state='error'] { color:%15; font-weight:600; }"
             "QLabel#statusLabel[state='busy'] { color:%1; }"
             "QLineEdit,QPlainTextEdit { background:%10; border:1px solid %3; border-bottom:1px solid %18; border-radius:4px; padding:7px 10px; selection-background-color:%11; selection-color:%17; }"
+            "QLineEdit { min-height:22px; }"
             "QLineEdit:hover { background:%7; }"
             "QLineEdit:focus,QPlainTextEdit:focus { background:%10; border-bottom:2px solid %11; padding-bottom:6px; }"
             "QLineEdit:read-only { background:%2; color:%5; }"
@@ -1461,6 +1703,9 @@ private:
                                   strongBorder.name(), theme_.success.name(), theme_.danger.name(), theme_.dangerHover.name(),
                                   theme_.accentFg.name(), theme_.fieldBottom.name()};
         for (int i = 18; i >= 1; --i) qss.replace(QStringLiteral("%") + QString::number(i), colors[i - 1]);
+        if (mo2r::wine::nativeWine() && !mo2r::wine::notoSans().isEmpty())
+            qss.replace(QStringLiteral("'Segoe UI Variable Text','Segoe UI'"),
+                        QStringLiteral("'Noto Sans','Segoe UI Variable Text','Segoe UI'"));
         setStyleSheet(qss);
         QPalette p = palette();
         p.setColor(QPalette::Window, theme_.page); p.setColor(QPalette::WindowText, theme_.text);
@@ -1471,18 +1716,28 @@ private:
         setPalette(p);
     }
 
+    bool retryingChangedFiles() const {
+        return mode_ == 5 && changedFiles_ > 0 && target_ &&
+            QDir::cleanPath(target_->text().trimmed()) == changedTarget_;
+    }
+
     void scheduleInspect() {
+        // A retry only belongs to the folder for which it was offered.
+        if (mode_ == 5 && changedFiles_ > 0 && !retryingChangedFiles()) {
+            changedFiles_ = 0;
+            if (dataChoice_) dataChoice_->setEnabled(true);
+            actionButton_->setText(tr(QStringLiteral("Desinstalar")));
+        }
         if (!inspectTimer_) {
             inspectTimer_ = new QTimer(this);
             inspectTimer_->setSingleShot(true);
             connect(inspectTimer_, &QTimer::timeout, this, [this] { refreshInspection(); });
         }
         inspectTimer_->start(300);
+        refreshInspectionFooter();
     }
 
-    // Asynchronous so typing a path never freezes the window.
-    void refreshInspection() {
-        if (!target_ || busy_) return;
+    void cancelInspection() {
         if (inspectTimer_) inspectTimer_->stop();
         if (inspectProcess_) {
             QProcess *stale = inspectProcess_;
@@ -1493,10 +1748,18 @@ private:
             else stale->kill();
         }
         if (!inspectFolder_.isEmpty()) QDir(inspectFolder_).removeRecursively();
+        inspectFolder_.clear();
+    }
+
+    // Asynchronous so typing a path never freezes the window.
+    void refreshInspection() {
+        if (!target_ || busy_) return;
+        cancelInspection();
         inspectFolder_ = QFileInfo(tempFile(QStringLiteral("inspect-%1/result.json"))).absolutePath();
         const QString output = QDir(inspectFolder_).filePath(QStringLiteral("result.json"));
         const QString inspected = target_->text().trimmed();
         inspectProcess_ = new QProcess(this);
+        refreshInspectionFooter();
         connect(inspectProcess_, &QProcess::finished, this, [this, output, inspected] {
             QJsonObject result;
             QFile file(output);
@@ -1541,7 +1804,7 @@ private:
         // user, seeing which one, asks for this one; the engine checks again
         if (!nxmTouched_ && !savedChecks_.value(mode_).contains(QStringLiteral("nxm"))) nxm->setChecked(!foreign);
         if (nxmNote_) {
-            nxmNote_->setText(tr(QStringLiteral("Ahora abre los enlaces de Nexus: ")) + handler);
+            nxmNote_->setText(tr(QStringLiteral("Los enlaces de Nexus se abren ahora con: ")) + handler);
             nxmNote_->setVisible(foreign);
         }
     }
@@ -1552,6 +1815,7 @@ private:
             return;
         }
         if (!uninstallNote_) return;
+        refreshInspectionFooter();
         const QString kind = inspectionKind();
         const bool recognized = inspection_.value(QStringLiteral("recognized")).toBool();
         const bool standard = kind == QStringLiteral("standard");
@@ -1570,7 +1834,12 @@ private:
                 : QStringLiteral("Instalación portable: sus perfiles, mods, descargas y ajustes están dentro de su carpeta. Se quitan siempre el programa y lo que MO2 crea al usarse (registros, cachés, volcados).")));
         }
         if (dataGroupLabel_) dataGroupLabel_->setVisible(known);
-        if (dataChoice_) dataChoice_->setVisible(known && !standard);
+        const bool retry = retryingChangedFiles();
+        if (dataChoice_) {
+            if (retry && keepDataRadio_) keepDataRadio_->setChecked(true);
+            dataChoice_->setEnabled(!retry);
+            dataChoice_->setVisible(known && !standard);
+        }
         if (removeAllRadio_)
             removeAllRadio_->setText(tr(inspection_.value(QStringLiteral("hasBackupDirectory")).toBool()
                 ? QStringLiteral("Quitar todo, también mis mods, datos, la carpeta y la copia previa")
@@ -1580,11 +1849,17 @@ private:
         // offered when this is the last one and that account is the user's
         const QStringList others = stringList(inspection_.value(QStringLiteral("otherStandardInstalls")));
         const bool otherAccount = inspection_.value(QStringLiteral("globalDataOtherAccount")).toBool();
-        const bool dataRemovable = standard && others.isEmpty() && !otherAccount;
+        const bool dataRemovable = standard && others.isEmpty() && !otherAccount && !retry;
         if (appDataCheck_) {
             appDataCheck_->setVisible(known && standard);
             if (!dataRemovable) appDataCheck_->setChecked(false);
             appDataCheck_->setEnabled(dataRemovable && !busy_ && !waiting_ && !hasCompleted_);
+            if (known && dataRemovable && appDataCheck_->isChecked()) {
+                uninstallNote_->setText(tr(QStringLiteral("Se desinstalará esta instalación de MO2 Revamped:")) +
+                    QStringLiteral("\n") + target + QStringLiteral("\n") +
+                    appDataCheck_->text() + QStringLiteral("\n") +
+                    QDir::toNativeSeparators(inspection_.value(QStringLiteral("globalDataPath")).toString()));
+            }
         }
         if (keptNote_) {
             QStringList lines;
@@ -1734,7 +2009,7 @@ private:
             return showError(tr(QStringLiteral("Ubicación no válida")), tr(QStringLiteral("La ruta indicada no es válida.")));
         if (QDir(target).exists()) {
             if (QFileInfo(QDir(target).filePath(QStringLiteral("ModOrganizer.exe"))).isFile())
-                return showError(tr(QStringLiteral("La carpeta ya contiene MO2")), tr(QStringLiteral("Esta carpeta ya contiene MO2. Elige «Actualizar MO2 Revamped» si está marcada como Revamped o crea otra carpeta.")));
+                return showError(tr(QStringLiteral("La carpeta ya contiene MO2")), tr(QStringLiteral("Esta carpeta ya contiene MO2. Elige «Actualizar MO2 Revamped» si es una copia de Revamped, o usa otra carpeta.")));
             if (!QDir(target).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System).isEmpty()) {
                 // the data an uninstall kept: MO2 is installed back next to it
                 // (the engine's own test, which the installation repeats)
@@ -1747,7 +2022,7 @@ private:
         }
         if (inProgramFiles(target) &&
             !contentDialog(tr(QStringLiteral("Carpeta protegida por Windows")),
-                           tr(QStringLiteral("En Archivos de programa solo pueden escribir los administradores, y MO2 escribe junto a sí mismo: registros, ajustes de plugins y, en una copia portable, también los mods y perfiles. MO2 abierto sin permisos de administrador no podría guardarlos, y algunas herramientas y juegos fallarían. Te recomendamos una carpeta como C:\\MO2 Revamped.\n\n¿Instalar aquí de todos modos?")),
+                           tr(QStringLiteral("En Program Files solo pueden escribir los administradores, y MO2 escribe junto a sí mismo: registros, ajustes de plugins y, en una copia portable, también los mods y perfiles. MO2 abierto sin permisos de administrador no podría guardarlos, y algunas herramientas y juegos fallarían. Te recomendamos una carpeta como C:\\MO2 Revamped.\n\n¿Instalar aquí de todos modos?")),
                            tr(QStringLiteral("Instalar aquí")), tr(QStringLiteral("Elegir otra carpeta")), false))
             return false;
         if (inOneDrive(target) &&
@@ -1939,8 +2214,10 @@ private:
                    installSummary() + otherAccountNote() + tr(QStringLiteral("\n\n¿Continuar?"));
         } else if (mode_ == 4) {
             title = tr(QStringLiteral("Restaurar copia anterior"));
-            body = tr(QStringLiteral("Se recuperarán los archivos originales guardados para:")) + QStringLiteral("\n\n") + target +
-                   tr(QStringLiteral("\n\nSe quitarán los accesos directos que añadió la actualización. Los perfiles, mods, descargas y archivos modificados se conservarán. ¿Continuar?"));
+            body = tr(QStringLiteral("Se recuperarán los archivos originales guardados para:")) + QStringLiteral("\n\n") + target;
+            if (isChecked(QStringLiteral("forceClose")))
+                body += tr(QStringLiteral("\n\nSi MO2 sigue abierto, se intentará cerrarlo y se forzará el cierre de esta instalación si no responde; podrías perder cambios sin guardar."));
+            body += tr(QStringLiteral("\n\nSe quitarán los accesos directos que añadió la actualización. Los perfiles, mods, descargas y archivos modificados se conservarán. ¿Continuar?"));
         } else {
             title = tr(isolated_ ? QStringLiteral("Desinstalar instalación aislada") : QStringLiteral("Desinstalar MO2 Revamped"));
             body = tr(QStringLiteral("Se desinstalará esta instalación de MO2 Revamped:")) + QStringLiteral("\n\n") + target;
@@ -1954,6 +2231,8 @@ private:
                     QString dataWarning = tr(QStringLiteral("\n\nSe borrará la carpeta global de MO2 Revamped:\n{0}\nIncluye todas las instancias globales y sus perfiles, mods, descargas y ajustes, y las partidas de Elden Ring y Nightreign guardadas en cada perfil. Las carpetas de partidas compartidas de Elden Ring y Nightreign y sus copias de seguridad se conservan en ella. Se comparte entre instalaciones no portables de Revamped. Las partidas de Steam no se tocan."));
                     dataWarning.replace(QStringLiteral("{0}"), QDir::toNativeSeparators(inspection_.value(QStringLiteral("globalDataPath")).toString()));
                     body += dataWarning;
+                    const QStringList inside = stringList(inspection_.value(QStringLiteral("instanceFoldersInside")));
+                    if (!inside.isEmpty()) body += QStringLiteral("\n\n") + inside.join(QStringLiteral("\n"));
                 } else {
                     QString kept = tr(QStringLiteral("\n\nSe quitarán el programa y lo que MO2 creó en su carpeta (registros, cachés, ajustes de plugins); la carpeta se quita si no queda nada más en ella. Se conservan tus instancias, mods, descargas y ajustes de:\n{0}"));
                     kept.replace(QStringLiteral("{0}"), QDir::toNativeSeparators(inspection_.value(QStringLiteral("globalDataPath")).toString()));
@@ -1996,11 +2275,13 @@ private:
         // background search must not swap the folder (or a theme change
         // rebuild the page) under them, or the backend would get another
         // folder than the one confirmed
+        // Validation obtains its own inspection. A pending preview could
+        // otherwise change the options inside the confirmation event loop.
+        cancelInspection();
         asking_ = true;
         // after an uninstall that kept changed program files, the button offers
         // to remove them too: asked on its own, with how many
-        const bool changed = mode_ == 5 && changedFiles_ > 0 &&
-            QDir::cleanPath(target_->text().trimmed()) == changedTarget_;
+        const bool changed = retryingChangedFiles();
         validate([this, changed](bool valid) {
             const bool confirmed = valid && (changed ? confirmChangedFiles() : confirm());
             asking_ = false;
@@ -2010,13 +2291,17 @@ private:
     }
 
     bool confirmChangedFiles() {
+        QString context = QDir::toNativeSeparators(changedTarget_);
+        if (isChecked(QStringLiteral("forceClose")))
+            context += tr(QStringLiteral("\n\nSi MO2 sigue abierto, se intentará cerrarlo y se forzará el cierre de esta instalación si no responde; podrías perder cambios sin guardar."));
+        context += QStringLiteral("\n\n");
         if (changedFiles_ == 1)
             return contentDialog(tr(QStringLiteral("Archivos del programa modificados")),
-                                 tr(QStringLiteral("1 archivo del programa de esta instalación cambió después de instalarse (por ejemplo, porque se copió encima otra compilación), así que se conservó. Si continúas, también se quitará; antes se guarda una copia en %LOCALAPPDATA%\\MO2 Revamped Installer\\removed-files.\n\nTus perfiles, mods, descargas, overwrite, ajustes y partidas no se tocan, ni ningún archivo que no instalara el instalador.\n\n¿Quitarlo?")),
+                                 context + tr(QStringLiteral("1 archivo del programa de esta instalación cambió después de instalarse (por ejemplo, porque se copió encima otra compilación), así que se conservó. Si continúas, también se quitará; antes se guarda una copia en %LOCALAPPDATA%\\MO2 Revamped Installer\\removed-files.\n\nTus perfiles, mods, descargas, overwrite, ajustes y partidas no se tocan, ni ningún archivo que no instalara el instalador.\n\n¿Quitarlo?")),
                                  tr(QStringLiteral("Quitarlo")), tr(QStringLiteral("No")), true);
         QString body = tr(QStringLiteral("{0} archivos del programa de esta instalación cambiaron después de instalarse (por ejemplo, porque se copiaron encima otras compilaciones), así que se conservaron. Si continúas, también se quitarán; antes se guarda una copia de cada uno en %LOCALAPPDATA%\\MO2 Revamped Installer\\removed-files.\n\nTus perfiles, mods, descargas, overwrite, ajustes y partidas no se tocan, ni ningún archivo que no instalara el instalador.\n\n¿Quitarlos?"));
         body.replace(QStringLiteral("{0}"), QString::number(changedFiles_));
-        return contentDialog(tr(QStringLiteral("Archivos del programa modificados")), body,
+        return contentDialog(tr(QStringLiteral("Archivos del programa modificados")), context + body,
                              tr(QStringLiteral("Quitarlos")), tr(QStringLiteral("No")), true);
     }
 
@@ -2062,7 +2347,9 @@ private:
         // takes the instance folders MO2 created inside the installation);
         // a portable or isolated copy's data is in its folder
         bool removeAll = false, removeAppData = false;
-        if (mode_ == 5) {
+        // The modified-files confirmation expressly preserves user data.
+        // Never carry over a deletion choice from the initial uninstall.
+        if (mode_ == 5 && !removeChanged_) {
             if (inspectionKind() == QStringLiteral("standard")) removeAppData = checked(QStringLiteral("removeAppData"));
             else removeAll = removeAllRadio_ && removeAllRadio_->isChecked();
         }
@@ -2079,6 +2366,8 @@ private:
 
         busy_ = true;
         setInputsEnabled(false);
+        // The progress card should never be faded inside a fading page.
+        scroll_->widget()->setGraphicsEffect(nullptr);
         progressCard_->show();
         fadeIn(progressCard_, 220);
         if (failureActions_) failureActions_->hide();
@@ -2121,6 +2410,7 @@ private:
         const bool active = enabled && !hasCompleted_;
         for (TaskCard *tile : taskTiles_) tile->setEnabled(active);
         if (languageButton_) languageButton_->setEnabled(active);
+        taskButton_->setEnabled(active);
         if (locationCard_) locationCard_->setEnabled(active);
         if (optionsCard_) optionsCard_->setEnabled(active);
         if (active) applyInspection();
@@ -2144,6 +2434,10 @@ private:
         progressTarget_ = target;
         setTaskbarProgress(1, target);
         progressAnimation_->stop();
+        if (!clientAnimationsEnabled()) {
+            progress_->setValue(target);
+            return;
+        }
         progressAnimation_->setStartValue(progress_->value());
         progressAnimation_->setEndValue(target);
         progressAnimation_->start();
@@ -2212,12 +2506,12 @@ private:
         closeButton_->setEnabled(true);
         actionButton_->setEnabled(true);
 
+        progressCard_->setGraphicsEffect(nullptr);
         setTaskbarProgress(success ? 0 : 2, success ? 0 : 1000);
         if (success) {
             progressAnimation_->stop();
-            progressTarget_ = 0;
-            animateProgress(100);
-            setTaskbarProgress(0);
+            progressTarget_ = progress_->maximum();
+            progress_->setValue(progressTarget_);
             // what this version brings, after installing or updating it
             if (whatsNewButton_ && (mode_ == 0 || mode_ == 1 || mode_ == 2 || mode_ == 3)) whatsNewButton_->show();
             hasCompleted_ = true;
@@ -2228,7 +2522,15 @@ private:
             closeButton_->setObjectName(QStringLiteral("primaryButton"));
             repolish(closeButton_);
             closeButton_->setFocus();
-            if (!details.isEmpty() && !detailsButton_->isChecked()) progressStatus_->setText(message + QStringLiteral("\n") + details);
+            if (!details.isEmpty()) {
+                // Keep the summary available when a user collapses the log
+                // after the operation has already finished.
+                auto summary = [status = progressStatus_, message, details](bool expanded) {
+                    status->setText(expanded ? message : message + QStringLiteral("\n") + details);
+                };
+                connect(detailsButton_, &QToolButton::toggled, progressStatus_, summary);
+                summary(detailsButton_->isChecked());
+            }
             if (!launchPath.isEmpty() && QFileInfo(launchPath).isFile()) {
                 launchMo2(launchPath, [this, launchPath, warnings](bool launched) {
                     if (launched) {
@@ -2259,6 +2561,7 @@ private:
             // uninstall again can't change them, removing them too can
             changedFiles_ = mode_ == 5 ? result.value(QStringLiteral("modifiedProgramFiles")).toInt() : 0;
             changedTarget_ = QDir::cleanPath(target_->text().trimmed());
+            if (mode_ == 5) applyInspection();
             actionButton_->setText(changedFiles_ > 0 ? tr(QStringLiteral("Quitar también los archivos modificados…"))
                                                      : tr(QStringLiteral("Reintentar")));
             detailsButton_->setChecked(true);
@@ -2275,6 +2578,7 @@ private:
     bool asking_ = false;
     bool hasCompleted_ = false;
     bool pageBuilt_ = false;
+    QElapsedTimer lastPageChange_;
     bool registeredLoaded_ = false;
     bool prefetchDone_ = false;
     bool reinstall_ = false;
@@ -2305,6 +2609,8 @@ private:
     QJsonObject inspection_;
     QVector<TaskCard *> taskTiles_;
     QLabel *brandSub_ = nullptr;
+    QLabel *brandTitle_ = nullptr;
+    LanguageButton *taskButton_ = nullptr;
     QLabel *sideTitle_ = nullptr;
     QLabel *sideHint_ = nullptr;
     QFrame *sidebar_ = nullptr;
@@ -2334,6 +2640,11 @@ private:
     QProgressBar *progress_ = nullptr;
     QPropertyAnimation *progressAnimation_ = nullptr;
     QPlainTextEdit *log_ = nullptr;
+    QHBoxLayout *headerLayout_ = nullptr;
+    QHBoxLayout *footerLayout_ = nullptr;
+    QVBoxLayout *pageLayout_ = nullptr;
+    QHBoxLayout *heroLayout_ = nullptr;
+    bool reducedSpacing_ = false;
     QFrame *locationCard_ = nullptr;
     QFrame *optionsCard_ = nullptr;
     QFrame *progressCard_ = nullptr;
@@ -2349,7 +2660,12 @@ private:
 } // namespace
 
 int main(int argc, char *argv[]) {
+#ifdef Q_OS_WIN
+    if (mo2r::wine::nativeWine()) mo2r::wine::fillGaps();
+#endif
+    mo2r::wine::QtStartup qtStartup(mo2r::wine::nativeWine());
     QApplication app(argc, argv);
+    qtStartup.restore();
     QCoreApplication::setOrganizationName(QStringLiteral("MO2 Revamped"));
     QCoreApplication::setApplicationName(QStringLiteral("Setup"));
     const QStringList args = app.arguments();

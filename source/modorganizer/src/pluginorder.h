@@ -49,8 +49,15 @@ int settledPriority(const std::vector<E>& esps, const std::vector<int>& byPriori
     }
   } else {
     // don't allow esms to be moved below esps
+    const int asked = target;
     while (target > 0 && !isMasterLike(esps.at(byPriority.at(target)))) {
       --target;
+    }
+    // MO2 Revamped: one coming up from among the esps goes after the last esm, not
+    // before it: with many esps on top, that put the first esm last (MO2 2215)
+    if (target < asked && target < esps.at(row).priority &&
+        isMasterLike(esps.at(byPriority.at(target)))) {
+      ++target;
     }
     // also don't allow "regular" esms to be moved above primary plugins
     while (target < count - 1 && esps.at(byPriority.at(target)).forceLoaded) {

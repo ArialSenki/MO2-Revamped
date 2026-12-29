@@ -263,6 +263,35 @@ void nexusButtonsNamed()
   });
 }
 
+// Both routes to the report need a warning, even when the user skipped
+// the Diagnostics page. Match the label next to the button, not another topic.
+void reportWarnings()
+{
+  guide("help", [](const QString&) {}, {}, [&](QDialog*, QTabWidget* tabs) {
+    CHECK(current(tabs) == "Getting help");
+    for (QWidget* page : {tabs->widget(0), tabs->currentWidget()}) {
+      int reports = 0;
+      for (auto* button : rowButtons(page)) {
+        if (button->text() != "Create bug report") {
+          continue;
+        }
+        ++reports;
+        auto* description = button->parentWidget()->findChild<QLabel*>("fluentSettingDescription");
+        CHECK(description != nullptr);
+        if (description) {
+          const QString text = description->text();
+          CHECK(text.contains("Check each file for private information before sharing."));
+          CHECK(!text.contains("without your private data") && !text.contains("without your user name"));
+          if (page == tabs->currentWidget()) {
+            CHECK(text.contains("ZIP") && text.contains("copy the summary"));
+          }
+        }
+      }
+      CHECK(reports == 1);
+    }
+  });
+}
+
 void search()
 {
   guide("profiles", {}, "game-cyberpunk", [&](QDialog* d, QTabWidget* tabs) {
@@ -337,6 +366,9 @@ void whatsThis()
   }
   CHECK(texts.size() == 9);
   CHECK(!tabs.whatsThis().isEmpty() && !log.whatsThis().isEmpty());
+  CHECK(log.whatsThis().contains("Create bug report"));
+  CHECK(log.whatsThis().contains("Check each file for private information before sharing."));
+  CHECK(!log.whatsThis().contains("without your private data"));
 }
 }  // namespace
 
@@ -357,6 +389,7 @@ int main(int argc, char** argv)
   games();
   buttons(source);
   nexusButtonsNamed();
+  reportWarnings();
   search();
   sameWidth();
   whatsThis();

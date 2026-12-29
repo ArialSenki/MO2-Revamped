@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <functional>
 #include <thread>
 
 #include <windows.h>
@@ -427,6 +428,226 @@ void testUndoInterruptedFailures(const QString& work)
   }
 }
 
+// what Qt is about to rename: the test says whether it goes on (a throw is the program
+// dying there)
+class Renames
+{
+public:
+  using Before = std::function<bool(const QString& from, const QString& to)>;
+
+  explicit Renames(Before before)
+  {
+    state()       = {std::move(before), &::MoveFileW};
+    ULONG_PTR was = 0;
+    shellseam::replaceImport("MoveFileW", &move, was, L"Qt6Core.dll");
+    state().real = reinterpret_cast<Move>(was);
+  }
+  ~Renames()
+  {
+    ULONG_PTR real = reinterpret_cast<ULONG_PTR>(state().real);
+    shellseam::replaceImport<Move>("MoveFileW", nullptr, real, L"Qt6Core.dll");
+  }
+  Renames(const Renames&)            = delete;
+  Renames& operator=(const Renames&) = delete;
+
+private:
+  using Move = BOOL(WINAPI*)(LPCWSTR, LPCWSTR);
+  struct State
+  {
+    Before before;
+    Move real = nullptr;
+  };
+  static State& state()
+  {
+    static State s;
+    return s;
+  }
+  static BOOL WINAPI move(LPCWSTR from, LPCWSTR to)
+  {
+    if (!state().before(QDir::fromNativeSeparators(QString::fromWCharArray(from)),
+                        QDir::fromNativeSeparators(QString::fromWCharArray(to)))) {
+      ::SetLastError(ERROR_SHARING_VIOLATION);
+      return FALSE;
+    }
+    return state().real(from, to);
+  }
+};
+
+struct Killed
+{};
+
+// runs what, which dies after that many files moved; false when it did
+bool dyingAfter(int moves, const std::function<void()>& what)
+{
+  Renames renames([&moves](const QString&, const QString&) {
+    if (moves-- == 0) {
+      throw Killed();
+    }
+    return true;
+  });
+  try {
+    what();
+  } catch (const Killed&) {
+    return false;
+  }
+  return true;
+}
+
+// two files replaced and two added: six moves
+struct KilledCase : Case
+{
+  QString plan;
+  QMap<QString, QByteArray> before, extracted, merged;
+
+  KilledCase(const QString& work) : Case(work, "killed"), plan(staged + "/../moving.txt")
+  {
+    write(staged + "/Mod.esp", "new plugin");
+    write(staged + "/textures/a.dds", "new a");
+    write(staged + "/textures/b.dds", "new b");
+    write(staged + "/meshes/deep/m.nif", "new mesh");
+    CHECK(MergeStaging::writePlan(staged, plan));
+    before    = snapshot(mod);
+    extracted = snapshot(staged);
+    merged    = before;
+    for (auto it = extracted.cbegin(); it != extracted.cend(); ++it) {
+      merged[it.key()] = it.value();
+    }
+  }
+  ~KilledCase() { QDir(staged + "/../..").removeRecursively(); }
+
+  void merge() { MergeStaging::apply(staged, mod, backup); }
+  bool undo() { return MergeStaging::undoInterrupted(plan, staged, mod, backup); }
+  bool finish() { return MergeStaging::finishInterrupted(plan, staged, mod, backup).ok; }
+
+  // however it got here, both answers still work
+  void checkEnd(bool undoing, int line)
+  {
+    if (undoing) {
+      check(undo(), "undone", line);
+      check(snapshot(mod) == before, "the mod as it was", line);
+      check(snapshot(staged) == extracted, "the new files back", line);
+      // nothing more to do, and nothing lost by doing it again
+      check(undo() && snapshot(mod) == before, "undone twice", line);
+    } else {
+      check(finish(), "finished", line);
+      check(snapshot(mod) == merged, "the mod with every new file", line);
+    }
+  }
+};
+
+// the program dies after any move of the merge, then of an undo, then of a finish
+void testKilledAnywhere(const QString& work)
+{
+  int killed = 0;
+  for (bool undoing : {true, false}) {
+    for (int merge = 0; merge <= 6; ++merge) {
+      for (int undo = 0; undo <= 6; ++undo) {
+        for (int finish = 0; finish <= 6; ++finish) {
+          KilledCase c(work);
+          killed += !dyingAfter(merge, [&c] { c.merge(); });
+          killed += !dyingAfter(undo, [&c] { c.undo(); });
+          killed += !dyingAfter(finish, [&c] { c.finish(); });
+          c.checkEnd(undoing, __LINE__);
+        }
+      }
+    }
+  }
+  CHECK(killed > 600);
+}
+
+// a file another program holds, whichever it is, while an unfinished merge is undone or
+// finished: both can be done once it is free
+void testLockedAnywhere(const QString& work)
+{
+  int refused = 0;
+  for (DWORD share : {DWORD(0), DWORD(FILE_SHARE_READ)}) {
+    for (int merge = 0; merge <= 6; ++merge) {
+      for (bool undoFirst : {true, false}) {
+        for (bool undoing : {true, false}) {
+          for (int at = 0;; ++at) {
+            KilledCase c(work);
+            dyingAfter(merge, [&c] { c.merge(); });
+            QStringList files;
+            for (const QString& root : {c.mod, c.staged, c.backup}) {
+              const auto all = snapshot(root);
+              for (auto it = all.cbegin(); it != all.cend(); ++it) {
+                if (!it.key().endsWith('/')) {
+                  files.append(root + "/" + it.key());
+                }
+              }
+            }
+            if (at >= files.size()) {
+              break;
+            }
+            HANDLE h = ::CreateFileW(
+                QDir::toNativeSeparators(files[at]).toStdWString().c_str(), GENERIC_READ,
+                share, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            refused += !(undoFirst ? c.undo() : c.finish());
+            release(h);
+            c.checkEnd(undoing, __LINE__);
+          }
+        }
+      }
+    }
+  }
+  CHECK(refused > 50);
+}
+
+// the new file can't be moved in and the one set aside for it can't go back: the caller
+// must hear of it, as it drops the backup of a merge that was undone
+void testSetAsideStays(const QString& work)
+{
+  Case c(work, "set-aside");
+  write(c.staged + "/Mod.esp", "new plugin");
+  HANDLE heldNew = holdNoShare(c.staged + "/Mod.esp");
+  HANDLE heldOld = INVALID_HANDLE_VALUE;
+  MergeStaging::Result r;
+  {
+    Renames renames([&](const QString& from, const QString&) {
+      if (from.endsWith("slot/new/Mod.esp")) {
+        heldOld = holdNoShare(c.backup + "/Mod.esp");
+      }
+      return true;
+    });
+    r = MergeStaging::apply(c.staged, c.mod, c.backup);
+  }
+  CHECK(heldOld != INVALID_HANDLE_VALUE);
+  release(heldNew);
+  release(heldOld);
+  CHECK(!r.ok && !r.undone);
+  CHECK(snapshot(c.backup).value("Mod.esp") == "old plugin");
+}
+
+void testOddPlans(const QString& work)
+{
+  // written in part when the program stopped: the name cut short is the mod's own file
+  Case c(work, "plan-cut");
+  write(c.staged + "/Mod.esp.bak", "new backup");
+  const QString plan = c.staged + "/../moving.txt";
+  write(plan, "Mod.esp");
+  const auto before = snapshot(c.mod);
+  CHECK(MergeStaging::undoInterrupted(plan, c.staged, c.mod, c.backup));
+  CHECK(snapshot(c.mod) == before);
+  CHECK(MergeStaging::finishInterrupted(plan, c.staged, c.mod, c.backup).ok);
+  CHECK(snapshot(c.mod).value("Mod.esp.bak") == "new backup");
+
+  // a new file that is nowhere: not finished, and nothing moves
+  Case d(work, "plan-lost");
+  write(d.staged + "/here.txt", "here");
+  const QString lost = d.staged + "/../moving.txt";
+  write(lost, "here.txt\nlost.txt\n");
+  const auto r = MergeStaging::finishInterrupted(lost, d.staged, d.mod, d.backup);
+  CHECK(!r.ok && r.failed.endsWith("/lost.txt"));
+  CHECK(snapshot(d.mod) == before);
+  CHECK(MergeStaging::undoInterrupted(lost, d.staged, d.mod, d.backup));
+
+  // no plan to go by
+  const auto none =
+      MergeStaging::finishInterrupted(lost + ".none", d.staged, d.mod, d.backup);
+  CHECK(!none.ok && none.failed.endsWith(".none"));
+  CHECK(snapshot(d.mod) == before);
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -450,12 +671,58 @@ int main(int argc, char** argv)
   testUndoInterrupted(work);
   testFinishInterrupted(work);
   testNothing(work);
+  {
+    Case c(work, "pak-layout");
+    write(c.mod + "/PAK_FILES/AahzLib.pak", "old");
+    write(c.staged + "/aahzlib.PAK", "new");
+    write(c.staged + "/info.json", "info");
+    write(c.staged + "/extra.pak", "extra");
+    const auto original = snapshot(c.mod);
+    CHECK(MergeStaging::preservePakLayout(c.staged, c.mod, "skyrimse").isEmpty());
+    CHECK(QFileInfo::exists(c.staged + "/aahzlib.PAK"));
+    CHECK(MergeStaging::preservePakLayout(c.staged, c.mod, "baldursgate3").isEmpty());
+    CHECK(!QFileInfo::exists(c.staged + "/aahzlib.PAK"));
+    CHECK(snapshot(c.mod) == original);
+    CHECK(MergeStaging::preservePakLayout(c.staged, c.mod, "bg3").isEmpty());
+    CHECK(MergeStaging::apply(c.staged, c.mod, c.backup).ok);
+    const auto after = snapshot(c.mod);
+    CHECK(after.value("PAK_FILES/AahzLib.pak") == "new");
+    CHECK(after.value("info.json") == "info");
+    CHECK(after.value("extra.pak") == "extra");
+    CHECK(!QFileInfo::exists(c.mod + "/AahzLib.pak"));
+  }
+  {
+    Case c(work, "pak-ambiguous");
+    write(c.mod + "/PAK_FILES/A.pak", "old");
+    write(c.staged + "/one/A.pak", "one");
+    write(c.staged + "/two/a.pak", "two");
+    const auto original = snapshot(c.mod);
+    CHECK(!MergeStaging::preservePakLayout(c.staged, c.mod, "BG3").isEmpty());
+    CHECK(snapshot(c.mod) == original);
+    CHECK(QFileInfo::exists(c.staged + "/one/A.pak"));
+    CHECK(QFileInfo::exists(c.staged + "/two/a.pak"));
+  }
+  {
+    Case c(work, "pak-replace");
+    write(c.mod + "/PAK_FILES/B.pak", "previous");
+    write(c.mod + "/meta.ini", "[General]\ngameName=baldursgate3\n");
+    write(c.staged + "/sub/B.pak", "replacement");
+    CHECK(MergeStaging::preservePakLayout(c.staged, c.mod, "").isEmpty());
+    CHECK(snapshot(c.staged).value("PAK_FILES/B.pak") == "replacement");
+    CHECK(!QFileInfo::exists(c.staged + "/sub/B.pak"));
+    write(c.mod + "/B.pak", "duplicate");
+    CHECK(!MergeStaging::preservePakLayout(c.staged, c.mod, "bg3").isEmpty());
+  }
 
   testBlockedFolders(work);
   testUndoFailures(work);
   testPlanFiles(work);
   testUndoInterruptedFailures(work);
   testUndoUnreadablePlan(work);
+  testKilledAnywhere(work);
+  testLockedAnywhere(work);
+  testSetAsideStays(work);
+  testOddPlans(work);
   std::printf("merge_staging_test: %d passed, %d failed\n", g_passed, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

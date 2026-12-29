@@ -38,6 +38,7 @@
 
 #include <atomic>
 #include <functional>
+#include <optional>
 
 namespace Wabbajack
 {
@@ -81,8 +82,16 @@ using InstallProgress = std::function<void(const QString& text, int permille)>;
 InstallResult install(const InstallPlan& plan, const std::atomic_bool& cancel,
                       const InstallProgress& progress);
 
-// an install that finished there: its folder isn't one to install into again
+// an install that finished there and whose instance was made: its folder isn't one to
+// install into again
 bool isFinishedInstall(const QString& installFolder);
+// marks it as finished; once its instance is made
+void markFinished(const QString& installFolder, const QString& listName);
+
+// what the install of this same list wrote there when every file was in place: only its
+// instance may be missing. Nothing for another list or version, or with files missing
+std::optional<InstallResult> completeInstall(const QString& installFolder,
+                                             const ModList& list);
 
 // the name of the list an install there is of; empty when it doesn't say
 // (none, or one begun before it was written)

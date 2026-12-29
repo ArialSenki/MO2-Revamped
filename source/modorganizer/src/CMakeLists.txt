@@ -4,7 +4,7 @@ add_executable(organizer)
 set_target_properties(organizer PROPERTIES OUTPUT_NAME "ModOrganizer")
 mo2_configure_executable(organizer
 	WARNINGS OFF
-	EXTRA_TRANSLATIONS ${MO2_SUPER_PATH}/game_gamebryo/src ${MO2_UIBASE_PATH}/src
+	EXTRA_TRANSLATIONS ${MO2_UIBASE_PATH}/src
 	PRIVATE_DEPENDS
 		uibase githubpp bsatk esptk archive usvfs lootcli boost::program_options
 		DirectXTex libbsarch zlib Qt::WebEngineWidgets Qt::WebSockets
@@ -214,6 +214,8 @@ mo2_add_filter(NAME src/dialogs GROUPS
 	activatemodsdialog
 	filedialogmemory
 	forcedloaddialog
+	gamefilecheck
+	gamefilesdialog
 	forcedloaddialogwidget
 	listdialog
 	messagedialog

@@ -363,7 +363,12 @@ private:
       return;
     }
 
-    const bool checked = (option.checkState != Qt::Unchecked);
+    // A mixed group has its own indicator. Do not cover it with the animated
+    // "on" knob, including while a previous toggle is still animating.
+    if (option.checkState == Qt::PartiallyChecked) {
+      return;
+    }
+    const bool checked = option.checkState == Qt::Checked;
     const int key      = modKey(index);
     auto painted       = m_paintedStates.find(key);
     if (painted == m_paintedStates.end()) {

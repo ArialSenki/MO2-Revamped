@@ -56,7 +56,7 @@ BOOL testTokenInformation(HANDLE token, TOKEN_INFORMATION_CLASS asked, LPVOID in
 #include "testkit.h"
 #include "testlog.h"
 
-#include <bsaarchive.h>
+#include "bsawriter.h"
 #include <bsafile.h>
 #include <bsafolder.h>
 #include <dataarchives.h>
@@ -230,7 +230,8 @@ public:
   QStringList iniFiles() const override { return m_inis; }
   QString gameNexusName() const override { return m_nexus; }
   QDir gameDirectory() const override { return QDir(m_dir); }
-  QDir dataDirectory() const override { return QDir(m_dir + "/Data"); }
+  QString m_data = "/Data";
+  QDir dataDirectory() const override { return QDir(m_dir + m_data); }
   QDir documentsDirectory() const override { return QDir(m_documents); }
   QDir savesDirectory() const override
   {
@@ -1199,6 +1200,10 @@ void columnSizer()
     QTest::qWait(30);
     c.width(1100);
     CHECK(c.view->header()->sectionSize(ModList::COL_PRIORITY) == 52);
+    // the narrowest list keeps the status labels whole
+    c.width(200);
+    CHECK(c.view->header()->sectionSize(ModList::COL_CONFLICTFLAGS) >=
+          FluentStatusDelegate::widestLabel(c.view->font()));
   }
   // the saves and any other list: their minimums, or the caption's
   {
@@ -1550,6 +1555,8 @@ int main(int argc, char** argv)
       {"leftoversOffered", leftoversOffered},
       {"scriptExtenderOffer", scriptExtenderOffer},
       {"windowDrops", windowDrops},
+      {"deployedSign", deployedSign},
+      {"gameFilesWindow", gameFilesWindow},
       {"guideLogo", guideLogo},
       {"windowRequests", windowRequests},
       {"programsFromMods", programsFromMods},

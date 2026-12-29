@@ -1,5 +1,7 @@
 #include "mergestaging.h"
 
+#include <QHash>
+#include <QSettings>
 #include <QBuffer>
 #include <QDir>
 #include <QDirIterator>
@@ -7,6 +9,7 @@
 #include <QFileInfo>
 #include <QStringList>
 
+#include <optional>
 #include <vector>
 
 namespace MergeStaging
@@ -44,6 +47,49 @@ bool makeFolders(const QString& path, QStringList& made)
   }
   return true;
 }
+
+// also a link whose target is gone
+bool present(const QString& path)
+{
+  const QFileInfo info(path);
+  return info.exists() || info.isSymLink();
+}
+
+// the files of the plan, as paths inside the mod; nothing when it can't be read
+std::optional<QStringList> readPlan(const QString& planFile)
+{
+  QFile file(planFile);
+  if (!file.open(QIODevice::ReadOnly)) {
+    return std::nullopt;
+  }
+  // read whole: a read that fails gave empty lines for ever. Nothing is done from
+  // a plan read in part
+  QByteArray content = file.readAll();
+  if (file.error() != QFileDevice::NoError) {
+    return std::nullopt;
+  }
+  QBuffer plan(&content);
+  plan.open(QIODevice::ReadOnly);
+  QStringList files;
+  while (!plan.atEnd()) {
+    QByteArray line = plan.readLine();
+    // the stop came while the plan was written: half a name could be another file's
+    if (!line.endsWith('\n')) {
+      break;
+    }
+    while (line.endsWith('\n') || line.endsWith('\r')) {
+      line.chop(1);
+    }
+    const QString rel = QDir::cleanPath(QString::fromUtf8(line));
+    // nothing outside the mod
+    if (rel.isEmpty() || rel == "." || rel == ".." || rel.startsWith("../") ||
+        QDir::isAbsolutePath(rel)) {
+      continue;
+    }
+    files.append(rel);
+  }
+  return files;
+}
 }  // namespace
 
 Result apply(const QString& stagedDir, const QString& targetDir, const QString& backupDir)
@@ -76,8 +122,11 @@ Result apply(const QString& stagedDir, const QString& targetDir, const QString& 
     }
   }
 
+  // false when a file set aside could not go back to its place
+  bool restored = true;
+
   const auto undo = [&]() {
-    bool clean = true;
+    bool clean = restored;
     for (auto step = steps.rbegin(); step != steps.rend(); ++step) {
       const QString inMod = targetDir + "/" + step->rel;
       // back to where it was extracted, so nothing of the new files is lost either
@@ -124,7 +173,7 @@ Result apply(const QString& stagedDir, const QString& targetDir, const QString& 
     }
     if (!QFile::rename(from, inMod)) {
       if (hadOld) {
-        QFile::rename(backupDir + "/" + rel, inMod);
+        restored = QFile::rename(backupDir + "/" + rel, inMod);
       }
       return fail(inMod);
     }
@@ -164,47 +213,40 @@ bool writePlan(const QString& stagedDir, const QString& planFile)
   return file.flush() && (file.close(), file.error() == QFileDevice::NoError);
 }
 
+// Each file of the plan is in one of these states, whatever moment a merge or an undo
+// stopped at (staged, mod, backup):
+//   staged + old in the mod       not moved yet, or undone already
+//   staged + old in the backup    set aside, its new version not in (or out again)
+//   new in the mod + old backup   replaced
+//   staged only / mod only        a file the mod didn't have, not moved / moved
+// So nothing is ever deleted: a new file goes back to staged, which is what tells it
+// from an old one that returned to its place.
 bool undoInterrupted(const QString& planFile, const QString& stagedDir,
                      const QString& targetDir, const QString& backupDir)
 {
-  QFile file(planFile);
-  if (!file.open(QIODevice::ReadOnly)) {
+  const auto files = readPlan(planFile);
+  if (!files) {
     return false;
   }
-  // read whole: a read that fails gave empty lines for ever. Nothing is undone from
-  // a plan read in part
-  QByteArray content = file.readAll();
-  if (file.error() != QFileDevice::NoError) {
-    return false;
-  }
-  QBuffer plan(&content);
-  plan.open(QIODevice::ReadOnly);
   const QString target = QDir::cleanPath(targetDir);
   bool clean           = true;
-  while (!plan.atEnd()) {
-    QByteArray line = plan.readLine();
-    while (line.endsWith('\n') || line.endsWith('\r')) {
-      line.chop(1);
-    }
-    const QString rel = QDir::cleanPath(QString::fromUtf8(line));
-    // nothing outside the mod
-    if (rel.isEmpty() || rel == "." || rel.startsWith("..") || QDir::isAbsolutePath(rel)) {
-      continue;
-    }
+  for (const QString& rel : *files) {
+    const QString from  = stagedDir + "/" + rel;
     const QString inMod = target + "/" + rel;
     const QString kept  = backupDir + "/" + rel;
-    const bool moved    = !QFileInfo::exists(stagedDir + "/" + rel);
-    const bool hadOld   = QFileInfo::exists(kept);
-    if (moved && QFileInfo::exists(inMod) && !QFile::remove(inMod)) {
-      clean = false;
-      continue;
+    if (!present(from) && present(inMod)) {
+      QDir().mkpath(QFileInfo(from).absolutePath());
+      if (!QFile::rename(inMod, from)) {
+        clean = false;
+        continue;
+      }
     }
-    if (hadOld) {
-      // not there when the stop came between setting it aside and the new one
-      if (QFileInfo::exists(inMod) || !QFile::rename(kept, inMod)) {
+    if (present(kept)) {
+      // the new one is out: the place is free unless a program put a file there
+      if (present(inMod) || !QFile::rename(kept, inMod)) {
         clean = false;
       }
-    } else if (moved) {
+    } else if (!present(inMod)) {
       // the folders made for it, as far as they are empty
       QString dir = QFileInfo(inMod).absolutePath();
       while (dir.length() > target.length() && QDir().rmdir(dir)) {
@@ -213,6 +255,96 @@ bool undoInterrupted(const QString& planFile, const QString& stagedDir,
     }
   }
   return clean;
+}
+
+Result finishInterrupted(const QString& planFile, const QString& stagedDir,
+                         const QString& targetDir, const QString& backupDir)
+{
+  Result result;
+  const auto files = readPlan(planFile);
+  if (!files) {
+    result.ok     = false;
+    result.failed = planFile;
+    return result;
+  }
+  // a new file that is nowhere (an undo by an older version deleted it): the merge
+  // can't be finished, only undone
+  for (const QString& rel : *files) {
+    if (!present(stagedDir + "/" + rel) && !present(targetDir + "/" + rel)) {
+      result.ok     = false;
+      result.failed = targetDir + "/" + rel;
+      return result;
+    }
+  }
+  return apply(stagedDir, targetDir, backupDir);
+}
+
+QString preservePakLayout(const QString& staged, const QString& installed,
+                          const QString& game)
+{
+  const auto folder = QStringLiteral("PAK_FILES");
+  const QFileInfo oldDir(installed + "/" + folder);
+  if (!oldDir.isDir()) {
+    return {};
+  }
+  auto id = game.trimmed().toLower();
+  if (id.isEmpty()) {
+    QSettings meta(installed + "/meta.ini", QSettings::IniFormat);
+    id = meta.value("gameName").toString().trimmed().toLower();
+  }
+  if (id != "baldursgate3" && id != "baldur's gate 3" && id != "bg3") {
+    return {};
+  }
+  const QFileInfo newDir(staged + "/" + folder);
+  if (oldDir.isJunction() || oldDir.isSymLink() || newDir.isJunction() ||
+      newDir.isSymLink() || (newDir.exists() && !newDir.isDir())) {
+    return folder;
+  }
+
+  // Wabbajack may place the same package at a different depth than Nexus.
+  // Never pick the first of several packages with the same basename.
+  const auto packages = [](const QString& root) {
+    QHash<QString, QStringList> files;
+    QDirIterator it(root, QDir::Files | QDir::Hidden | QDir::NoSymLinks,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      const auto file = it.nextFileInfo();
+      if (file.suffix().compare("pak", Qt::CaseInsensitive) == 0) {
+        files[file.fileName().toCaseFolded()].append(file.filePath());
+      }
+    }
+    return files;
+  };
+  const auto previous = packages(installed);
+  const auto incoming = packages(staged);
+  QList<QPair<QString, QString>> moves;
+  for (auto it = incoming.cbegin(); it != incoming.cend(); ++it) {
+    const auto old = previous.value(it.key());
+    bool inPakFolder = false;
+    for (const auto& file : old) {
+      if (QFileInfo(file).path().compare(oldDir.filePath(), Qt::CaseInsensitive) == 0) {
+        inPakFolder = true;
+        break;
+      }
+    }
+    if (!inPakFolder) {
+      continue;
+    }
+    if (old.size() != 1 || it.value().size() != 1) {
+      return it.key();
+    }
+    const auto from = it.value().first();
+    const auto to = newDir.filePath() + "/" + QFileInfo(old.first()).fileName();
+    if (from.compare(to, Qt::CaseInsensitive) != 0) {
+      moves.append(qMakePair(from, to));
+    }
+  }
+  for (const auto& move : moves) {
+    if (!QDir().mkpath(newDir.filePath()) || !QFile::rename(move.first, move.second)) {
+      return QFileInfo(move.first).fileName();
+    }
+  }
+  return {};
 }
 
 }  // namespace MergeStaging

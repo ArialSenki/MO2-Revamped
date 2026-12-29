@@ -38,6 +38,15 @@ std::filesystem::path save(const char* name)
   return path;
 }
 
+unsigned long countFiles(const BSA::Folder::Ptr& folder)
+{
+  unsigned long files = folder->getNumFiles();
+  for (unsigned int i = 0; i < folder->getNumSubFolders(); ++i) {
+    files += countFiles(folder->getSubFolder(i));
+  }
+  return files;
+}
+
 // 0 read, 1 refused (error code or exception)
 int readArchive(const std::filesystem::path& path, unsigned long* files = nullptr)
 {
@@ -52,7 +61,7 @@ int readArchive(const std::filesystem::path& path, unsigned long* files = nullpt
     return 1;
   }
   if (files != nullptr) {
-    *files = archive.getRoot()->countFiles();
+    *files = countFiles(archive.getRoot());
   }
   return 0;
 }

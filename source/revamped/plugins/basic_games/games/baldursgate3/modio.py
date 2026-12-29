@@ -8,6 +8,7 @@ id. The key is never logged.
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.parse
@@ -47,14 +48,18 @@ class ModIo:
         params["api_key"] = self.key
         url = f"{API}{path}?{urllib.parse.urlencode(params)}"
         try:
-            return self._fetch(url)
+            answer = self._fetch(url)
         except urllib.error.HTTPError as e:
             # the reason only: the address carries the key
             raise ModIoError(
                 f"mod.io answered {e.code} for {path}{_reason(e)}", e.code
             ) from None
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             raise ModIoError(f"mod.io couldn't be reached for {path}: {type(e).__name__}") from None
+        if not isinstance(answer, dict):
+            # a proxy's or a sign-in page's answer
+            raise ModIoError(f"mod.io couldn't be reached for {path}: not its answer")
+        return answer
 
     def game_id(self) -> int:
         return GAME_ID

@@ -126,6 +126,7 @@ public:
   }
   QString profileName() const { return app_fakes::profile; }
   ProcessRunner processRunner() { return {}; }
+  void refresh() { app_fakes::note("core.refresh"); }
   void downloadRequestedNXM(const QString& url) { app_fakes::note("core.nxm " + url); }
   void requestWabbajackList(const QString& path)
   {

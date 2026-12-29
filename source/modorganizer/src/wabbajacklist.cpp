@@ -639,17 +639,6 @@ bool isListFile(const QString& path)
   return path.endsWith(u".wabbajack", Qt::CaseInsensitive) && QFileInfo(path).isFile();
 }
 
-qint64 ModList::downloadSize() const
-{
-  qint64 total = 0;
-  for (const Archive& a : archives) {
-    if (a.source != Source::GameFile) {
-      total += a.size;
-    }
-  }
-  return total;
-}
-
 std::optional<ModList> readModList(const QString& path, QString* error,
                                    bool keepDirectives, const std::atomic_bool* cancel)
 {

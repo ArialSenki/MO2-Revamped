@@ -119,14 +119,6 @@ STDMETHODIMP MultiOutputStream::SetSize(UInt64 newSize)
   return result ? S_OK : E_FAIL;
 }
 
-HRESULT MultiOutputStream::GetSize(UInt64* size)
-{
-  if (m_Files.empty()) {
-    return ConvertBoolToHRESULT(false);
-  }
-  return ConvertBoolToHRESULT(m_Files[0].GetLength(*size));
-}
-
 bool MultiOutputStream::SetMTime(FILETIME const* mTime)
 {
   for (auto& file : m_Files) {

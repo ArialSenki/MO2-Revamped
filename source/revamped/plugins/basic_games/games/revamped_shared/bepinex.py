@@ -16,10 +16,11 @@ import mobase
 
 from . import JUNK_FOLDERS, is_dir, lone_wrapper, name_of, prune_empty, remove_junk, unwrap
 
-# what every BepInEx game folder takes from a mod as it is
+# what every BepInEx game folder takes from a mod as it is (not changelog.txt,
+# BepInEx's own too: any mod may have one, and it says nothing of its layout)
 BEPINEX_VALID = frozenset({
     "bepinex", "doorstop_libs", ".doorstop_version", "doorstop_config.ini", "winhttp.dll",
-    "changelog.txt", "libdoorstop.dylib", "libdoorstop.so",
+    "libdoorstop.dylib", "libdoorstop.so",
 })  # fmt: skip
 # BepInEx's own folders, which a mod may pack without BepInEx/
 BEPINEX_FOLDERS = frozenset({"plugins", "config", "patchers"})

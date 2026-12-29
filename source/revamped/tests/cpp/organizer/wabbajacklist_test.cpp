@@ -439,14 +439,6 @@ void testArchives()
   CHECK(list->archives.size() == 23);
   CHECK(list->unknownTypes == QStringList({"?", "StrangeDownloader"}));
   CHECK(list->directives.empty());
-  // a game file isn't downloaded
-  qint64 total = 0;
-  for (const wj::Archive& x : list->archives) {
-    if (x.source != wj::Source::GameFile) {
-      total += x.size;
-    }
-  }
-  CHECK(list->downloadSize() == total);
 }
 
 // ---- the directives ----------------------------------------------------------------------
@@ -709,6 +701,9 @@ void testStopWhileReading()
         for (const QFileInfo& d : dirs) {
           if (d.fileName().startsWith("wabbajacklist_test")) {
             if (QFileInfo(d.filePath() + "/modlist").size() >= want) {
+              // the file has its full size a little before the extraction ends, and stopping
+              // there says "stopped": each attempt waits longer, until it is being read
+              QThread::msleep(attempt * 10);
               stop.store(true);
               return;
             }

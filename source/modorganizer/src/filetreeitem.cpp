@@ -164,16 +164,6 @@ void FileTreeItem::insert(FileTreeItem::Ptr child, std::size_t at)
   m_children.insert(m_children.begin() + at, std::move(child));
 }
 
-void FileTreeItem::remove(std::size_t i)
-{
-  if (i >= m_children.size()) {
-    log::error("{}: can't remove child at {}", debugName(), i);
-    return;
-  }
-
-  m_children.erase(m_children.begin() + i);
-}
-
 void FileTreeItem::remove(std::size_t from, std::size_t n)
 {
   if ((from + n) > m_children.size()) {
@@ -414,27 +404,9 @@ void FileTreeItem::getFileType() const
   }
 }
 
-QFileIconProvider::IconType FileTreeItem::icon() const
-{
-  if (m_isDirectory) {
-    return QFileIconProvider::Folder;
-  } else {
-    return QFileIconProvider::File;
-  }
-}
-
 bool FileTreeItem::isHidden() const
 {
   return m_file.endsWith(ModInfo::s_HiddenExt, Qt::CaseInsensitive);
-}
-
-void FileTreeItem::unload()
-{
-  if (!m_loaded) {
-    return;
-  }
-
-  clear();
 }
 
 bool FileTreeItem::areChildrenVisible() const

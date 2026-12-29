@@ -732,10 +732,8 @@ class Mo2RevampedInfo(mobase.IPluginTool):
                          "of MO2, Windows, the GPU, the game and the plugins, and the "
                          "instance and mod counts."))
         add_row(report, 0xE72E, _tr("Privacy"),
-                _tr("Your Windows user name, the PC name, e-mail addresses, Nexus keys, "
-                    "tokens and cookies are replaced. Mods, downloads, saves and crash "
-                    "dumps are not included. A preview shows every file before you save "
-                    "or copy it."))
+                _tr("Known links and credentials are filtered. Review every file "
+                    "in the preview for remaining private data before sharing."))
         add_row(report, 0xE7BA, _tr("If MO2 does not start"),
                 _tr("Attach the latest installer log shown in its error message. "
                     "If MO2 closes unexpectedly, also keep the file from crashDumps."))
@@ -1186,7 +1184,7 @@ class Mo2RevampedInfo(mobase.IPluginTool):
         out = [
             "MO2 Revamped bug report",
             f"Created UTC: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
-            "Private data was replaced: the Windows user name (%USERNAME%), the PC "
+            "The filters look for the Windows user name (%USERNAME%), the PC "
             "name (<pc>), e-mail addresses (<email>), Nexus keys, tokens and cookies "
             "(<removed>).",
         ]
@@ -1275,12 +1273,16 @@ class Mo2RevampedInfo(mobase.IPluginTool):
         """The last lines of a log, its size, and whether lines were left out.
         Only the end of the file is read: mo_interface.log can grow to
         hundreds of MiB in a long session."""
+        if not path.is_file() or path.is_symlink() or path.is_junction():
+            raise OSError("Not a regular log file")
         with path.open("rb") as stream:
             size = os.fstat(stream.fileno()).st_size
             window = min(size, max(256 * 1024, lines * 400))
+            bom = stream.read(2)
             stream.seek(size - window)
             data = stream.read(window)
-        text = data.decode("utf-8", errors="replace")
+        encoding = {b"\xff\xfe": "utf-16-le", b"\xfe\xff": "utf-16-be"}.get(bom, "utf-8-sig")
+        text = data.decode(encoding, errors="replace").lstrip("\ufeff").replace("\x00", "")
         parts = text.splitlines()
         # the first line of a window that starts mid-file is cut
         if window < size and parts:
@@ -1295,6 +1297,8 @@ class Mo2RevampedInfo(mobase.IPluginTool):
         included = []
         errors = []
         for archive_name, source in self._diagnostic_log_files():
+            if archive_name.lower().startswith("logs/usvfs-"):
+                archive_name = f"logs/usvfs-{len(files)}.log"
             limit = self.LogLines.get(archive_name, self.DefaultLogLines)
             try:
                 text, size, cut = self._log_tail(source, limit)
@@ -1432,7 +1436,7 @@ class Mo2RevampedInfo(mobase.IPluginTool):
         qCritical(
             (
                 "MO2 Revamped: could not create diagnostic report.\n"
-                + traceback.format_exc()
+                + _Redactor()(traceback.format_exc())
             ).encode("ascii", "backslashreplace").decode("ascii")
         )
         # an unfinished ZIP is not left behind to be shared by mistake
@@ -1493,6 +1497,12 @@ class _Redactor:
         )
         secret = r"[^\s\"'&;,<>]+"
         self._secrets = [
+            # Discard the whole link: CDN signatures may also be in the path.
+            (re.compile(r"""(?i)(?:https?|nxm)(?::|%3a)(?:\\?/|%2f){2}[^\s"'<>]+"""),
+             self.Removed),
+            (re.compile(r"(?i)\b(?:sig(?:nature)?|x-amz-(?:signature|credential|security-token)|"
+                        r"key-pair-id|policy|md5|expires|download_key)\b[\"']?\s*"
+                        r"(?::|=|%3d)\s*[\"']?" + secret), self.Removed),
             # Nexus links and API requests: the download key and the account
             (re.compile(r"(?i)(\b(?:key|apikey|api_key|api-key|access_token|"
                         r"refresh_token|id_token|token|password|cooppassword|secret|session|"
@@ -1605,9 +1615,11 @@ class _ReportPreview(QDialog):
         heading.setProperty("wizardPageTitle", True)
         layout.addWidget(heading)
         intro = QLabel(
-            _tr("Your Windows user name, the PC name, e-mail addresses, Nexus keys, "
-                "tokens and cookies were replaced. Mods, downloads, saves and crash "
-                "dumps are not included. Read the files before you share them."),
+            ("Se filtran enlaces y credenciales conocidos. Pueden quedar rutas, "
+             "datos privados o credenciales. Revisa cada archivo antes de compartirlo."
+             if QtCore.QLocale().language() == QtCore.QLocale.Language.Spanish else
+             _tr("Known links and credentials are filtered. Logs may still contain "
+                 "private paths or credentials. Review each file before sharing.")),
             self,
         )
         intro.setProperty("wizardPageText", True)

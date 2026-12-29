@@ -33,6 +33,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QSet>
@@ -271,6 +272,25 @@ public:
   SelfUpdater* updater() { return &m_Updater; }
   InstallationManager* installationManager();
   MOShared::DirectoryEntry* directoryStructure() { return m_DirectoryStructure; }
+
+  // for a window that keeps pointers into directoryStructure() while it's open: a
+  // structure that a refresh replaces meanwhile is only freed once every hold is
+  // gone, and the refresh after a deployment is given back waits for that too
+  class StructureHold
+  {
+  public:
+    explicit StructureHold(OrganizerCore& core) : m_Core(core)
+    {
+      ++m_Core.m_StructureHolds;
+    }
+    ~StructureHold() { m_Core.releaseStructureHold(); }
+
+    StructureHold(const StructureHold&)            = delete;
+    StructureHold& operator=(const StructureHold&) = delete;
+
+  private:
+    OrganizerCore& m_Core;
+  };
   DirectoryRefresher* directoryRefresher() { return m_DirectoryRefresher.get(); }
   ExecutablesList* executablesList() { return &m_ExecutablesList; }
   void setExecutablesList(const ExecutablesList& executablesList)
@@ -343,15 +363,16 @@ public:
 
   // MO2 Revamped: a real deployment (deploymentapi.h). Whether `binary` runs
   // without usvfs, on the profile's files put in place: the instance's
-  // deployment setting is "real", Root Builder is off, the game plugin
-  // declares targets. The programs it marks (the game, its launcher) run on
+  // deployment is on (its setting, or the game plugin's default), Root
+  // Builder is off, the game plugin declares targets. The programs it marks (the game, its launcher) run on
   // it, and so does every other program of the instance (tools such as a mod
-  // manager see the real files), except MO2's own and the executables set to
-  // keep the VFS (Executable::UseVfsWhenDeployed)
+  // manager see the real files), except MO2's own, those the plugin keeps on
+  // the VFS (the declaration's "vfs") and the executables set to keep it
+  // (Executable::UseVfsWhenDeployed)
   bool deploymentMarks(const QString& profileName, const QFileInfo& binary);
 
-  // whether the game plugin declares a real deployment for the profile (the
-  // setting's checkbox is shown only then)
+  // whether the instance uses a real deployment and the game plugin declares
+  // one for the profile (the executable's "keep the VFS" box is shown only then)
   bool deploymentSupported(const QString& profileName);
 
   // beforeRun() without the VFS: the profile saved and the plugins told
@@ -369,6 +390,8 @@ public:
   // whether a real deployment is in place now (a journal in the instance's
   // deploy folder)
   bool deploymentInPlace() const;
+  // the same, or a mod's Root files copied in for a program that runs
+  bool modFilesInGameFolder() const;
 
   // gives a deployment in place back now; false with the reason when a
   // program started on it still runs or its files are in use
@@ -588,11 +611,13 @@ public slots:
   // MO2 Revamped: true, after telling the user, when an install the user asks
   // for now would run inside another one (the install queue, a collection)
   bool refuseUserInstall();
-  void installArchives(const QStringList& archivePaths, int priority = -1);
+  void installArchives(const QStringList& archivePaths, int priority = -1,
+                       const QStringList& section = {});
   ModInfo::Ptr installArchive(const QString& archivePath, int priority = -1,
                               bool reinstallation     = false,
                               ModInfo::Ptr currentMod = nullptr,
-                              const QString& modName  = QString());
+                              const QString& modName  = QString(),
+                              const QStringList& section = {});
 
   void modPrioritiesChanged(QModelIndexList const& indexes);
   void modStatusChanged(unsigned int index);
@@ -637,7 +662,8 @@ private:
   std::pair<unsigned int, ModInfo::Ptr> doInstall(const QString& archivePath,
                                                   MOBase::GuessedValue<QString> modName,
                                                   ModInfo::Ptr currentMod, int priority,
-                                                  bool reinstallation);
+                                                  bool reinstallation,
+                                                  const QStringList& section = {});
 
   void saveCurrentProfile();
   // true (and the user told) while the mods are being prepared for a program
@@ -747,6 +773,13 @@ private:
   QThread m_RefresherThread;
 
   std::thread m_StructureDeleter;
+  // see StructureHold
+  int m_StructureHolds = 0;
+  std::vector<MOShared::DirectoryEntry*> m_HeldStructures;
+  bool m_RefreshWhenReleased = false;
+
+  void releaseStructureHold();
+  void deleteStructures(std::vector<MOShared::DirectoryEntry*> structures);
 
   std::atomic<bool> m_DirectoryUpdate;
 
@@ -793,8 +826,12 @@ private:
   // the queue behind installDownloads() and installArchives(): files are the
   // downloads (their archives' paths, see DownloadManager::getArchivePath(),
   // or their names), found again as the list changes, or the archives' paths
-  void runInstallQueue(const QStringList& files, bool downloads, int priority);
+  void runInstallQueue(const QStringList& files, bool downloads, int priority,
+                       const QStringList& section = {});
 
+  // says when an installed mod has paths this Windows doesn't allow
+  void warnLongPaths(const QString& folder);
+  bool m_LongPathsTold = false;
   void renameReservedInstall(MOBase::GuessedValue<QString>& modName);
 
   // MO2 Revamped: plugins whose file time couldn't be set the last time the
@@ -820,11 +857,16 @@ private:
   // back once none has run for a while
   void watchDeployment();
   void registerDeployedPrograms();
+  void registerDeploymentCandidate(unsigned long pid, const QString& name,
+                                   qint64 parentCreated, bool declaredName);
   void finishDeploymentWatch();
+  // the data tree read again once a deployment was given back
+  void refreshAfterGiveBack();
   QTimer* m_DeployTimer = nullptr;
   QString m_DeployState;
   QStringList m_DeployExes;
-  QSet<unsigned long> m_DeployPids;
+  // PID -> creation time. Windows may reuse a PID while its old children live.
+  QHash<unsigned long, qint64> m_DeployPids;
   QElapsedTimer m_DeployIdle;
   // since the game itself (a declared program that isn't a launcher) was
   // first seen running on the deployment

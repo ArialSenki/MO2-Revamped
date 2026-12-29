@@ -437,6 +437,7 @@ void testGallery()
   serve("modListSummary.json", {}, QNetworkReply::HostNotFoundError);
   serve("repositories.json", {}, QNetworkReply::HostNotFoundError);
   CHECK(r.titles().contains("Zeta") && r.button("Refresh")->isEnabled());
+  CHECK(r.status().startsWith("Wabbajack's gallery can't be read: "));  // no longer "Reading"
   r.w->activateWindow();
   QTest::keyClick(r.w.data(), Qt::Key_F5);
   pump(20);

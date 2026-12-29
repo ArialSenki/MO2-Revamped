@@ -170,11 +170,12 @@ internal static partial class UninstallTest
     {
         Type text = SetupType("InstallerText");
         string[] codes = (string[])Prop(text, "LanguageCodes"), names = (string[])Prop(text, "LanguageNames");
-        Expect(codes.Length == 6 && names.Length == codes.Length && codes.Distinct().Count() == codes.Length, "six languages, each with a name");
+        Expect(codes.Length == 18 && names.Length == codes.Length && codes.Distinct().Count() == codes.Length, "eighteen languages, each with a name");
         Regex slot = new Regex(@"\{\d+(?:[:,][^}]*)?\}");
         Func<string, string> slots = value => String.Join(",", slot.Matches(value).Cast<Match>().Select(m => m.Value).OrderBy(x => x, StringComparer.Ordinal).ToArray());
         Dictionary<string, string> spanish = (Dictionary<string, string>)CallOn(text, "ExportTranslations", "es");
         Expect(spanish.Count > 100, "the table has its texts: " + spanish.Count);
+        Dictionary<string, string> inEnglish = (Dictionary<string, string>)CallOn(text, "ExportTranslations", "en");
         foreach (string code in codes)
         {
             Dictionary<string, string> table = (Dictionary<string, string>)CallOn(text, "ExportTranslations", code);
@@ -187,6 +188,10 @@ internal static partial class UninstallTest
                 if (entry.Key.Split('\n').Length != entry.Value.Split('\n').Length) { lines++; log.WriteLine("  lines " + code + ": " + entry.Key + " => " + entry.Value); }
                 if (entry.Value.Count(c => c == '{') != entry.Value.Count(c => c == '}')) openBraces++;
             }
+            int english = 0;
+            if (code != "en" && code != "es")
+                english = table.Count(entry => entry.Value == inEnglish[entry.Key] && entry.Value != entry.Key && entry.Value.Length > 40);
+            Expect(english == 0, code + ": no long text left in English (" + english + ")");
             Expect(empty == 0, code + ": no text left empty (" + empty + ")");
             Expect(slotsDiffer == 0, code + ": the same {n} slots as Spanish (" + slotsDiffer + ")");
             Expect(lines == 0, code + ": the same number of lines as Spanish (" + lines + ")");
@@ -199,7 +204,7 @@ internal static partial class UninstallTest
         Expect((string)CallOn(text, "T", "Desinstalar MO2 Revamped") == "Uninstall MO2 Revamped", "an unknown language is English");
         CallOn(text, "SetLanguage", "PT-br");
         Expect((string)CallOn(text, "T", "Desinstalar MO2 Revamped") == "Desinstalar o MO2 Revamped", "the code is not case sensitive");
-        foreach (string[] pair in new[] { new[] { "pt-PT", "pt-BR" }, new[] { "es-MX", "es" }, new[] { "fr-CA", "fr" }, new[] { "de-AT", "de" }, new[] { "it-CH", "it" }, new[] { "en-GB", "en" }, new[] { "ja-JP", "en" } })
+        foreach (string[] pair in new[] { new[] { "pt-PT", "pt-BR" }, new[] { "es-MX", "es" }, new[] { "fr-CA", "fr" }, new[] { "de-AT", "de" }, new[] { "it-CH", "it" }, new[] { "en-GB", "en" }, new[] { "ja-JP", "ja" }, new[] { "nl-BE", "nl-NL" }, new[] { "pl-PL", "pl-PL" }, new[] { "ru-RU", "ru" }, new[] { "zh-HK", "zh-TW" }, new[] { "zh-Hant-TW", "zh-TW" }, new[] { "zh-CN", "zh-CN" }, new[] { "fi-FI", "en" } })
         {
             Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(pair[0]);
             Expect((string)CallOn(text, "DetectLanguage") == pair[1], "Windows in " + pair[0] + " is " + pair[1]);
@@ -809,6 +814,14 @@ internal static partial class UninstallTest
         Expect(Silent("/S", "/dir=" + folder, "/nodesktop", "/nostartmenu", "/nonxm") == 0 && File.Exists(Path.Combine(folder, "ModOrganizer.exe")) && !File.Exists(Path.Combine(folder, "portable.txt")), "/S installs, standard");
         Expect(NxmCommand() == null, "/nonxm: Nexus links are not taken");
         Expect(Silent("/silent", "/dir=" + folder, "/nodesktop", "/nostartmenu", "/nonxm") == 0 && (bool)Call("IsRevampedInstallation", folder), "the same command on it: an update");
+        vcAnswer = "Visual C++ unavailable";
+        try
+        {
+            Expect(Silent("/S", "/dir=" + folder, "/nodesktop", "/nostartmenu", "/nonxm", "/launch") == 3 &&
+                File.Exists(Path.Combine(folder, "ModOrganizer.exe")), "missing Visual C++ leaves installed files and returns 3");
+        }
+        finally { vcAnswer = null; }
+        Expect(Silent("/S", "/dir=" + folder, "/nodesktop", "/nostartmenu", "/nonxm") == 0, "retry with Visual C++ installed returns 0");
         Expect(Silent("/verysilent", "-dir=" + folder) == 2, "-dir= is not a switch it knows");
         Expect(Silent("/S", "--target", P("silent", "by target"), "/nodesktop", "/nostartmenu") == 0 && File.Exists(Path.Combine(P("silent", "by target"), "ModOrganizer.exe")), "--target names the folder, as /dir= does");
         Expect(Silent("/S", "--uninstall", P("silent", "by target"), "/removeall", "/keepdata") == 2 && Silent("/S", "--uninstall", P("silent", "by target")) == 0, "--uninstall names the folder and means an uninstall");

@@ -125,8 +125,6 @@ public:
   FilesOrigin& getOriginByName(const std::wstring& name) const;
   const FilesOrigin* findOriginByID(OriginID ID) const;
 
-  OriginID anyOrigin() const;
-
   std::vector<FileEntryPtr> getFiles() const;
 
   const SubDirectories& getSubDirectories() const { return m_SubDirectories; }

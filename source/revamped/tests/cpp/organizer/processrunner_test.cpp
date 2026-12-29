@@ -27,6 +27,7 @@
 #include "test_fakes.h"
 #include "test_modinfo.h"
 #include "testdialogs.h"
+#include "../shell_seam.h"
 #include "testerevents.h"
 #include "testkit.h"
 #include "testlog.h"
@@ -89,6 +90,8 @@ std::unique_ptr<Instance> InstanceManager::currentInstance() const
   }
   return std::make_unique<Instance>(g_instanceDir, false);
 }
+
+#include "global_instance_settings.inc"
 
 Instance::Instance(QString dir, bool portable, QString profileName)
     : m_dir(std::move(dir)), m_portable(portable), m_plugin(nullptr),
@@ -192,6 +195,16 @@ int g_hookedStarts = 0;
 // the error the next hooked starts are refused with
 DWORD g_refuseStart = 0;
 std::vector<HANDLE> g_usvfsProcesses;
+
+// a program without usvfs that Windows says needs administrator rights (a test
+// run as administrator can't get that from a real program)
+BOOL WINAPI needsAdministrator(LPCWSTR, LPWSTR, LPSECURITY_ATTRIBUTES,
+                               LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCWSTR,
+                               LPSTARTUPINFOW, LPPROCESS_INFORMATION)
+{
+  ::SetLastError(ERROR_ELEVATION_REQUIRED);
+  return FALSE;
+}
 }  // namespace
 
 BOOL WINAPI usvfsCreateProcessHooked(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa,
@@ -1228,6 +1241,22 @@ void deployed(Fixture& fx)
     CHECK(pr.run() == ProcessRunner::Error);
     CHECK(h.called("deploy for") && h.called("started none"));
   }
+
+  // deployed, it needs administrator rights and the user says no to restarting MO2:
+  // their choice, not an error
+  h.reset();
+  h.deploys = true;
+  {
+    ULONG_PTR real = 0;
+    shellseam::replaceImport("CreateProcessW", &needsAdministrator, real, nullptr);
+    closer.answers = {QMessageBox::Cancel};
+    auto pr        = runnerFor(fx, tool, toolArgs(0));
+    CHECK(pr.run() == ProcessRunner::Cancelled);
+    CHECK(h.called("deploy for") && h.called("started none"));
+    CHECK(!pr.errorShown());
+    shellseam::replaceImport<decltype(&needsAdministrator)>("CreateProcessW", nullptr, real,
+                                                            nullptr);
+  }
   h.reset();
 }
 void rootPlan(Fixture& fx)
@@ -1691,6 +1720,16 @@ void restOfTheStart(Fixture& fx)
     CHECK(pr.run() == ProcessRunner::Cancelled);
     CHECK(h.before.empty());
   }
+  // the same for a program on a real deployment: nothing is deployed
+  h.reset();
+  h.deploys       = true;
+  clicker.answers = {"Cancel"};
+  {
+    auto pr = runnerFor(fx, tool);
+    CHECK(pr.run() == ProcessRunner::Cancelled);
+    CHECK(h.called("version") && !h.called("deployed before") && !h.called("deploy for"));
+  }
+  h.reset();
   hooks.runningProcesses = nullptr;
   QFile::remove(fx.game.m_dir + "/steam_api64.dll");
 

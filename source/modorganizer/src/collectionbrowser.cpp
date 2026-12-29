@@ -57,6 +57,27 @@ constexpr char AllGamesSetting[] = "Collections/browserAllGames";
 // a picture of a card: anything larger is dropped
 constexpr qint64 MaxImageBytes = 8 * 1024 * 1024;
 const QSize ThumbSize(96, 54);
+// Cached thumbnails for a refresh, separate from the icons held by the rows.
+constexpr qsizetype MaxCachedThumbs = 512;
+
+template <class Entries>
+void keepCurrentImages(QHash<QString, QPixmap>& cache, const Entries& entries)
+{
+  if (cache.isEmpty()) {
+    return;
+  }
+  QSet<QString> current;
+  for (const auto& entry : entries) {
+    current.insert(entry.image);
+  }
+  for (auto it = cache.begin(); it != cache.end();) {
+    if (current.contains(it.key())) {
+      ++it;
+    } else {
+      it = cache.erase(it);
+    }
+  }
+}
 
 constexpr char16_t OpenGlyph = 0xE8A7;  // OpenInNewWindow
 constexpr char16_t ListGlyph = 0xE8FD;  // BulletedList
@@ -148,18 +169,27 @@ void fetch(QNetworkAccessManager& network, const QString& url, QObject* context,
                        reply->abort();
                      }
                    });
-  QObject::connect(reply, &QNetworkReply::finished, context,
-                   [reply, done = std::move(done)] {
-                     reply->deleteLater();
-                     QImage image;
-                     if (reply->error() != QNetworkReply::NoError ||
-                         reply->bytesAvailable() > MaxImageBytes ||
-                         !image.loadFromData(reply->readAll())) {
-                       done({});
-                       return;
-                     }
-                     done(image);
-                   });
+  // A reply discarded without finished must release its pending URL too.
+  // Queue that fallback so it never calls into a window during destruction.
+  const auto discarded = QObject::connect(
+      reply, &QObject::destroyed, context, [done] { done({}); }, Qt::QueuedConnection);
+  auto finish = [reply, discarded, done = std::move(done)] {
+    QObject::disconnect(discarded);
+    reply->deleteLater();
+    QImage image;
+    if (reply->error() != QNetworkReply::NoError ||
+        reply->bytesAvailable() > MaxImageBytes ||
+        !image.loadFromData(reply->readAll())) {
+      done({});
+      return;
+    }
+    done(image);
+  };
+  if (reply->isFinished()) {
+    finish();
+  } else {
+    QObject::connect(reply, &QNetworkReply::finished, context, std::move(finish));
+  }
 }
 
 QPixmap thumbnail(const QImage& image, QSize size, qreal dpr)
@@ -798,6 +828,7 @@ void CollectionBrowser::readOverview(const QVariantMap& data)
     }
     header->setExpanded(true);
   }
+  keepCurrentImages(m_images, m_entries);
   m_more->hide();
   // nothing came at all: Nexus' failure, not an empty search
   // cov-exclude-begin: an answer without any game has returned above, so m_overviewData (data) holds one here
@@ -841,6 +872,9 @@ void CollectionBrowser::readPage(const QVariantMap& data)
       e.game   = gameName(domain);
     }
     addRow(nullptr, std::move(e));
+  }
+  if (m_loaded == 0) {
+    keepCurrentImages(m_images, m_entries);
   }
   m_loaded += PageSize;
   m_more->show();
@@ -915,18 +949,26 @@ void CollectionBrowser::loadImage(const QString& url)
   }
   m_imagesAsked.insert(url);
   CollectionImages::fetch(m_network, url, this, [this, url](const QImage& image) {
+    // Only pending requests need deduplication. addRow reuses successful
+    // thumbnails and a refresh can retry one that failed to load.
+    m_imagesAsked.remove(url);
     if (image.isNull()) {
       return;
     }
     const QPixmap pixmap = CollectionImages::thumbnail(image, ThumbSize, devicePixelRatioF());
-    m_images.insert(url, pixmap);
+    bool used = false;
     // the rows in the sections too
     for (QTreeWidgetItemIterator it(m_list); *it != nullptr; ++it) {
       const QVariant index = (*it)->data(ColName, EntryRole);
       if (index.isValid() && index.toULongLong() < m_entries.size() &&
           m_entries[index.toULongLong()].image == url) {
         (*it)->setIcon(ColName, QIcon(pixmap));
+        used = true;
       }
+    }
+    // A reply for an old search must not repopulate the cache.
+    if (used && m_images.size() < MaxCachedThumbs) {
+      m_images.insert(url, pixmap);
     }
   });
 }

@@ -148,6 +148,7 @@ public:
   QString m_game = "SkyrimSE";
   QString m_installationFile = "mod.zip";
   int m_nexusId = 0;
+  QString m_url;
   VersionInfo m_newest;
   QDateTime m_created;
   QColor m_color;
@@ -209,6 +210,8 @@ public:
   QString notes() const override { return m_notes; }
   QString gameName() const override { return m_game; }
   int nexusId() const override { return m_nexusId; }
+  QString url() const override { return m_url; }
+  bool hasCustomURL() const override { return !m_url.isEmpty(); }
   VersionInfo newestVersion() const override { return m_newest; }
   VersionInfo ignoredVersion() const override { return {}; }
   QString installationFile() const override { return m_installationFile; }
@@ -302,7 +305,13 @@ public:
   void diskContentModified() override { ++m_diskModified; }
   void prefetch() override {}
 
-  QVariant pluginSetting(const QString&, const QString&, const QVariant& d) const override { return d; }
+  QVariant sectionHint;
+  QVariant pluginSetting(const QString& plugin, const QString& key,
+                         const QVariant& d) const override
+  {
+    return plugin == "MO2Revamped" && key == "installSection" && sectionHint.isValid()
+               ? sectionHint : d;
+  }
   std::map<QString, QVariant> pluginSettings(const QString&) const override { return {}; }
   bool setPluginSetting(const QString&, const QString&, const QVariant&) override { return false; }
   std::map<QString, QVariant> clearPluginSettings(const QString&) override { return {}; }

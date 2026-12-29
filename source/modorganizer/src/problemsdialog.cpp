@@ -17,6 +17,7 @@
 #include <iplugin.h>
 #include <iplugindiagnose.h>
 #include <iplugingame.h>
+#include <algorithm>
 #include <utility.h>
 
 #include "eldenringsavesettings.h"
@@ -439,6 +440,20 @@ void ProblemsDialog::startFix()
   // cov-exclude-end
 
   const unsigned int key = item->data(KeyRole).toUInt();
+  // The main window remains usable. A plugin may have been disabled or
+  // unloaded, or the selected issue resolved, since the list was populated.
+  const auto current = m_PluginContainer.plugins<IPluginDiagnose>();
+  if (std::find(current.begin(), current.end(), plugin) == current.end() ||
+      !m_PluginContainer.isEnabled(plugin)) {
+    runDiagnosis();
+    return;
+  }
+  const auto keys = plugin->activeProblems();
+  if (std::find(keys.begin(), keys.end(), key) == keys.end() ||
+      !plugin->hasGuidedFix(key)) {
+    runDiagnosis();
+    return;
+  }
   plugin->startGuidedFix(key);
   runDiagnosis();
 

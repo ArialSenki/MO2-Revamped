@@ -214,6 +214,18 @@ TEST_F(MapTrackerTest, RemovingAFileDeletedBeforeHasNoNode)
   k32DeleteTracker.erase(path);
 }
 
+// the folder above a virtual file has no real one of its own: it keeps its path
+TEST_F(MapTrackerTest, AFolderOnlyTheTreeHasKeepsItsPath)
+{
+  mapFile(m_virtual / L"only" / L"np.exe", m_real / L"np.exe");
+  HookCallContext call;
+  const std::wstring folder = (m_virtual / L"only").wstring();
+  RerouteW reroute          = RerouteW::create(reading(), call, folder.c_str());
+  EXPECT_TRUE(reroute.wasRerouted());
+  EXPECT_FALSE(reroute.foundFileNode());
+  EXPECT_EQ(0, _wcsicmp(folder.c_str(), reroute.fileName()));
+}
+
 TEST_F(MapTrackerTest, ADirectoryMappingNeedsBothPaths)
 {
   EXPECT_FALSE(RerouteW::addDirectoryMapping(writing(), L"", L"x"));

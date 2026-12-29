@@ -2626,6 +2626,163 @@ void testInstallFailures()
   CHECK(until([&] { return entry(r, "Cancelled").status == Status::Installed; }, 10000));
 }
 
+// start() queues an install for the next event loop turn. Pause before it runs.
+void testPauseBeforeInstall()
+{
+  Scale scale(100);
+  for (bool skip : {false, true}) {
+    Rig r(skip ? "pause-before-skip" : "pause-before-install");
+    r.host.refreshNow = true;
+    const Named n = namedMods({"Ready"});
+    readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+    r.s->chooseFile(0, dlFile(r, "ready.zip"));
+    startCurrent(r);
+    CHECK(r.s->stage() == Stage::Running && r.host.installs.empty());
+    r.s->pause();
+    CHECK(r.s->stage() == Stage::Paused && r.host.cancels == 0);
+    if (skip) {
+      // Continue immediately, with the old callback still pending.
+      r.s->skip(0);
+    } else {
+      QCoreApplication::processEvents();
+      CHECK(r.host.installs.empty());
+      CHECK(entry(r, "Ready").status == Status::Downloaded);
+    }
+    r.s->start();
+    CHECK(runToEnd(r));
+    CHECK(r.host.installs.size() == (skip ? 0u : 1u));
+    CHECK(entry(r, "Ready").status == (skip ? Status::Skipped : Status::Installed));
+  }
+}
+
+void testInstallRecheck()
+{
+  Scale scale(100);
+  {
+    Rig r("queued-busy");
+    r.host.refreshNow = true;
+    const Named n = namedMods({"Ready"});
+    readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+    r.s->chooseFile(0, dlFile(r, "ready.zip"));
+    startCurrent(r);
+    r.host.running = true;
+    QCoreApplication::processEvents();
+    CHECK(r.host.installs.empty());
+    CHECK(entry(r, "Ready").status == Status::Downloaded);
+    r.host.running = false;
+    CHECK(runToEnd(r));
+    CHECK(r.host.installs.size() == 1);
+  }
+  {
+    Rig r("queued-phases");
+    r.host.refreshNow = true;
+    const Named n = namedMods({"First", "Last"}, [](QJsonObject m, int i) {
+      return with(m, "phase", i);
+    });
+    readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+    r.s->chooseFile(0, dlFile(r, "first.zip"));
+    r.s->chooseFile(1, dlFile(r, "last.zip"));
+    r.s->skip(0);
+    startCurrent(r);  // only Last is left
+    r.s->pause();
+    r.s->retry(0);
+    r.s->start();
+    CHECK(runToEnd(r));
+    CHECK(r.host.installs.size() == 2 && r.host.installs[0].modName == "First" &&
+          r.host.installs[1].modName == "Last");
+  }
+  {
+    Rig r("skip-while-stopping");
+    r.host.refreshNow = true;
+    const Named n = namedMods({"Big"});
+    readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+    r.s->chooseFile(0, dlFile(r, "big.zip"));
+    r.host.installScript = [&r](const FakeHost::InstallCall&) -> QString {
+      r.s->pause();
+      r.s->skip(0);
+      return {};
+    };
+    startCurrent(r);
+    CHECK(until([&] { return r.s->stage() == Stage::Paused && !r.s->waiting(); }));
+    CHECK(r.host.cancels == 1 && entry(r, "Big").status == Status::Skipped);
+    r.host.installScript = {};
+    r.s->start();
+    CHECK(runToEnd(r));
+    CHECK(r.host.installs.size() == 1 && entry(r, "Big").status == Status::Skipped);
+  }
+}
+
+// paused while a mod's archive is being extracted: it's cut, and installed again later
+void testInstallPaused()
+{
+  Scale scale(100);
+  Rig r("install-paused");
+  r.host.refreshNow = true;
+  const Named n = namedMods({"Big"});
+  readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+  Rig* rig = &r;
+  autoArrive(r);
+  int tries = 0;
+  r.host.installScript = [rig, &tries](const FakeHost::InstallCall& c) -> QString {
+    ++tries;
+    if (tries == 1) {
+      rig->s->onExtractionProgress(10);
+      CHECK(rig->host.cancels == 0);
+      rig->s->pause();
+      CHECK(rig->host.cancels == 1);
+      // another extraction of the same install: cut as well
+      rig->s->onExtractionProgress(0);
+      CHECK(rig->host.cancels == 2);
+      return {};
+    }
+    if (tries == 2) {
+      // paused too late to cut anything: the mod is in
+      rig->s->pause();
+    }
+    rig->host.addMod(c.modName);
+    return c.modName;
+  };
+  startCurrent(r);
+  CHECK(until([&] { return tries == 1 && !r.s->waiting() && r.s->installingRow() < 0; }, 10000));
+  CHECK(r.s->stage() == Stage::Paused);
+  CHECK(entry(r, "Big").status == Status::Downloaded && entry(r, "Big").reason.isEmpty());
+  pump(200);
+  CHECK(tries == 1);  // not before Continue
+  r.s->start();
+  CHECK(until([&] { return entry(r, "Big").status == Status::Installed; }, 10000));
+  CHECK(tries == 2 && r.host.cancels == 3);
+  // nothing is being extracted: nothing to cut
+  r.s->start();
+  r.s->pause();
+  CHECK(r.host.cancels == 3);
+}
+
+// paused with the installer's own window open (nothing to cut), continued, and then the
+// user cancels that window: it was cancelled, and doesn't open again by itself
+void testInstallPausedInItsWindow()
+{
+  Scale scale(100);
+  Rig r("install-paused-window");
+  r.host.refreshNow = true;
+  const Named n = namedMods({"Fomod"});
+  readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+  Rig* rig  = &r;
+  int tries = 0;
+  autoArrive(r);
+  r.host.installScript = [rig, &tries](const FakeHost::InstallCall&) -> QString {
+    ++tries;
+    rig->host.extracting = false;
+    rig->s->pause();
+    CHECK(rig->host.cancels == 1);
+    rig->s->start();
+    return {};
+  };
+  startCurrent(r);
+  CHECK(until([&] { return entry(r, "Fomod").status == Status::Failed; }, 10000));
+  pump(200);
+  CHECK(tries == 1);
+}
+
 // the session is deleted by an install
 void testInstallDeletes()
 {
@@ -3566,6 +3723,187 @@ void testUpdate()
   second();
   CHECK(r.s->updateNote().isEmpty());
 }
+
+// the user takes a mod out of the mods folder
+void deleteMod(Rig& r, const QString& name)
+{
+  r.host.removeMods({name});
+  r.host.removed.clear();
+  QDir(store().mods + "/" + name).removeRecursively();
+}
+
+void renameMod(Rig& r, const QString& name, const QString& to)
+{
+  CHECK(QDir().rename(store().mods + "/" + name, store().mods + "/" + to));
+  auto* mod = r.host.find(name);
+  mod->name = to;
+  mod->path = store().mods + "/" + to;
+}
+
+QString metaVersion(const QString& name)
+{
+  return QSettings(store().mods + "/" + name + "/meta.ini", QSettings::IniFormat)
+      .value("version")
+      .toString();
+}
+
+// a new revision, with bundled mods (no Nexus ids) and what the user did to the mods since
+void testUpdateChangedMods()
+{
+  using Deleted = ICollectionHost::DeletedChoice;
+  Scale scale(100);
+  Rig r("update-changed");
+  r.host.refreshNow = true;
+  // an install writes the version as the file says it, not as MO2 saves it later
+  r.host.installScript = [&r](const FakeHost::InstallCall& c) {
+    if (!r.host.find(c.modName)) {
+      r.host.addMod(c.modName);
+    }
+    write(store().mods + "/" + c.modName + "/meta.ini", "[General]\nversion=1.2\n");
+    write(store().mods + "/" + c.modName + "/installed.txt", c.archive);
+    return c.modName;
+  };
+  auto bundle = [](const QString& name) {
+    return with(withSource(modJson(name, "bundle"), "fileExpression", "files"), "version",
+                "2.5");
+  };
+  auto open = [&](int revision, const QJsonArray& mods, const QVariantList& files) {
+    r.s.reset();
+    placeArchive(r,
+                 archiveOf(manifestOf(mods),
+                           {insttest::ZipFile{"bundled/files/b.txt",
+                                              "revision " + QByteArray::number(revision)}}),
+                 revision);
+    r.make(revision);
+    if (revision > 1) {
+      r.s->setUpdateFrom(1);
+    }
+    r.s->load();
+    r.answer("graphql", revisionAnswer(revision, files));
+  };
+  auto first = [&] {
+    open(1,
+         {bundle("Good"), bundle("Moved"), bundle("Drop"), bundle("Own"),
+          modJson("Alpha", "nexus", 1, 11), modJson("Beta", "nexus", 2, 22),
+          modJson("Gamma", "nexus", 3, 33), modJson("Delta", "nexus", 4, 44),
+          modJson("Zeta", "nexus", 5, 55)},
+         {nexusFile(11, 1, "Alpha", false, "a.zip", 10),
+          nexusFile(22, 2, "Beta", false, "b.zip", 10),
+          nexusFile(33, 3, "Gamma", false, "c.zip", 10),
+          nexusFile(44, 4, "Delta", false, "d.zip", 10),
+          nexusFile(55, 5, "Zeta", false, "z.zip", 10)});
+  };
+  auto second = [&] {
+    open(2,
+         {bundle("Good"), bundle("Moved"), bundle("Own"), bundle("Fresh"),
+          modJson("Alpha", "nexus", 1, 11), modJson("Beta", "nexus", 2, 23),
+          modJson("Gamma", "nexus", 3, 33), modJson("Delta", "nexus", 4, 45),
+          modJson("Zeta", "nexus", 5, 55)},
+         {nexusFile(11, 1, "Alpha", false, "a.zip", 10),
+          nexusFile(23, 2, "Beta", false, "b2.zip", 10),
+          nexusFile(33, 3, "Gamma", false, "c.zip", 10),
+          nexusFile(45, 4, "Delta", false, "d2.zip", 10),
+          nexusFile(55, 5, "Zeta", false, "z.zip", 10)});
+  };
+  first();
+  autoArrive(r);
+  startCurrent(r);
+  CHECK(runToEnd(r, 15000));
+  CHECK(r.s->count(Status::Installed) == 9);
+  // the folder as it stays: with the version MO2 keeps for it
+  CHECK(!entry(r, "Good").fingerprint.isEmpty());
+  CHECK(metaVersion("Good") == "2.5.0.0");
+  CHECK(entry(r, "Good").fingerprint == fingerprintOf(r, "Good"));
+
+  // MO2 saves Beta: the same folder, its version written in full
+  write(store().mods + "/Beta/meta.ini", "[General]\nversion=1.2.0.0\n");
+  // a bundled mod renamed and a mod deleted before the first revision is opened again
+  renameMod(r, "Moved", "Moved Mine");
+  deleteMod(r, "Alpha");
+  first();
+  CHECK(rowOf(r, "Moved") < 0);
+  CHECK(entry(r, "Moved Mine").status == Status::Installed);
+  CHECK(entry(r, "Alpha").deletedByUser);
+  // and others after it; Own and Delta are the user's versions now
+  r.s.reset();
+  renameMod(r, "Gamma", "Gamma Mine");
+  deleteMod(r, "Zeta");
+  write(store().mods + "/Own/meta.ini", "[General]\nmodid=77\nversion=9\n");
+  write(store().mods + "/Own/b.txt", "mine");
+  write(store().mods + "/Delta/meta.ini", "[General]\nmodid=78\nversion=9\n");
+  write(store().mods + "/Delta/installed.txt", "mine");
+  const QByteArray state = kit::read(stateOf("my-col", 1));
+
+  r.host.installs.clear();
+  r.host.creates.clear();
+  r.host.downloads.clear();
+  second();
+  CHECK(r.s->updateNote() ==
+        "Update from revision 1: 3 unchanged, 5 updated, 1 new, 1 no longer in it.");
+  CHECK(entry(r, "Gamma Mine").status == Status::Installed &&
+        !entry(r, "Gamma Mine").fingerprint.isEmpty());
+  CHECK(entry(r, "Zeta").status == Status::Pending && entry(r, "Zeta").deletedByUser);
+  CHECK(entry(r, "Alpha").status == Status::Pending && entry(r, "Alpha").deletedByUser);
+  r.host.deleted      = {Deleted::LeaveOut};
+  r.host.existing     = {ICollectionHost::ExistingChoice::Keep};
+  r.host.yesNoCancels = {ICollectionHost::Answer::Yes};
+  r.s->start();
+  CHECK(runToEnd(r, 15000));
+  CHECK(r.host.deletedAsked.size() == 1 &&
+        r.host.deletedAsked[0].contains("Alpha") && r.host.deletedAsked[0].contains("Zeta"));
+  // only the two the user changed are asked about, and stay
+  CHECK(r.host.existingAsked.size() == 1);
+  QStringList askedAbout = r.host.existingAsked.empty() ? QStringList() : r.host.existingAsked[0];
+  askedAbout.sort();
+  CHECK(askedAbout == QStringList({"Delta", "Own"}));
+  CHECK(kit::read(store().mods + "/Own/b.txt") == "mine");
+  CHECK(kit::read(store().mods + "/Delta/installed.txt") == "mine");
+  // the dropped bundle is the only one offered for removal
+  CHECK(r.host.removed.size() == 1 && r.host.removed[0] == QStringList{"Drop"});
+  // the collection's own are updated in their place
+  CHECK(kit::read(store().mods + "/Good/b.txt") == "revision 2");
+  CHECK(kit::read(store().mods + "/Moved Mine/b.txt") == "revision 2");
+  std::map<QString, QStringList> approved;
+  for (const auto& c : r.host.creates) {
+    approved[c.name] = c.approved;
+  }
+  for (const auto& c : r.host.installs) {
+    approved[c.modName] = c.approved;
+  }
+  CHECK(approved.size() == 4);
+  CHECK(approved["Good"] == QStringList{"good"});
+  CHECK(approved["Moved Mine"] == QStringList{"moved mine"});
+  CHECK(approved["Beta"] == QStringList{"beta"});
+  CHECK(approved.count("Fresh") == 1 && approved["Fresh"].isEmpty());
+
+  // a state file from before the fingerprint and the name of a bundled mod were kept:
+  // known by the mod's name, and asked about
+  r.s.reset();
+  QFile::remove(stateOf("my-col", 2));
+  QJsonObject old    = QJsonDocument::fromJson(state).object();
+  QJsonArray entries = old["entries"].toArray();
+  for (auto&& v : entries) {
+    QJsonObject o = v.toObject();
+    o.remove("fingerprint");
+    o.remove("name");
+    v = o;
+  }
+  old["entries"] = entries;
+  write(stateOf("my-col", 1), QJsonDocument(old).toJson());
+  r.host.existingAsked.clear();
+  r.host.removed.clear();
+  second();
+  CHECK(r.s->updateNote() ==
+        "Update from revision 1: 3 unchanged, 4 updated, 2 new, 2 no longer in it.");
+  r.host.deleted = {Deleted::LeaveOut};
+  r.s->start();  // the question about the mods is cancelled
+  CHECK(r.s->stage() == Stage::Ready && r.host.removed.empty());
+  CHECK(r.host.existingAsked.size() == 1 && r.host.existingAsked[0].contains("Good") &&
+        r.host.existingAsked[0].contains("Beta"));
+  r.s.reset();
+  QFile::remove(stateOf("my-col", 1));
+  QFile::remove(stateOf("my-col", 2));
+}
 // ---- the rest: small things and the odd ones
 
 void putState(Rig& r, const QJsonObject& o, int revision = 1)
@@ -4110,6 +4448,10 @@ int main(int argc, char** argv)
   run("testProfiles", testProfiles);
   run("testExisting", testExisting);
   run("testInstallFailures", testInstallFailures);
+  run("testPauseBeforeInstall", testPauseBeforeInstall);
+  run("testInstallRecheck", testInstallRecheck);
+  run("testInstallPaused", testInstallPaused);
+  run("testInstallPausedInItsWindow", testInstallPausedInItsWindow);
   run("testInstallDeletes", testInstallDeletes);
   run("testInstallProfileChanged", testInstallProfileChanged);
   run("testInstallMerged", testInstallMerged);
@@ -4121,6 +4463,7 @@ int main(int argc, char** argv)
   run("testOrder", testOrder);
   run("testFinalizeStops", testFinalizeStops);
   run("testUpdate", testUpdate);
+  run("testUpdateChangedMods", testUpdateChangedMods);
   run("testMisc", testMisc);
   run("testArchiveOdd", testArchiveOdd);
   run("testRetryOdd", testRetryOdd);

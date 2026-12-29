@@ -40,7 +40,7 @@ ShellRemoveResult testRemove(const QStringList& paths, bool recycle, QWidget*)
 #include "syncoverwritedialog.cpp"
 #undef shellRemove
 
-#include <bsaarchive.h>
+#include "bsawriter.h"
 #include <tutorialmanager.h>
 
 #include <QApplication>
@@ -346,14 +346,9 @@ void testFailures()
 void testArchiveOnly()
 {
   fresh();
-  kit::write(g_root + "/source.bin", QByteArray(300, 'q'));
   QDir().mkpath(mod("A"));
-  BSA::Archive archive;
-  archive.setType(TYPE_FALLOUT3);
-  archive.getRoot()->addFolder("textures")->addFile(
-      archive.createFile("x.dds", W(g_root + "/source.bin"), false));
-  CHECK(archive.write(std::filesystem::path(W(mod("A") + "/A.bsa"))) ==
-        BSA::ERROR_NONE);
+  CHECK(bsawriter::write(mod("A") + "/A.bsa",
+                       {{"textures", {{"x.dds", QByteArray(300, 'q')}}}}));
   kit::write(over("textures/x.dds"), "new x");
 
   Rig r;

@@ -85,7 +85,6 @@ public:
 
   STDMETHOD(Seek)(Int64 offset, UInt32 seekOrigin, UInt64* newPosition) override;
   STDMETHOD(SetSize)(UInt64 newSize) override;
-  HRESULT GetSize(UInt64* size);
 
 private:
   WriteCallback m_WriteCallback;

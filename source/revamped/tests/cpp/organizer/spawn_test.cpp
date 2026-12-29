@@ -99,6 +99,8 @@ QString InstanceManager::globalInstancesRootPath() const
   return {};
 }
 
+#include "no_current_instance.inc"
+
 UpdateChannel SelfUpdater::buildChannel()
 {
   return UpdateChannel::Stable;
@@ -255,8 +257,6 @@ void quoting()
   CHECK(quoteArgument("already \"quoted\" one") == "already \"quoted\" one");
   CHECK(quoteArgument("C:\\a b\\") == "\"C:\\a b\\\\\"");
   CHECK(quoteArgument("C:\\a b\\\\") == "\"C:\\a b\\\\\\\\\"");
-  CHECK(spawn::joinArguments({"a", "b c", "", "d"}) == "a \"b c\"  d");
-  CHECK(spawn::joinArguments({}).isEmpty());
 
   using helper::quoteForCommandLine;
   CHECK(quoteForCommandLine(L"plain") == L"plain");

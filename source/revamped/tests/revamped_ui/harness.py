@@ -2,7 +2,8 @@ r"""MO2 Revamped's own Python windows (the BAIN wizard's window, Tester mode)
 outside MO2: MO2's mobase and PyQt6, Qt's offscreen platform, no window shown.
 
 MO2_RUNTIME points to an MO2 Revamped folder (default D:\mo2build\complete-dev)
-with plugin_python and the BAIN wizard's interpreter in plugins/installer_wizard/lib.
+with plugin_python, and antlr4 and chardet in plugins/installer_wizard/lib; the BAIN
+wizard's interpreter is the repository's.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ def setup() -> None:
             os.add_dll_directory(str(folder))
     sys.path.insert(0, str(RUNTIME / "plugins/plugin_python/libs"))
     sys.path.insert(0, str(RUNTIME / "plugins/installer_wizard/lib"))
+    sys.path.insert(0, str(UPSTREAM / "installer_wizard/lib"))
     sys.path.insert(0, str(UPSTREAM / "data"))
     # the tools MO2 loads from the plugins folder itself (FNISTool.py, pyCfg.py)
     sys.path.append(str(UPSTREAM))

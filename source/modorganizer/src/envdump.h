@@ -15,7 +15,6 @@ enum class CoreDumpTypes
 };
 
 CoreDumpTypes coreDumpTypeFromString(const std::string& s);
-std::string toString(CoreDumpTypes type);
 
 // creates a minidump file for this process
 //

@@ -36,10 +36,14 @@ mover la carpeta de MO2 entera con ella.
 
 ## Instancias aisladas
 
-Una instancia aislada es para un solo juego y guarda sus perfiles, mods,
-descargas y ajustes dentro de su propia carpeta. La instalación aislada de
-Elden Ring y Nightreign del instalador solo muestra su propia instancia, sin las
-globales.
+En **Gestionar instancias…**, crea una instancia para Elden Ring o Nightreign
+y elige **Copia aislada**. El asistente copia MO2 a otra carpeta y guarda
+allí los perfiles, mods, descargas y ajustes. Cierra el MO2 original y abre
+la copia desde la ruta que indica el asistente. Solo verás su propia instancia.
+
+Para separar las partidas, elige **Herramientas → Aislamiento de partidas →
+Solo este perfil (recomendado)**. Haz una copia de seguridad antes de cambiar
+de perfil, especialmente si usas Steam Cloud.
 
 ## Instancias enlazadas de Nolvus
 

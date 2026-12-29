@@ -47,6 +47,7 @@ public:
   bool installRunning() const override;
   QString installArchive(const QString& archive, const QString& modName,
                          const QStringList& approvedReplacements) override;
+  bool cancelInstall() override;
   std::optional<CreatedMod> createMod(const QString& name,
                                       const QStringList& approvedReplacements,
                                       bool finishReplace) override;

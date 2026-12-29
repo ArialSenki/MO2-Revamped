@@ -18,6 +18,9 @@ hash map seeded per start. PluginList::fixPluginRelationships now visits by
 priority, fixPriorities breaks ties by name, and setLoadOrder places plugins
 with no place from loadorder.txt by their old priority, then by name. The
 goldens are that order, so the bed needs a ModOrganizer.exe with those fixes.
+Since the fix for MO2 2215, a master coming up from among regular plugins
+follows the last master. Skyrim SE mixed preserves Master before Ext Light.
+New Vegas mtime and mixed preserve the masters' relative timestamp order.
 MO2 also dates every plugin, Data included, to 2000-01-(1 + priority) on each
 save of the list (PluginList::saveLoadOrder).
 #>

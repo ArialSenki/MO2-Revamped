@@ -160,6 +160,7 @@ public:
 #include <QApplication>
 
 #include <iostream>
+#include <map>
 #include <sstream>
 
 void setExceptionHandlers() {}
@@ -239,9 +240,11 @@ QString Instance::instanceIdentifier() const
 }
 
 // --restore-deploy: the instance's INI and its deploy folder
+bool g_readable = true;
+
 bool Instance::readFromIni()
 {
-  return true;
+  return g_readable;
 }
 
 QString Instance::baseDirectory() const
@@ -256,16 +259,23 @@ void InstanceManager::overrideInstance(const QString& instanceName)
 
 namespace Deploy
 {
+// what each state's restore answers
+std::map<QString, Result> g_states;
+
 QStringList pendingStates(const QString& base)
 {
   fake::calls << "pending " + base;
-  return {};
+  QStringList states;
+  for (const auto& [state, result] : g_states) {
+    states << state;
+  }
+  return states;
 }
 
 Result restore(const QString& stateDir, bool)
 {
   fake::calls << "restore " + stateDir;
-  return {};
+  return g_states.at(stateDir);
 }
 }  // namespace Deploy
 
@@ -698,6 +708,68 @@ DWORD runSelf(const QString& arguments)
 
 // the launch command, as the programs in the VFS call it: the program's folder, then its
 // command line as it stands
+// --restore-deploy: what a deployment left is given back with no window, and said
+void restoreDeploy()
+{
+  const auto run = [](const QString& arguments, int code, const auto& look) {
+    cl::CommandLine line;
+    CHECK(!process(line, arguments));
+    MOApplication app;
+    Streams s;
+    const auto r = line.runPostApplication(app);
+    CHECK(r && *r == code);
+    look(s);
+  };
+  reset();
+  Deploy::g_states.clear();
+  run("--restore-deploy", 0, [](const Streams& s) {
+    CHECK(s.outHas("nothing is deployed for"));
+  });
+  CHECK(fake::calls.size() == 1 && fake::calls[0].endsWith("/deploy"));
+
+  // the instance named with -i; what comes back, with a file kept twice
+  reset();
+  Deploy::Result good;
+  good.ok        = true;
+  good.returned  = 2;
+  good.removed   = 5;
+  good.captured  = 1;
+  good.conflicts = {"C:/game/a.dll.mo2r-original"};
+  Deploy::g_states = {{"C:/games/deploy/one", good}};
+  run("-i \"My Skyrim\" --restore-deploy", 0, [](const Streams& s) {
+    CHECK(s.outHas("C:\\games\\deploy\\one: given back (2 of the user's restored, 5 "
+                   "deployed files removed, 1 moved to Overwrite, 1 conflicts)"));
+    CHECK(s.outHas("kept both: C:\\game\\a.dll.mo2r-original"));
+  });
+  CHECK(fake::calls.contains("instance My Skyrim"));
+  CHECK(fake::calls.contains("restore C:/games/deploy/one"));
+
+  // one still in use, one that can't be: the others are given back all the same
+  reset();
+  Deploy::Result broken;
+  broken.error     = "the journal can't be read";
+  Deploy::g_states = {{"C:/d/a", Deploy::Result{}}, {"C:/d/b", broken}, {"C:/d/c", good}};
+  run("--restore-deploy", 1, [](const Streams& s) {
+    CHECK(s.outHas("a: not given back: files still in use"));
+    CHECK(s.outHas("b: not given back: the journal can't be read"));
+    CHECK(s.outHas("c: given back"));
+  });
+  Deploy::g_states.clear();
+
+  // no instance, or one whose INI can't be read
+  reset();
+  g_haveInstance = false;
+  run("--restore-deploy", 1, [](const Streams& s) {
+    CHECK(s.errHas("no instance configured"));
+  });
+  reset();
+  g_readable = false;
+  run("--restore-deploy", 1, [](const Streams& s) {
+    CHECK(s.errHas("no instance configured"));
+  });
+  g_readable = true;
+}
+
 void launch()
 {
   const QString tool = QDir::toNativeSeparators(g_fixtures + "/tool.exe");
@@ -741,6 +813,7 @@ int main(int argc, char** argv)
   options();
   targets();
   commands();
+  restoreDeploy();
   launch();
   return kit::finish("commandline_test");
 }

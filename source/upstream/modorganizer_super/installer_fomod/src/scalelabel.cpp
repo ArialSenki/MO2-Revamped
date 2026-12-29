@@ -8,7 +8,7 @@ static bool isResourceMovie(const QString& path)
 {
   for (QByteArray format : QMovie::supportedFormats()) {
     QString fileExtension = "." + QString::fromUtf8(format);
-    if (path.endsWith(fileExtension)) {
+    if (path.endsWith(fileExtension, Qt::CaseInsensitive)) {
       return true;
     }
   }
@@ -41,19 +41,6 @@ void ScaleLabel::setScalableResource(const QString& path)
   }
 }
 
-void ScaleLabel::setStatic(bool isStatic)
-{
-  m_isStatic = isStatic;
-
-  if (auto m = movie()) {
-    if (isStatic) {
-      m->stop();
-    } else {
-      m->start();
-    }
-  }
-}
-
 void ScaleLabel::setScalableMovie(const QString& path)
 {
   QMovie* m = new QMovie(path);
@@ -71,9 +58,7 @@ void ScaleLabel::setScalableMovie(const QString& path)
   m_OriginalMovieSize = m->currentImage().size();
 
   m->setScaledSize(m_OriginalMovieSize.scaled(size(), Qt::KeepAspectRatio));
-  if (!m_isStatic) {
-    m->start();
-  }
+  m->start();
 }
 
 void ScaleLabel::setScalableImage(const QString& path)
@@ -119,13 +104,6 @@ void ScaleLabel::resizeEvent(QResizeEvent* event)
     m->stop();
     m->setScaledSize(m_OriginalMovieSize.scaled(event->size(), Qt::KeepAspectRatio));
     m->start();
-
-    // We can't just skip the start() above since that is what triggers the label to
-    // resize the movie The only way to resize the movie but keep it paused is to start
-    // and then re-stop it
-    if (m_isStatic) {
-      m->stop();
-    }
   }
   auto p = pixmap();
   if (!p.isNull()) {

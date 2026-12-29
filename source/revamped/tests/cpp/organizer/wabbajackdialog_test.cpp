@@ -105,10 +105,17 @@ std::vector<QString> InstanceManager::globalInstancePaths() const
 {
   unreached(__FUNCTION__);
 }
+std::vector<QString> InstanceManager::portableInstancePaths() const
+{
+  unreached(__FUNCTION__);
+}
 void InstanceManager::setCurrentInstance(const Instance&)
 {
   unreached(__FUNCTION__);
 }
+
+#include "no_current_instance.inc"
+
 Instance::Instance(QString, bool, QString)
 {
   unreached(__FUNCTION__);

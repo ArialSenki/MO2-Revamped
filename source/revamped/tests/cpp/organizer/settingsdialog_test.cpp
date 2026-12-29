@@ -563,6 +563,26 @@ struct Rig
 
 // ---- the window
 
+void instanceOptions()
+{
+  Rig r;
+  r.bethesda();
+  const QStringList keys{"ignoreOlderNexus", "replaceWithoutAsking", "recycleWithoutAsking"};
+  for (int step = 0; step < 3; ++step) {
+    r.make();
+    r.exec([&] {
+      for (const auto& k : keys) {
+        auto* box = r.box(k.toUtf8().constData());
+        CHECK(box->isChecked() == (step == 2));
+        box->setChecked(true);
+      }
+      if (step == 1) r.ok();
+      else r.cancel();
+    });
+    r.d.reset();
+  }
+}
+
 void windowAndPages()
 {
   Rig r;
@@ -667,8 +687,15 @@ void generalPage()
     auto* box = r.combo("languageBox");
     CHECK(box->findData("de") >= 0 && box->findData("zh_CN") >= 0 &&
           box->findData("zh_TW") >= 0 && box->findData("es") >= 0);
-    CHECK(box->itemText(box->findData("zh_TW")) == "Chinese (Traditional)");
-    CHECK(box->itemText(box->findData("zh_CN")) == "Chinese (Simplified)");
+    CHECK(box->itemText(box->findData("zh_TW")) == QStringLiteral("\u7E41\u9AD4\u4E2D\u6587"));
+    // only Revamped's file, and both files: each language once
+    CHECK(box->findData("cs") >= 0);
+    int german = 0;
+    for (int i = 0; i < box->count(); ++i) {
+      german += box->itemData(i).toString() == "de" ? 1 : 0;
+    }
+    CHECK(german == 1);
+    CHECK(box->itemText(box->findData("zh_CN")) == QStringLiteral("\u7B80\u4F53\u4E2D\u6587"));
     CHECK(box->currentData().toString() == "en_US");
     box->setCurrentIndex(box->findData("de"));
     for (const char* name : {"compactBox", "showMetaBox", "hideDownloadInstallBox",
@@ -1289,6 +1316,30 @@ void nexusAccount()
   CHECK(lines(r.w<QListWidget>("nexusLog")).join("").startsWith("Offline mode is on"));
 }
 
+// The manual key stays masked even before a Nexus account has been set up.
+void nexusMaskedKey()
+{
+  NexusManualKeyDialog dialog(nullptr);
+  auto* key = dialog.findChild<QLineEdit*>("key");
+  CHECK(key != nullptr);
+  if (!key) {
+    return;
+  }
+  auto* ok = dialog.findChild<QDialogButtonBox*>("buttonBox")
+                 ->button(QDialogButtonBox::Ok);
+  CHECK(key->echoMode() == QLineEdit::Password);
+  CHECK(!key->accessibleName().isEmpty());
+  auto* label = dialog.findChild<QLabel*>("label_2");
+  CHECK(label && label->buddy() == key);
+  key->setText(" \r\n\t ");
+  CHECK(!ok->isEnabled());
+  key->setText("  fake \r\n key\t42 ");
+  CHECK(ok->isEnabled());
+  CHECK(!key->displayText().contains("fake"));
+  ok->click();
+  CHECK(dialog.result() == QDialog::Accepted && dialog.key() == "fakekey42");
+}
+
 void nexusManualKey()
 {
   Rig r;
@@ -1319,13 +1370,14 @@ void nexusManualKey()
   };
   // pasted with the line break and spaces a selection brings along
   enter([](QDialog* d) {
-    auto* key = d->findChild<QPlainTextEdit*>("key");
+    auto* key = d->findChild<QLineEdit*>("key");
     d->findChild<QPushButton*>("openBrowser")->click();
     QApplication::clipboard()->setText("something");
     d->findChild<QPushButton*>("paste")->click();
-    CHECK(key->toPlainText() == "something");
+    CHECK(key->text() == "something");
+    CHECK(!key->displayText().contains("something"));
     d->findChild<QPushButton*>("clear")->click();
-    CHECK(key->toPlainText().isEmpty());
+    CHECK(key->text().isEmpty());
     QApplication::clipboard()->setText(" abc def\n");
     d->findChild<QPushButton*>("paste")->click();
     QApplication::clipboard()->clear();
@@ -1348,19 +1400,19 @@ void nexusManualKey()
 
   // refused
   enter([](QDialog* d) {
-    d->findChild<QPlainTextEdit*>("key")->setPlainText("bad");
+    d->findChild<QLineEdit*>("key")->setText("bad");
   });
   v->answer(ValidationAttempt::HardError, "Nexus refused the key", {});
   CHECK(lines(log).last() == "Nexus refused the key");
   enter([](QDialog* d) {
-    d->findChild<QPlainTextEdit*>("key")->setPlainText("bad");
+    d->findChild<QLineEdit*>("key")->setText("bad");
   });
   v->answer(ValidationAttempt::SoftError, "", {});
   CHECK(lines(log).last() == "Unknown error" && !GlobalSettings::hasNexusApiKey());
 
   // accepted: stored and applied at once
   enter([](QDialog* d) {
-    d->findChild<QPlainTextEdit*>("key")->setPlainText("test-key");
+    d->findChild<QLineEdit*>("key")->setText("test-key");
   });
   r.nexus.account = account("Someone");
   v->answer(ValidationAttempt::Success, "", account("Someone"));
@@ -1374,7 +1426,7 @@ void nexusManualKey()
   // Windows can't keep it: said
   r.button("nexusDisconnect")->click();
   enter([](QDialog* d) {
-    d->findChild<QPlainTextEdit*>("key")->setPlainText("test-key");
+    d->findChild<QLineEdit*>("key")->setText("test-key");
   });
   g_credentialFails = true;
   v->answer(ValidationAttempt::Success, "", account("Someone"));
@@ -1429,7 +1481,7 @@ void nexusSignIn()
       o.session = false;
       emit o.sessionChanged();
       onModal("NexusManualKeyDialog", [&](QDialog* d) {
-        d->findChild<QPlainTextEdit*>("key")->setPlainText("test-key");
+        d->findChild<QLineEdit*>("key")->setText("test-key");
         d->findChild<QDialogButtonBox*>("buttonBox")
             ->button(QDialogButtonBox::Ok)
             ->click();
@@ -2060,7 +2112,8 @@ void prepareProgramFolder()
 {
   for (const char* name :
        {"organizer_de.qm", "organizer_es.qm", "organizer_zh_CN.qm",
-        "organizer_zh_TW.qm", "qt_de.qm", "notes.txt"}) {
+        "organizer_zh_TW.qm", "revamped_de.qm", "revamped_cs.qm", "qt_de.qm",
+        "notes.txt"}) {
     kit::write(g_app + "/translations/" + name, "x");
   }
   QDir(g_app + "/stylesheets").removeRecursively();
@@ -2092,6 +2145,7 @@ int main(int argc, char** argv)
   g_boxes = &boxes;
 
   const std::pair<const char*, void (*)()> parts[] = {
+      {"instanceOptions", instanceOptions},
       {"window", windowAndPages},
       {"game", optionsForTheGame},
       {"start", startingPage},
@@ -2111,6 +2165,7 @@ int main(int argc, char** argv)
       {"ownthemes", ownThemes},
       {"display", displayAndToolbar},
       {"account", nexusAccount},
+      {"maskedkey", nexusMaskedKey},
       {"key", nexusManualKey},
       {"signin", nexusSignIn},
       {"sso", nexusSingleSignOn},

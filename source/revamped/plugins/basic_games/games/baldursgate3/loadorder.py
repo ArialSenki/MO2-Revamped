@@ -29,7 +29,6 @@ from .util import (
     PAK_FILES_FOLDER,
     SE_CONFIG_FOLDER,
     TOP_LEVEL_DATA_FOLDERS,
-    log_debug,
     log_info,
     log_warning,
     subfolders,
@@ -492,10 +491,3 @@ class Worker(threading.Thread):
             self.result = self._target_fn()
         except BaseException as e:  # noqa: BLE001 - handed to the main thread
             self.error = e
-
-
-def debug_summary(plan: Plan) -> None:
-    log_debug(
-        f"load order: {len(plan.modules)} modules, {len(plan.external)} kept from "
-        f"outside MO2, {len(plan.missing)} missing dependencies"
-    )

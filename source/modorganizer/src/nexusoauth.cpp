@@ -316,7 +316,7 @@ void NexusOAuth::onSocketData(QTcpSocket* socket)
 
   switch (r.kind) {
   case core::Redirect::Incomplete:
-    return;
+    return;  // cov-exclude: run by the request that comes in pieces; the compiler joins this return with the ones above, and the report loses the line
 
   case core::Redirect::Malformed:
     answer(socket, 400, tr("Bad request"), tr("This address only takes Nexus' answer."));

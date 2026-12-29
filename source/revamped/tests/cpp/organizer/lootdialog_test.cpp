@@ -1,10 +1,5 @@
-// MO2 Revamped: tests for the LOOT window (lootdialog.cpp) (not shipped): the report page it
-// builds from resources/markdown.html (light and dark, the web channel's script inline), its
-// links, the progress and the diagnostic output at each log level, stopping LOOT, the report
-// of a finished run, and the window's saved layout. lootdialog.cpp is part of this source; Qt
-// WebEngine, the LOOT run and the program are stand-ins (lootdialog_fakes.h). Offscreen. The
-// page is written beside this exe, which has a folder of its own; "--source <folder>" gives
-// the sources, whose markdown.html is the one used.
+// Native LOOT report, links, progress, diagnostic output and cancellation.
+#include <QTextBrowser>
 // Build and run: coverage.ps1 -Only organizer -OnlyTests lootdialog_test
 #include "lootdialog.h"
 
@@ -47,21 +42,8 @@ void Open(const QUrl& url)
 #include "lootdialog.cpp"
 #undef shell
 
-// the resource of the stand-in web channel script can be taken away and put back
-void channelScript(bool there)
-{
-  if (there) {
-    Q_INIT_RESOURCE(lootdialog_test);
-  } else {
-    Q_CLEANUP_RESOURCE(lootdialog_test);
-  }
-}
-
 namespace
 {
-QString g_page;      // resources/markdown.html beside the exe
-QByteArray g_real;   // the one MO2 ships
-
 struct Parts
 {
   QLabel* progressText;
@@ -71,8 +53,8 @@ struct Parts
   QPushButton* openJson;
   QToolButton* details;
   QWidget* detailsPanel;
-  QWebEngineView* view;
-  QWebChannel* channel;
+  QTextBrowser* view;
+
 
   explicit Parts(LootDialog& d)
   {
@@ -83,14 +65,14 @@ struct Parts
     openJson     = d.findChild<QPushButton*>("openJsonReport");
     details      = d.findChild<QToolButton*>("details");
     detailsPanel = d.findChild<QWidget*>("detailsPanel");
-    view         = static_cast<QWebEngineView*>(d.findChild<QWidget*>("report"));
-    channel      = d.findChild<QWebChannel*>();
+    view         = static_cast<QTextBrowser*>(d.findChild<QWidget*>("report"));
+
   }
 
   // the report the page shows
   QString report() const
   {
-    return channel->objects.value("content")->property("text").toString();
+    return view->toPlainText();
   }
   QStringList lines() const
   {
@@ -115,111 +97,20 @@ void testProgressNames()
 
 void testDocumentAndLinks()
 {
-  MarkdownDocument document;
-  QSignalSpy changed(&document, &MarkdownDocument::textChanged);
-  document.setText("# a");
-  document.setText("# a");
-  CHECK(changed.count() == 1 && changed.last().at(0).toString() == "# a");
-  CHECK(document.property("text").toString() == "# a");
-
-  // the page itself loads; every other address opens outside
-  MarkdownPage page;
-  g_opened.clear();
-  CHECK(page.navigate(QUrl("qrc:/page.html")));
-  CHECK(page.navigate(QUrl("data:text/html,x")));
-  CHECK(g_opened.isEmpty());
-  CHECK(!page.navigate(QUrl("https://loot.github.io/")));
-  CHECK(!page.navigate(QUrl("file:///C:/x.txt")));
-  CHECK(g_opened == QStringList{"https://loot.github.io/", "file:///C:/x.txt"});
-}
-
-void testPage()
-{
   OrganizerCore core;
   Loot loot;
-  kit::write(g_page, g_real);
-
-  qApp->setProperty("revampedDark", true);
-  {
-    fake::webEnginePrepared = 0;
-    fake::rhiKeptIn         = nullptr;
-    kit::logLines().clear();
-    LootDialog dialog(nullptr, core, loot);
-    Parts p(dialog);
-    CHECK(fake::webEnginePrepared == 1);
-    CHECK(fake::rhiKeptIn == &dialog);
-    CHECK(p.view->htmlSet == 1);
-    CHECK(p.view->shownPage != nullptr && p.view->shownPage->channel == p.channel);
-    CHECK(p.view->html.count("<style>html{color-scheme:dark}</style></head>") == 1);
-    CHECK(!p.view->html.contains("color-scheme:light"));
-    CHECK(!p.view->shownPage->background.isValid());
-    // the web channel's script is part of the page: a qrc: address doesn't load there
-    CHECK(p.view->html.contains("function StandInWebChannel()"));
-    CHECK(!p.view->html.contains("qrc:/qtwebchannel"));
-    CHECK(!kit::logHas("some other way", false));
-    CHECK(!kit::logHas("qwebchannel.js is missing"));
-
-    // as the window opens
-    CHECK(p.report() == "Running LOOT...");
-    CHECK(p.bar->minimum() == 0 && p.bar->maximum() == 0);
-    CHECK(!p.openJson->isEnabled());
-    CHECK(p.buttons->standardButtons() == QDialogButtonBox::Cancel);
-    CHECK(p.detailsPanel->isHidden());
-    CHECK(!dialog.result());
-    loot.succeeded = true;
-    CHECK(dialog.result());
-  }
-
-  qApp->setProperty("revampedDark", false);
-  {
-    LootDialog dialog(nullptr, core, loot);
-    Parts p(dialog);
-    CHECK(p.view->html.contains("<style>html{color-scheme:light}"));
-    CHECK(p.view->html.contains("body{background:#FBFBFB;color:#1B1B1B}"));
-    CHECK(!p.view->html.contains("color-scheme:dark"));
-    CHECK(p.view->shownPage->background == QColor(0xFB, 0xFB, 0xFB));
-  }
-
-  // a page that asks for the script some other way is said in the log
-  kit::write(g_page,
-             "<html><head><script src='qrc:/qtwebchannel/qwebchannel.js'></script></head>"
-             "</html>");
-  {
-    kit::logLines().clear();
-    LootDialog dialog(nullptr, core, loot);
-    CHECK(kit::logHas("some other way"));
-  }
-
-  // no script in Qt's resources
-  kit::write(g_page, g_real);
-  channelScript(false);
-  {
-    kit::logLines().clear();
-    LootDialog dialog(nullptr, core, loot);
-    Parts p(dialog);
-    CHECK(kit::logHas("qwebchannel.js is missing"));
-    CHECK(p.view->htmlSet == 1);
-  }
-  channelScript(true);
-
-  // an empty page, and none at all
-  kit::write(g_page, "");
-  {
-    kit::logLines().clear();
-    LootDialog dialog(nullptr, core, loot);
-    Parts p(dialog);
-    CHECK(kit::logHas("failed to read"));
-    CHECK(p.view->htmlSet == 0);
-  }
-  QFile::remove(g_page);
-  {
-    kit::logLines().clear();
-    LootDialog dialog(nullptr, core, loot);
-    Parts p(dialog);
-    CHECK(kit::logHas("can't open"));
-    CHECK(p.view->htmlSet == 0);
-  }
-  kit::write(g_page, g_real);
+  LootDialog dialog(nullptr, core, loot);
+  Parts p(dialog);
+  CHECK(p.view != nullptr);
+  CHECK(!p.view->openLinks() && !p.view->openExternalLinks());
+  g_opened.clear();
+  for (auto address : {"file:///C:/x.txt", "data:text/plain,x", "qrc:/page.html",
+                       "https://user@example.org", "mailto:test@example.org"})
+    emit p.view->anchorClicked(QUrl(address));
+  CHECK(g_opened.isEmpty());
+  emit p.view->anchorClicked(QUrl("https://loot.github.io/"));
+  CHECK(g_opened == QStringList{"https://loot.github.io/"});
+  g_opened.clear();
 }
 
 void testOutput()
@@ -331,7 +222,7 @@ void testFinished()
   emit loot.finished();
   QCoreApplication::processEvents();
   CHECK(dialog.isVisible());
-  CHECK(p.report() == "# Sorted");
+  CHECK(p.report() == "Sorted");
   CHECK(fake::calls == QStringList{"clear information", "report a.esp a.esp",
                                    "report b.esm b.esm"});
   CHECK(p.openJson->isEnabled());
@@ -361,7 +252,7 @@ void testFinished()
   fake::calls.clear();
   emit failed.finished();
   QCoreApplication::processEvents();
-  CHECK(q.report() == "**Loot failed.**");
+  CHECK(q.report() == "Loot failed.");
   CHECK(fake::calls.isEmpty());
   CHECK(q.bar->maximum() == 1);
 }
@@ -412,25 +303,14 @@ int main(int argc, char** argv)
   QApplication app(argc, argv);
   kit::captureLog("lootdialog_test");
 
-  QString source;
-  const QStringList arguments = app.arguments();
-  const int at                = arguments.indexOf("--source");
-  if (at >= 0 && at + 1 < arguments.size()) {
-    source = arguments[at + 1];
-  }
-  g_real = kit::read(source + "/modorganizer/src/resources/markdown.html");
-  CHECK(g_real.contains("qrc:/qtwebchannel/qwebchannel.js"));
-  g_page = QCoreApplication::applicationDirPath() + "/resources/markdown.html";
-  channelScript(true);
-
   testProgressNames();
   testDocumentAndLinks();
-  testPage();
+
   testOutput();
   testStopping();
   testFinished();
   testLayout();
 
-  QDir(QCoreApplication::applicationDirPath() + "/resources").removeRecursively();
+
   return kit::finish("lootdialog_test");
 }

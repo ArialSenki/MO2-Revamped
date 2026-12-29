@@ -110,12 +110,6 @@ class ReadModsTest(unittest.TestCase):
         with mock.patch("os.path.getmtime", side_effect=OSError("gone")):
             self.assertTrue(loadorder.changed_since(folder, past))
 
-    def test_debug_summary(self):
-        logged = []
-        with mock.patch.object(loadorder, "log_debug", logged.append):
-            loadorder.debug_summary(loadorder.Plan())
-        self.assertIn("0 modules", logged[0])
-
 
 class LayoutTest(PluginBase):
     def test_wrapper_needs_one_folder(self):

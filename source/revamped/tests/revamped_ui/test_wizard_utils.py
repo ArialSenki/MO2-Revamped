@@ -4,11 +4,10 @@ archive already had."""
 
 from __future__ import annotations
 
-import io
 import shutil
 import tempfile
+import time
 import unittest
-from contextlib import redirect_stderr
 from pathlib import Path
 
 from wizard.tweaks import WizardINISetting, WizardINISettingEdit
@@ -37,19 +36,104 @@ class Standard(unittest.TestCase):
     def test_nothing_to_write(self):
         self.assertEqual(utils.make_standard_ini_tweaks([]), "")
 
-    def test_merge_cannot_merge_and_writes_the_tweaks(self):
-        err = io.StringIO()
-        with redirect_stderr(err):
-            text = utils.merge_standard_ini_tweaks([edit("S", "k", 1)], Path("dir/Game ñ.ini"))
-        self.assertEqual(text, "[S]\nk = 1")
-        self.assertIn("Cannot merge INI Tweaks for Game ñ.ini.", err.getvalue())
 
+class StandardMerge(unittest.TestCase):
+    """Plain INI tweaks merged into the file the archive has: the rest of it
+    stays as it was (it was replaced with the tweaks alone)."""
 
-class Choice(unittest.TestCase):
-    def test_merge_of_plain_ini_tweaks_goes_through_the_standard_writer(self):
-        with redirect_stderr(io.StringIO()):
-            text = utils.merge_ini_tweaks([edit("S", "k", 1)], Path("x.ini"))
-        self.assertEqual(text, "[S]\nk = 1")
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(prefix="ini merge é "))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def merge(self, original: bytes, *tweaks) -> bytes:
+        source, target = self.folder / "Módulo.ini", self.folder / "out.ini"
+        source.write_bytes(original)
+        utils.write_ini(target, utils.merge_ini_tweaks(tweaks, source), source)
+        return target.read_bytes()
+
+    def test_changes_only_what_the_script_names(self):
+        original = (
+            b"; made by someone\r\n"
+            b"\r\n"
+            b"[Display]\r\n"
+            b"iSize = 5 ; the size\r\n"
+            b"  bShadows=1\r\n"
+            b"sName = \"a ; b\"\t# its name\r\n"
+            b"no equals sign here\r\n"
+            b"\r\n"
+            b"[Other]\r\n"
+            b"iSize=7\r\n"
+            b"bGone=1\r\n"
+            b"[display]\r\n"
+            b"ISIZE=6"
+        )
+        self.assertEqual(
+            self.merge(original, edit("DISPLAY", "isize", 9), edit("Display", "sName", "c"),
+                       edit("Display", "bNew", 0), edit("Third", "x", 1.5, "why"), off("Other", "BGONE"),
+                       off("Other", "not there")),
+            b"; made by someone\r\n"
+            b"\r\n"
+            b"[Display]\r\n"
+            b"iSize = 9 ; the size\r\n"
+            b"  bShadows=1\r\n"
+            b"sName = c\t# its name\r\n"
+            b"bNew = 0\r\n"
+            b"no equals sign here\r\n"
+            b"\r\n"
+            b"[Other]\r\n"
+            b"iSize=7\r\n"
+            b";-bGone=1\r\n"
+            b"[display]\r\n"
+            b"ISIZE=9\r\n"
+            b"\r\n"
+            b"[Third]\r\n"
+            b"x = 1.5 # why\r\n",
+        )
+
+    def test_nothing_to_change_gives_the_same_bytes(self):
+        for original in (b"", b"[A]\r\nk=1\n\nz", b"[A]\nk=\xe9\x81\n", "[A]\nk=Ё\x85\u2028\n".encode("utf-8"),
+                         "\ufeff[A]\r\nk=1\r\n".encode("utf-16-le"), "\ufeff[A]\r\nk=1\r\n".encode("utf-16-be"),
+                         "[A]\r\nk=ñ".encode("utf-8-sig")):
+            with self.subTest(original=original):
+                self.assertEqual(self.merge(original, off("A", "other")), original)
+
+    def test_line_ends_and_encoding_are_the_files(self):
+        self.assertEqual(self.merge(b"[A]\nk=1", edit("A", "z", "x")), b"[A]\nk=1\nz=x\n")
+        self.assertEqual(self.merge(b"[A]", edit("A", "k", 1)), b"[A]\r\nk = 1\r\n")
+        for encoding in ("utf-16-le", "utf-16-be"):
+            self.assertEqual(self.merge("\ufeff[A]\r\nk=Ё\r\n".encode(encoding), edit("A", "k", "Ж")),
+                             "\ufeff[A]\r\nk=Ж\r\n".encode(encoding))
+
+    def test_comments_of_changed_values(self):
+        cases = {
+            b"k= ; none yet\n": b"k= 2 ; none yet\n",
+            b"k=;none yet\n": b"k=2 ;none yet\n",
+            b"k=\n": b"k=2\n",
+            b"k=a;b;c\n": b"k=2\n",
+            b"k=#ffffff\n": b"k=2\n",
+            b"k=http://x/y // page\n": b"k=2 // page\n",
+            b"k=\"open ; quote\n": b"k=2\n",
+        }
+        for line, expected in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual(self.merge(b"[A]\n" + line, edit("A", "k", 2)), b"[A]\n" + expected)
+        # the script's own comment takes the place of the file's
+        self.assertEqual(self.merge(b"[A]\nk=1 ; old\n", edit("A", "k", 2, "new")), b"[A]\nk=2 # new\n")
+
+    def test_keys_before_any_section(self):
+        self.assertEqual(self.merge(b"; top\na=1\n[S]\na=3\n", edit("", "a", 2), edit("", "b", 4)),
+                         b"; top\na=2\nb=4\n[S]\na=3\n")
+        self.assertEqual(self.merge(b"[S]\na=3\n", edit("", "b", 4)), b"b=4\n[S]\na=3\n")
+
+    def test_the_last_change_of_a_key_counts_and_no_removal_undoes_it(self):
+        self.assertEqual(self.merge(b"[A]\nk=1\n", edit("A", "k", 2), edit("A", "K", 3), edit("A", "n", 1),
+                                    edit("A", "n", 2), off("A", "k")),
+                         b"[A]\nk=3\nn=2\n")
+
+    def test_a_long_line_without_equals_is_quick(self):
+        start = time.perf_counter()
+        self.merge(b"[A]\n" + b"x " * 50_000 + b"\n", edit("A", "k", 2))
+        self.assertLess(time.perf_counter() - start, 2)
 
 
 class Obscript(unittest.TestCase):
@@ -151,10 +235,10 @@ class Write(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp(prefix="ini write "))
         self.addCleanup(shutil.rmtree, self.folder, True)
 
-    def test_a_merge_keeps_the_original_encoding(self):
+    def test_a_merge_keeps_the_original_encoding_and_line_ends(self):
         for encoding, raw in (
-            ("utf-8", "set a to Ёлка\n".encode("utf-8")),
-            ("utf-8-sig", "set a to ñ\n".encode("utf-8-sig")),
+            ("utf-8", "set a to Ёлка\r\nset c to 1\r\n".encode("utf-8")),
+            ("utf-8-sig", "set a to ñ\r\n".encode("utf-8-sig")),
             ("cp1252", "set a to Señor\n".encode("cp1252")),
         ):
             with self.subTest(encoding=encoding):
@@ -164,8 +248,23 @@ class Write(unittest.TestCase):
                 target = self.folder / f"new-{encoding}.ini"
                 utils.write_ini(target, text, original)
                 written = target.read_bytes()
-                self.assertEqual(written.decode(encoding).replace("\r\n", "\n"), text)
-                self.assertIn(b"\r\n", written)
+                self.assertEqual(written.decode(encoding), text)
+                self.assertEqual(written.count(b"\r\n"), raw.count(b"\r\n"))
+                self.assertIn("set b to ü", text)
+
+    def test_utf8_mode_does_not_mix_encodings_in_an_existing_ansi_file(self):
+        from unittest.mock import patch
+
+        original = self.folder / "old.ini"
+        original.write_bytes(b"set a to Se\xf1or\r\n")
+        target = self.folder / "merged.ini"
+        with patch("locale.getpreferredencoding", return_value="utf-8"), patch(
+            "locale.getencoding", return_value="cp1252"
+        ):
+            text = utils.merge_ini_tweaks([edit("set", "b", "ü")], original)
+            utils.write_ini(target, text, original)
+        self.assertIn("Señor", text)
+        self.assertEqual(target.read_bytes(), text.encode("cp1252"))
 
     def test_an_original_that_cannot_be_read_writes_in_the_code_page(self):
         import locale

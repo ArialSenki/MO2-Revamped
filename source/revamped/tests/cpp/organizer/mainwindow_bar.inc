@@ -42,6 +42,16 @@ void commandBar()
   }
   auto* tool = qobject_cast<QToolButton*>(bar->widgetForAction(act(win, "actionTool")));
   CHECK(tool->popupMode() == QToolButton::InstantPopup);
+  for (const char* name : {"actionAllModsMenu", "actionAddToListMenu"}) {
+    auto* action = act(win, name);
+    CHECK(!action->isVisible());
+    CHECK(action->property("modToolbarSetting").toString().startsWith("Settings/toolbar_"));
+    CHECK(action->menu() != nullptr);
+    auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+    CHECK(button && button->popupMode() == QToolButton::InstantPopup);
+    action->menu()->aboutToShow();
+  }
+  CHECK(mw::called("all mods menu") && mw::called("add to list menu"));
   bool spacer = false;
   for (QAction* a : bar->actions()) {
     QWidget* widget = bar->widgetForAction(a);
@@ -263,6 +273,24 @@ void pinnedPrograms()
     CHECK(mw::count("run ") == 0);
     child<QToolButton>(win, "startButton")->click();
     CHECK(mw::count("run ") == 0);
+
+    // the collection ends behind the question: the program list is another one,
+    // and the program chosen is the one started
+    const auto before         = w.core->executables;
+    collection->pauseAnswer   = true;
+    collection->whilePausing  = [&] {
+      w.core->executables = {};
+    };
+    mw::calls.clear();
+    tools->trigger();
+    CHECK(mw::called("run Game & tools"));
+    CHECK(tools->isEnabled());
+    w.core->executables = before;
+    mw::calls.clear();
+    child<QToolButton>(win, "startButton")->click();
+    CHECK(mw::count("run ") == 1);
+    w.core->executables      = before;
+    collection->whilePausing = {};
   }
 
   // removed from the bar by its own menu (with icons only, every button fits)
@@ -529,18 +557,18 @@ void problems()
     QTest::qWait(50);
     CHECK(own.asked == before + 1);
     CHECK(bell->toolTip() == tip);
-    CHECK(status->notifications == (tip == some));
+    CHECK(status->notifications == (tip != none));
   };
   own.problems = 1;
-  check(some);
+  check(some + " (1)");
   own.problems    = 0;
   python.problems = 2;
-  check(some);
+  check(some + " (2)");
   python.problems = 0;
   check(none);
   // the files a Wabbajack list still waits for count too
   Wabbajack::manualReminder = 1;
-  check(some);
+  check(some + " (1)");
   Wabbajack::manualReminder = 0;
   // a Python check that fails is logged, a slow one named
   python.fails = true;
@@ -566,11 +594,13 @@ void problems()
   // the notifications' window, with what it can ask for
   mw::calls.clear();
   bell->trigger();
-  CHECK(mw::called("problems exec"));
+  auto* notices = win.findChild<ProblemsDialog*>();
+  CHECK(notices && notices->isVisible() && !notices->isModal());
   CHECK(mw::count("mod information") == 0);
-  ProblemsDialog::askOverwrite = true;
   bell->trigger();
-  ProblemsDialog::askOverwrite = false;
+  CHECK(win.findChildren<ProblemsDialog*>().size() == 1);
+  emit notices->manageOverwriteRequested();
+  CHECK(!notices->isVisible());
   CHECK(mw::called("mod information Overwrite"));
   // and checked again afterwards
   const int after = own.asked;
@@ -699,6 +729,11 @@ void helpMenu()
   QObject::connect(tester, &QAction::triggered, [&] { ++tests; });
   aboutToShow(help);
   CHECK(item("revampedBugReportAction")->isVisible());
+  const QString reportTip = item("revampedBugReportAction")->toolTip();
+  CHECK(help->toolTipsVisible());
+  CHECK(reportTip.contains("ZIP") && reportTip.contains("copy the summary"));
+  CHECK(reportTip.contains("Check each file for private information before sharing."));
+  CHECK(!reportTip.contains("without your private data"));
   CHECK(item("revampedTesterModeAction")->isVisible());
   item("revampedBugReportAction")->trigger();
   item("revampedTesterModeAction")->trigger();

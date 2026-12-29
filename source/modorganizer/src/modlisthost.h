@@ -40,7 +40,8 @@ public:
                               const QList<unsigned int>& toDisable) = 0;
   virtual void cancelModlistWrite() = 0;
   virtual void writeModlist() = 0;
-  virtual void writeModlistNow(bool onlyIfPending) = 0;
+  // whether it is saved; a failure has been told
+  virtual bool writeModlistNow(bool onlyIfPending) = 0;
   // reads the mods' states again after mods were removed
   virtual void refreshModStatus() = 0;
   // tells the views that these mods are on again
@@ -82,7 +83,7 @@ public:
   virtual std::optional<bool>
   askRemoveWithScriptExtender(const QString& displayName, const QStringList& fileNames) = 0;
   // "Remove the mod? Its folder goes to the Recycle Bin" (No is the default)
-  virtual bool askRemove(const QString& displayName) = 0;
+  virtual bool askRemove(const QString& displayName, bool single) = 0;
   // these files couldn't be removed from the game folder
   virtual void warnScriptExtenderFilesKept(const QStringList& failed) = 0;
   // the folders to the Recycle Bin (or for good where the bin can't take them)

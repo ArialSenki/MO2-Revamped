@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "../../revamped/safeinput.h"
 #include "moapplication.h"
 #include "../../revamped/wine/winefonts.h"
 #include <QAbstractButton>
@@ -43,6 +44,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "commandline.h"
 #include "env.h"
 #include "instancemanager.h"
+#include "../../revamped/wine/protonprefix.h"
 #include "loglist.h"
 #include "mainwindow.h"
 #include "messagedialog.h"
@@ -72,6 +74,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QFile>
 #include <QFileInfo>
 #include <QMainWindow>
+#include <QLayout>
 #include <QAbstractButton>
 #include <QMenu>
 #include <QCryptographicHash>
@@ -611,6 +614,57 @@ public:
     m_settled.setInterval(1500);
   }
 
+  // Wine can deliver window state, monitor and size changes out of order.
+  // Let the compositor finish, then reconcile only the affected main window.
+  bool eventFilter(QObject* object, QEvent* event) override
+  {
+    switch (event->type()) {
+    case QEvent::WindowStateChange:
+    case QEvent::ScreenChangeInternal:
+    case QEvent::Resize:
+    case QEvent::Move:
+    case QEvent::Show:
+      if (auto* w = qobject_cast<QMainWindow*>(object); w && w->isWindow()) {
+        m_window = w;
+        m_sync.start(180);
+      }
+      break;
+    default:
+      break;
+    }
+    return false;
+  }
+
+  void watchWineWindows()
+  {
+    m_sync.setSingleShot(true);
+    connect(&m_sync, &QTimer::timeout, this, [this] {
+      auto* w = m_window.data();
+      if (!w || !w->isVisible() || w->isMinimized() || !w->windowHandle()) {
+        return;
+      }
+      RECT rect{};
+      const HWND hwnd = reinterpret_cast<HWND>(w->winId());
+      if (!GetClientRect(hwnd, &rect) || rect.right <= 0 || rect.bottom <= 0) {
+        return;
+      }
+      const QSize client = QSize(rect.right, rect.bottom) / w->devicePixelRatioF();
+      if (qAbs(client.width() - w->width()) > 1 ||
+           qAbs(client.height() - w->height()) > 1) {
+        // Replay the actual client extent without moving the native window
+        // or overwriting its normal geometry when it is maximized.
+        SendMessageW(hwnd, WM_SIZE, IsZoomed(hwnd) ? SIZE_MAXIMIZED : SIZE_RESTORED,
+                     MAKELPARAM(rect.right, rect.bottom));
+      }
+      if (auto* layout = w->layout()) {
+        layout->invalidate();
+        layout->activate();
+      }
+      w->update();
+    });
+    qApp->installEventFilter(this);
+  }
+
   bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override
   {
     const auto* msg = static_cast<const MSG*>(message);
@@ -660,6 +714,8 @@ private:
     }
   }
 
+  QPointer<QMainWindow> m_window;
+  QTimer m_sync;
   QTimer m_soon;
   QTimer m_settled;
 };
@@ -671,7 +727,11 @@ MOApplication::MOApplication(int& argc, char** argv) : QApplication(argc, argv)
   TimeThis tt("MOApplication()");
 
 #ifdef Q_OS_WIN
-  installNativeEventFilter(new DisplayChangeRepaint(this));
+  auto* repaint = new DisplayChangeRepaint(this);
+  installNativeEventFilter(repaint);
+  if (mo2r::wine::nativeWine()) {
+    repaint->watchWineWindows();
+  }
 #endif
 
   qputenv("QML_DISABLE_DISK_CACHE", "true");
@@ -706,6 +766,18 @@ MOApplication::MOApplication(int& argc, char** argv) : QApplication(argc, argv)
   m_defaultStyle = "windowsvista";
   updateStyle(m_defaultStyle);
   addDllsToPath();
+  if (mo2r::wine::nativeWine()) {
+    // Keep this plugin outside the normal TLS search path on Windows.
+    const QString path = applicationDirPath() + "/dlls/wine";
+    if (QFileInfo::exists(path + "/tls/qopensslbackend.dll")) {
+      addLibraryPath(path);
+      if (!QSslSocket::setActiveBackend(QStringLiteral("openssl")) ||
+          !QSslSocket::supportsSsl()) {
+        log::warn("Wine TLS: OpenSSL unavailable, falling back to Schannel");
+        QSslSocket::setActiveBackend(QStringLiteral("schannel"));
+      }
+    }
+  }
 
   // from MO2 f80ad04 (#2379)
   // When MO2 is launched by nxmhandler, CWD is set to `C:\Windows\System32`.
@@ -783,7 +855,7 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   }
   writeStartupDiagnosticEvent("application.setup.log_directory.ready");
 
-  log::debug("command line: '{}'", QString::fromWCharArray(GetCommandLineW()));
+  log::debug("startup arguments processed");
 
   log::info("starting Mod Organizer version {} revision {} in {}, usvfs: {}",
             createVersionInfo().displayString(3), GITID,
@@ -897,6 +969,10 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
     sanity::checkIncompatibleModule(m);
   }));
 
+  if (mo2r::wine::nativeWine()) {
+    log::info("Wine TLS: {} ({})", QSslSocket::activeBackend(),
+              QSslSocket::sslLibraryVersionString());
+  }
   auto sslBuildVersion = QSslSocket::sslLibraryBuildVersionString();
   auto sslVersion      = QSslSocket::sslLibraryVersionString();
   log::debug("SSL Build Version: {}, SSL Runtime Version {}", sslBuildVersion,
@@ -942,6 +1018,24 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
     return *r;
   }
   writeStartupDiagnosticEvent("application.setup.instance_loop.complete");
+  if (mo2r::wine::nativeWine()) {
+    auto* game = m_instance->gamePlugin();
+    QString error;
+    const auto result = mo2r::wine::selectPrefix(
+        game->steamAPPId(), game->gameShortName(), m_instance->gameDirectory(),
+        m_instance->commandLineIdentifier(),
+        m_instance->isPortable() ? QString() : InstanceManager::singleton().globalInstancesRootPath(),
+        error);
+    if (result == mo2r::wine::Transfer::Started) {
+      log::info("Proton prefix confirmed for Steam AppID {}", game->steamAPPId());
+      return mo2r::wine::prefixTransferred;
+    }
+    if (result == mo2r::wine::Transfer::Failed) {
+      reportError(tr("Could not switch Proton prefix. %1\n"
+                     "Start MO2 in the game's prefix or set MO2R_AUTO_PREFIX=0.").arg(error));
+      return 1;
+    }
+  }
 
   if (m_instance->isPortable()) {
     log::debug("this is a portable instance");
@@ -1146,86 +1240,15 @@ int MOApplication::run(MOMultiProcess& multiProcess)
 
 void MOApplication::externalMessage(const QString& message)
 {
-  // MO2 Revamped: an nxm link's key stays out of the log
-  log::debug("received external message '{}'", message.section(QLatin1Char('?'), 0, 0));
-
-  // from MO2 c44ee31 (#2144), f42a9f1 (#2154)
-  if (m_core == nullptr) {
-    // This can happen if MO2 is started with the --pick option and no instance has
-    // been selected yet.
-    // MO2 Revamped: also while MO2 is still starting (a browser's links as it
-    // opens): a link waits for the main window instead of being refused
-    if (isNxmLink(message)) {
-      log::debug("keeping a link until the main window is open");
-      m_waitingLinks.append(message);
-    } else {
-      log::warn("ignoring external message, no instance has been selected yet");
-    }
+  // IPC is a small data protocol, never a command line or executable shortcut.
+  if (!m_core) {
+    if (Revamped::downloadLink(message)) m_waitingLinks.append(message);
     return;
   }
-
-  MOShortcut moshortcut(message);
-
-  if (moshortcut.isValid()) {
-    if (moshortcut.hasExecutable()) {
-      try {
-        m_core->processRunner()
-            .setFromShortcut(moshortcut)
-            .setWaitForCompletion(ProcessRunner::TriggerRefresh)
-            .run();
-      } catch (std::exception&) {
-        // user was already warned
-      }
-    }
-  } else if (isNxmLink(message)) {
-    // MO2 Revamped: "Download started" comes from the download manager once the
-    // link is accepted (see DownloadManager::addNXMDownload())
+  if (message == QStringLiteral("refresh")) {
+    m_core->refresh();
+  } else if (Revamped::downloadLink(message)) {
     m_core->downloadRequestedNXM(message);
-  } else if (Wabbajack::isListFile(message)) {
-    // MO2 Revamped: a .wabbajack opened while MO2 runs
-    m_core->requestWabbajackList(message);
-  } else {
-    cl::CommandLine cl;
-
-    if (auto r = cl.process(message.toStdWString())) {
-      log::debug("while processing external message, command line wants to "
-                 "exit; ignoring");
-
-      return;
-    }
-
-    if (auto i = cl.instance()) {
-      const auto ci = InstanceManager::singleton().currentInstance();
-
-      // shortcuts give the identifier ("portable/<name>" for portable
-      // instances), people may type the name shown in the instance list
-      const bool same =
-          ci && (i->compare(ci->commandLineIdentifier(), Qt::CaseInsensitive) == 0 ||
-                 i->compare(ci->instanceIdentifier(), Qt::CaseInsensitive) == 0 ||
-                 i->compare(ci->displayName(), Qt::CaseInsensitive) == 0);
-
-      if (!same) {
-        reportError(
-            tr("This shortcut or command line is for instance '%1', but the current "
-               "instance is '%2'.")
-                .arg(*i, ci ? ci->displayName() : QString()));
-
-        return;
-      }
-    }
-
-    if (auto p = cl.profile()) {
-      if (*p != m_core->profileName()) {
-        reportError(
-            tr("This shortcut or command line is for profile '%1', but the current "
-               "profile is '%2'.")
-                .arg(*p, m_core->profileName()));
-
-        return;
-      }
-    }
-
-    cl.runPostOrganizer(*m_core);
   }
 }
 
@@ -1768,8 +1791,22 @@ void squarePopupSurface(QWidget* popup)
   }
 
   const auto mark = [](QWidget* w) {
-    if (!w->property(NativeCornersProperty).toBool()) {
+    bool refresh = !w->property(NativeCornersProperty).toBool();
+    if (refresh) {
       w->setProperty(NativeCornersProperty, true);
+    }
+    if (qobject_cast<QMenu*>(w)) {
+      // Re-evaluate each time a menu opens, including on another monitor.
+      // Other scales keep the theme's full, solid separator.
+      const qreal quarters = w->devicePixelRatioF() * 4;
+      const bool fine = quarters >= 5 && quarters <= 8 &&
+                        qFuzzyCompare(quarters, qreal(qRound(quarters)));
+      if (w->property("fluentFineSeparators").toBool() != fine) {
+        w->setProperty("fluentFineSeparators", fine);
+        refresh = true;
+      }
+    }
+    if (refresh) {
       // a list added after the rule was set reads its style again
       if (w->testAttribute(Qt::WA_WState_Polished)) {
         w->style()->unpolish(w);
@@ -2112,7 +2149,7 @@ bool MOApplication::dispatch(QObject* receiver, QEvent* event)
     }
 
     // Fluent v4: menu and button icons in the theme's ink
-        if (auto* menu = qobject_cast<QMenu*>(receiver)) {
+    if (auto* menu = qobject_cast<QMenu*>(receiver)) {
       FluentIcons::apply(menu);
     } else if (auto* window = qobject_cast<QWidget*>(receiver);
                window != nullptr && window->isWindow() &&
@@ -2172,7 +2209,33 @@ bool MOApplication::dispatch(QObject* receiver, QEvent* event)
       // Fluent v4: menus and lists slide in, tooltips fade in; effect windows
       // are left alone
       if (!event->spontaneous() && !effect) {
-        FluentMotion::popIn(popup, isToolTip ? 0 : 6);
+        int lift = isToolTip ? 0 : 6;
+        // Qt can anchor a menu to the full screen instead of the work area.
+        // Set the destination before the animation captures it.
+        // Native Windows can place a tall menu over the taskbar as well.
+        // Leave the platform placement of other native popups unchanged.
+        const bool menu = qobject_cast<QMenu*>(popup) != nullptr;
+        if (menu || mo2r::wine::nativeWine()) {
+          const QRect frame = popup->frameGeometry();
+          // On first show the native window can still report the primary
+          // screen. Qt has already positioned the menu in global coordinates.
+          QScreen* screen = menu ? QGuiApplication::screenAt(frame.center()) : nullptr;
+          if (!screen && menu)
+            screen = QGuiApplication::screenAt(frame.topLeft());
+          if (!screen)
+            screen = popup->screen();
+          const QRect area = screen ? screen->availableGeometry() : QRect();
+          if (area.isValid() && !area.contains(frame)) {
+            const int x = qBound(area.left(), frame.left(),
+                                 qMax(area.left(), area.right() - frame.width() + 1));
+            const int y = qBound(area.top(), frame.top(),
+                                 qMax(area.top(), area.bottom() - frame.height() + 1));
+            popup->move(x, y);
+          }
+          if (area.isValid())
+            lift = qBound(0, popup->y() - area.top(), lift);
+        }
+        FluentMotion::popIn(popup, lift);
       }
     }
   }
@@ -2409,12 +2472,19 @@ void MOApplication::updateStyle(const QString& fileName)
       } else if (const QString wineFont = mo2r::wine::sansFamilyRule();
                  !wineFont.isEmpty()) {
         // under Wine: the theme with a sans-serif face in place of Segoe UI last
+        // cov-exclude-begin: only Wine lacks Segoe UI
         if (stylesheet.open(QIODevice::ReadOnly | QIODevice::Text)) {
-          setStyleSheet(QString::fromUtf8(stylesheet.readAll()) + wineFont);
+          // Appending the Wine font loads QSS from memory. Resolve the original
+          // theme's relative SVG paths before Qt loses the file location.
+          const auto sheet = UserTheme::resolveStyleUrls(
+              QString::fromUtf8(stylesheet.readAll()),
+              QFileInfo(stylesheet.fileName()).absolutePath());
+          setStyleSheet(sheet + wineFont);
         } else {
           setStyleSheet(QString("file:///%1").arg(fileName));
         }
       } else {
+        // cov-exclude-end
         setStyleSheet(QString("file:///%1").arg(fileName));
       }
     } else {
@@ -2465,6 +2535,17 @@ MOSplash::MOSplash(const Settings& settings, const QString& dataPath,
   ss_.reset(new QuickSplashScreen(image));
   ss_->setAttribute(Qt::WA_TranslucentBackground);
   settings.geometry().centerOnMainWindowMonitor(ss_.get());
+  if (mo2r::wine::nativeWine() && ss_->screen()) {
+    const QRect area = ss_->screen()->availableGeometry();
+    const qreal scale = ss_->devicePixelRatioF();
+    if (area.isValid() && (ss_->width() > area.width() || ss_->height() > area.height())) {
+      const QSize pixels(qFloor(area.width() * scale), qFloor(area.height() * scale));
+      auto fitted = image.scaled(pixels, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+      fitted.setDevicePixelRatio(scale);
+      ss_->setPixmap(fitted);
+      ss_->move(area.center() - ss_->rect().center());
+    }
+  }
 
   ss_->show();
   ss_->activateWindow();

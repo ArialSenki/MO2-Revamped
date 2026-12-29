@@ -28,6 +28,7 @@ deployed: they stay in the game's real folder (no more Overwrite clean-up).
 from __future__ import annotations
 
 import configparser
+import json
 import os
 import shutil
 import time
@@ -53,7 +54,7 @@ EXECUTABLES = ["bin/bg3.exe", "bin/bg3_dx11.exe", "Launcher/LariLauncher.exe"]
 # theirs, kept in the game folder
 BIN_LEFT = ["*.log", "gold.*", "network.*", "db/*", "*.dmp"]
 # the Script Extender's logs in its documents folder
-SE_LEFT = ["*.log", "LogFiles/*", "Logs/*"]
+SE_LEFT = ["*.log", "log.txt", "*/log.txt", "LogFiles/*", "Logs/*"]
 
 # the changed modsettings.lsx is taken back to the profile by the plugin
 # after the game (launch.after_run); the copy left is collected aside
@@ -404,12 +405,37 @@ def state_dir(game) -> Path:
     return Path(game._organizer.basePath()) / "deploy" / game.gameShortName()
 
 
+def deployed_profile(game) -> Path | None:
+    """The folder of the profile whose modsettings.lsx is in place: the last
+    one the deployment's journal says it put there. None without one."""
+    real = str(game.real_modsettings_path).casefold()
+    profile = None
+    try:
+        lines = (state_dir(game) / "journal.jsonl").read_bytes().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        if b'"item"' not in line or b"modsettings.lsx" not in line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue  # a line a power cut left half written
+        if not isinstance(record, dict) or record.get("op") != "item":
+            continue
+        if str(Path(str(record.get("dest", "")))).casefold() == real:
+            profile = Path(str(record.get("src", ""))).parent
+    return profile if profile is not None and profile.is_dir() else None
+
+
 def take_back_modsettings(game) -> bool:
-    """After the game, on a real deployment: the modsettings.lsx it changed
-    in its folder becomes the profile's (as under the VFS, where it wrote the
-    profile's file). Returns whether it changed."""
+    """After a program, on a real deployment: the modsettings.lsx it changed
+    in the game's folder becomes the profile's (as under the VFS, where it
+    wrote the profile's file). The profile is the one whose file is there: a
+    tool may run for another than the game's last start. Returns whether it
+    changed."""
     real = game.real_modsettings_path
-    mine = game.modsettings_path
+    mine = (deployed_profile(game) or game.run_profile) / "modsettings.lsx"
     try:
         data = real.read_bytes()
     except OSError:
@@ -422,7 +448,7 @@ def take_back_modsettings(game) -> bool:
     from .loadorder import write
 
     try:
-        write(mine, data.decode("utf-8", "replace"), game.modsettings_backups)
+        write(mine, data.decode("utf-8", "replace"), mine.parent / "modsettings-backups")
     except OSError as e:
         log_warning(f"couldn't take back the game's modsettings.lsx: {e}")
         return False

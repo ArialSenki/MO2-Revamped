@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "editexecutablesdialog.h"
 #include "fluentdialogs.h"
 #include "fluenticons.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "fluentpanels.h"
 #include "menuutils.h"
 #include "filedialogmemory.h"
@@ -1454,9 +1455,9 @@ QWidget* EditExecutablesDialog::createFluentDetails()
   head->addWidget(m_fluentIcon, 0, Qt::AlignVCenter);
   auto* names = new QVBoxLayout;
   names->setSpacing(2);
-  m_fluentName = new QLabel(card);
+  m_fluentName = new FluentPanels::ElidedLabel(card);
   m_fluentName->setObjectName(QStringLiteral("instanceDetailName"));
-  m_fluentCaption = new QLabel(card);
+  m_fluentCaption = new FluentPanels::ElidedLabel(card);
   m_fluentCaption->setObjectName(QStringLiteral("instanceDetailCaption"));
   names->addWidget(m_fluentName);
   names->addWidget(m_fluentCaption);
@@ -1467,7 +1468,7 @@ QWidget* EditExecutablesDialog::createFluentDetails()
   scroll->setObjectName(QStringLiteral("instanceDetailsScroll"));
   scroll->setFrameShape(QFrame::NoFrame);
   scroll->setWidgetResizable(true);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   auto* rows = new QWidget(scroll);
   rows->setObjectName(QStringLiteral("instanceDetailRows"));
   auto* rowsLayout = new QVBoxLayout(rows);
@@ -1530,6 +1531,37 @@ QWidget* EditExecutablesDialog::createFluentDetails()
       rows, 0xE8B7, tr("Keep the virtual file system"),
       tr("Starts it with the VFS, not on the profile's files put in the game's folders"),
       m_useVfs);
+  if (mo2r::wine::nativeWine()) {
+    // Let long translated labels wrap instead of pushing the switches and
+    // file pickers beyond the right edge of a narrow Proton window.
+    for (auto* title : rows->findChildren<QLabel*>("fluentSettingTitle")) {
+      title->setWordWrap(true);
+    }
+    // The browse buttons and the switches occupy the same final column.
+    class FieldWidths final : public QObject
+    {
+    public:
+      FieldWidths(QWidget* view, QList<QWidget*> fields)
+          : QObject(view), m_fields(std::move(fields))
+      {
+        view->installEventFilter(this);
+      }
+      bool eventFilter(QObject* obj, QEvent* e) override
+      {
+        if (e->type() == QEvent::Resize) {
+          const int width = std::clamp(static_cast<QWidget*>(obj)->width() - 300, 180, 380);
+          for (int i = 0; i < m_fields.size(); ++i) {
+            m_fields[i]->setFixedWidth(i < 2 ? width : width - 54);
+          }
+        }
+        return false;
+      }
+    private:
+      QList<QWidget*> m_fields;
+    };
+    new FieldWidths(scroll->viewport(), {ui->title, ui->arguments, ui->binary,
+                                         ui->workingDirectory, ui->mods});
+  }
   // only for a game that is deployed for real (Baldur's Gate 3)
   const Profile* shownProfile = m_organizerCore.currentProfile();
   vfsRow->setVisible(m_organizerCore.settings().game().realDeployment() &&
@@ -1634,18 +1666,19 @@ void EditExecutablesDialog::refreshFluent()
       saved ? (hasShortcut ? tr("Delete the shortcut on the desktop")
                            : tr("Start this program with Mod Organizer from the desktop"))
             : tr("Choose OK or Apply first, so the shortcut finds the program"));
+  auto* nameLabel = static_cast<FluentPanels::ElidedLabel*>(m_fluentName);
+  auto* pathLabel = static_cast<FluentPanels::ElidedLabel*>(m_fluentCaption);
   if (exe == nullptr) {
-    m_fluentName->setText(tr("No program selected"));
-    m_fluentCaption->setText(tr("Add one, or pick one in the list"));
+    nameLabel->setFullText(tr("No program selected"));
+    pathLabel->setFullText(tr("Add one, or pick one in the list"));
     m_fluentIcon->clear();
     return;
   }
 
-  m_fluentName->setText(exe->title());
+  nameLabel->setFullText(exe->title());
   const QString file = exe->binaryInfo().filePath();
-  m_fluentCaption->setText(file.isEmpty()
-                               ? tr("Choose the file it starts")
-                               : QDir::toNativeSeparators(file));
+  pathLabel->setFullText(file.isEmpty() ? tr("Choose the file it starts")
+                                        : QDir::toNativeSeparators(file));
   const QIcon icon = file.isEmpty() ? FluentIcons::glyph(0xE756, FluentIcons::Tone::Muted)
                                     : iconForExecutable(file);
   m_fluentIcon->setPixmap(icon.pixmap(32, 32));

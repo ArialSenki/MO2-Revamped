@@ -793,10 +793,10 @@ void testNotificationIcon()
   const QImage three = drawn(t.w.fluentNotificationIcon(3));
   CHECK(quiet.size() == size && three.size() == size);
   CHECK(quiet != three);
-  // the dot: 0.42 of the icon, at its top right, in the accent color
-  const QColor accent = FluentIcons::color(FluentIcons::Tone::Accent);
-  CHECK(three.pixelColor(32 - 7, 6).rgb() == accent.rgb());
-  CHECK(quiet.pixelColor(32 - 7, 6).rgba() != accent.rgba());
+  CHECK(three != drawn(t.w.fluentNotificationIcon(1)));
+  CHECK(three != drawn(t.w.fluentNotificationIcon(20)));
+  CHECK(drawn(t.w.fluentNotificationIcon(99)) != drawn(t.w.fluentNotificationIcon(100)));
+  CHECK(drawn(t.w.fluentNotificationIcon(100)) == drawn(t.w.fluentNotificationIcon(501)));
   // a bar wider than high: the bell stays square, in the middle
   t.ui.toolBar->setIconSize(QSize(48, 24));
   const QPixmap wide = t.w.fluentNotificationIcon(1).pixmap(QSize(48, 24), 1.0);

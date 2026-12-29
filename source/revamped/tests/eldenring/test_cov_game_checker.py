@@ -59,6 +59,26 @@ class Layouts(unittest.TestCase):
                     self.assertIn(path, result)
                 self.assertFalse(any(p.endswith((".exe", ".bat", ".cmd", ".me3", ".toml")) for p in result), result)
 
+    def test_a_mod_inside_the_loaders_folder_is_kept(self):
+        cases = {
+            ("Pack/me3/me3.exe", "Pack/me3/bin/host.dll", "Pack/me3/mod/parts/a.dcx", "Pack/me3/mod/parts/hd/b.dds",
+             "Pack/me3/mod/regulation.bin", "Pack/launch.bat"):
+                ["parts/a.dcx", "parts/hd/b.dds", "regulation.bin"],
+            ("modengine2/bin/me2.dll", "modengine2/assets/font/ui.ttf", "modengine2/Menu/hi/a.gfx",
+             "modengine2/crashpad/handler.exe"): ["Menu/hi/a.gfx"],
+            # beside the package's own mod/, whose files stay
+            ("Pack/modengine2/mod/parts/a.dcx", "Pack/modengine2/mod/parts/b.dcx", "Pack/mod/parts/a.dcx"):
+                ["parts/a.dcx", "parts/b.dcx"],
+        }
+        for paths, expected in cases.items():
+            with self.subTest(paths=paths):
+                self.assertIs(self.checker.dataLooksValid(make_tree(list(paths))), self.checker.FIXABLE)
+                self.assertEqual(self.normalize(list(paths)), expected)
+        # the copy outside the loader's folder is the one kept
+        tree = make_tree(["modengine2/mod/parts/a.dcx", "mod/parts/a.dcx"])
+        outside = tree.find("mod/parts/a.dcx")
+        self.assertIs(self.checker.normalize_standard_layout(tree).find("parts/a.dcx"), outside)
+
     def test_logs_and_previews(self):
         result = self.normalize(["Mod/parts/a.dcx", "Mod/logs/a.log", "Mod/logs/b.log",
                                  "Mod/screenshot.png", "Mod/Images/1.jpg", "Mod/Images/2.webp"])

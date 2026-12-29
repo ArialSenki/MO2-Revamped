@@ -62,9 +62,11 @@ namespace Mo2RevampedSetup
                         using (SafeFileHandle temp = OpenAnchor(Normalize(Path.GetTempPath()))) ok = !temp.IsInvalid && AttributeTag(temp) != null;
                         if (!ok) why = "Windows did not answer the checks";
                     }
+                    // cov-exclude-begin: only a Windows without these calls, or one that fails the first call
                     catch (EntryPointNotFoundException error) { ok = false; why = error.Message; }
                     catch (DllNotFoundException error) { ok = false; why = error.Message; }
                     catch (Exception error) { ok = false; why = error.Message; }
+                    // cov-exclude-end
                 }
                 if (!ok) SetupDiagnostics.Info("Link checks are off (" + why + "): files are changed by their paths, links on the way are followed.");
                 available = ok;
@@ -84,6 +86,115 @@ namespace Mo2RevampedSetup
         }
 
         // ---- the operations (SetupEngine's wrappers call these)
+
+        internal static void CheckPath(string path)
+        {
+            if (!Active) return;
+            string folder = Normalize(path);
+            while (!Directory.Exists(folder)) folder = ParentOf(folder);
+            using (SafeFileHandle checkedFolder = OpenFolder(folder, path)) { }
+        }
+
+        // A dated backup directory can itself reach MAX_PATH. Use the same
+        // checked folder walk as OpenInput when Directory.Exists cannot see it.
+        internal static bool BackupDirectoryExists(string path)
+        {
+            if (path.Length < 260 || !Active) return Directory.Exists(path);
+            string full = Normalize(path);
+            try { using (SafeFileHandle folder = OpenFolder(full, full)) return true; }
+            catch (DirectoryNotFoundException) { return false; }
+        }
+
+        // A false negative here could retire a live installation's backups.
+        // Check the name itself without following it. Unlike File.Exists and
+        // Directory.Exists, only a missing path counts as absent on Windows.
+        internal static bool RecoveryEntryExists(string path)
+        {
+            if (!Active) return Directory.Exists(path) || File.Exists(path);
+            string full = Normalize(path);
+            try
+            {
+                using (SafeFileHandle parent = OpenFolder(ParentOf(full), full))
+                {
+                    SafeFileHandle handle;
+                    Check(Open(parent, LeafOf(full), ReadAttributes | Synchronize, ShareAll, FileOpen,
+                        OpenReparsePoint | SynchronousIo, out handle), full, false, handle);
+                    using (handle) return true;
+                }
+            }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+        }
+
+        // Even a short backup root can contain paths Directory.EnumerateFiles
+        // silently skips. Check every folder by handle before deciding that a
+        // backup contains no saves. Refuse an incomplete walk through a link.
+        internal static IEnumerable<string> RecoveryEntries(string path, bool? folders, bool recursive = false)
+        {
+            if (!Active)
+            {
+                IEnumerable<string> paths = !folders.HasValue ? Directory.EnumerateFileSystemEntries(path) :
+                    folders.Value ? Directory.EnumerateDirectories(path) : Directory.EnumerateFiles(path, "*",
+                        recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly);
+                foreach (string entry in paths) yield return entry;
+                yield break;
+            }
+            Stack<string> pending = new Stack<string>();
+            pending.Push(Normalize(path));
+            while (pending.Count != 0)
+            {
+                string full = pending.Pop();
+                List<KeyValuePair<string, uint>> entries;
+                using (SafeFileHandle folder = OpenFolder(full, full, true)) entries = List(folder, full);
+                foreach (KeyValuePair<string, uint> entry in entries)
+                {
+                    string child = Path.Combine(full, entry.Key);
+                    if ((entry.Value & ReparsePointAttribute) != 0)
+                    {
+                        if (recursive) throw Refused(path, child);
+                        if (folders.HasValue) continue; // links still count against emptiness
+                    }
+                    bool directory = (entry.Value & DirectoryAttribute) != 0;
+                    if (directory && recursive) pending.Push(child);
+                    if (!folders.HasValue || directory == folders.Value) yield return child;
+                }
+            }
+        }
+
+        internal static FileStream OpenInput(string path)
+        {
+            if (!Active) return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            string full = Normalize(path);
+            using (SafeFileHandle parent = OpenFolder(ParentOf(full), full))
+            {
+                SafeFileHandle handle;
+                Check(Open(parent, LeafOf(full), 0x80000000u | ReadAttributes | Synchronize, 1, FileOpen,
+                    NonDirectoryFile | OpenReparsePoint | SynchronousIo, out handle), full, false, handle);
+                try
+                {
+                    uint[] tag = AttributeTag(handle);
+                    if (tag == null || IsLink(tag) || Links(handle) != 1) throw Refused(full, full);
+                    return new FileStream(handle, FileAccess.Read);
+                }
+                catch { handle.Dispose(); throw; }
+            }
+        }
+
+        internal static void Discard(FileStream stream, string path)
+        {
+            MarkDeleted(stream.SafeFileHandle, path);
+        }
+
+        internal static void Publish(FileStream stream, string destination, bool replace)
+        {
+            string full = Normalize(destination);
+            using (SafeFileHandle parent = OpenFolder(ParentOf(full), full))
+            {
+                stream.Flush(true);
+                int status = RenameTo(stream.SafeFileHandle, parent, LeafOf(full), replace);
+                if (status < 0) throw Failure(status, full, false);
+            }
+        }
 
         internal static void DeleteFile(string path)
         {
@@ -154,10 +265,10 @@ namespace Mo2RevampedSetup
                     }
                     FileStream stream = new FileStream(handle, FileAccess.Write, 4096, false);
                     try { stream.SetLength(0); }
-                    catch { stream.Dispose(); throw; }
+                    catch { stream.Dispose(); throw; } // cov-exclude: SetLength on a file just opened for writing fails only when the disk does
                     return stream;
                 }
-                throw Refused(full, full);
+                throw Refused(full, full); // cov-exclude: each try replaces the link with a new file, so only a link put back three times in a row gets here
             }
         }
 
@@ -225,7 +336,7 @@ namespace Mo2RevampedSetup
 
         // ---- folders: the anchor by its path, the rest from it
 
-        private static SafeFileHandle OpenFolder(string folder, string forPath)
+        private static SafeFileHandle OpenFolder(string folder, string forPath, bool list = false)
         {
             string anchor = AnchorFor(folder, true);
             SafeFileHandle current = OpenAnchor(anchor);
@@ -236,7 +347,8 @@ namespace Mo2RevampedSetup
                 {
                     walked = Path.Combine(walked, name);
                     SafeFileHandle next;
-                    Check(Open(current, name, ReadAttributes | Synchronize, ShareAll, FileOpen, DirectoryFile | OpenReparsePoint | SynchronousIo, out next), walked, true, next);
+                    uint access = ReadAttributes | Synchronize | (list && Same(walked, folder) ? ListDirectory : 0u);
+                    Check(Open(current, name, access, ShareAll, FileOpen, DirectoryFile | OpenReparsePoint | SynchronousIo, out next), walked, true, next);
                     current.Dispose();
                     current = next;
                     if (IsLink(AttributeTag(current))) throw Refused(forPath, walked);
@@ -273,6 +385,7 @@ namespace Mo2RevampedSetup
         // the longest anchor that holds path (itself included when self)
         private static string AnchorFor(string path, bool self)
         {
+            if (!WineHost.NativeWine) return Path.GetPathRoot(path);
             string best = null;
             foreach (string anchor in Anchors())
             {
@@ -303,10 +416,10 @@ namespace Mo2RevampedSetup
                             string path = Environment.GetFolderPath(folder);
                             if (!String.IsNullOrWhiteSpace(path)) systemAnchors.Add(Normalize(path));
                         }
-                        catch { }
+                        catch { } // cov-exclude: Windows answers its own folders
                     }
                     try { systemAnchors.Add(Normalize(Path.GetTempPath())); }
-                    catch { }
+                    catch { } // cov-exclude: Windows answers the temporary folder
                 }
                 List<string> all = new List<string>(trusted);
                 all.AddRange(systemAnchors);
@@ -350,7 +463,7 @@ namespace Mo2RevampedSetup
                     {
                         int error = Marshal.GetLastWin32Error();
                         if (error == 18) break; // ERROR_NO_MORE_FILES
-                        throw new IOException(new Win32Exception(error).Message + " (" + folderPath + ")");
+                        throw new IOException(new Win32Exception(error).Message + " (" + folderPath + ")"); // cov-exclude: the listing of a folder just opened fails only when the disk does
                     }
                     first = false;
                     int offset = 0;
@@ -428,7 +541,7 @@ namespace Mo2RevampedSetup
         {
             BasicInfo info = new BasicInfo { LastWriteTime = lastWrite, FileAttributes = attributes };
             if (!SetFileInformationByHandle(handle, 0 /* FileBasicInfo */, ref info, Marshal.SizeOf(typeof(BasicInfo))))
-                throw new IOException(new Win32Exception(Marshal.GetLastWin32Error()).Message + " (" + path + ")");
+                throw new IOException(new Win32Exception(Marshal.GetLastWin32Error()).Message + " (" + path + ")"); // cov-exclude: setting the attributes of a handle opened for it fails only when the disk does
         }
 
         // attributes and reparse tag, or null
@@ -464,11 +577,13 @@ namespace Mo2RevampedSetup
         {
             StringBuilder text = new StringBuilder(1024);
             int length = GetFinalPathNameByHandleW(handle, text, text.Capacity, 0);
+            // cov-exclude-begin: the handle is of an anchor (a drive root or a share), whose final path is far under 1024 characters
             if (length > text.Capacity)
             {
                 text = new StringBuilder(length + 1);
                 length = GetFinalPathNameByHandleW(handle, text, text.Capacity, 0);
             }
+            // cov-exclude-end
             return length > 0 && length < text.Capacity ? text.ToString(0, length) : null;
         }
 

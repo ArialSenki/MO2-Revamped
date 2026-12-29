@@ -150,6 +150,8 @@ class Launch:
                 "the load order couldn't be made; the game starts with the one it "
                 f"had: {e}\n{traceback.format_exc()}"
             )
+            # it starts all the same: what it writes is this profile's
+            self._game.keep_run_profile()
             return True
 
     def _before_run(self, force_reparse: bool) -> bool:
@@ -185,6 +187,7 @@ class Launch:
         for name, dropped, kept in plan.duplicates:
             log_warning(f"{name} is in both {dropped} and {kept}; {kept}'s is used")
         game.modsettings_path.parent.mkdir(parents=True, exist_ok=True)
+        game.keep_run_profile()
         text = plan.text()
         loadorder.write(game.modsettings_path, text, game.modsettings_backups)
         self._keep_copy(text)

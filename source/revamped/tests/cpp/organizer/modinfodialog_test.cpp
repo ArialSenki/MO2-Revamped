@@ -940,7 +940,7 @@ void imagesMore()
   });
 }
 
-// the picture shown large reads a file given by its name; the list of pictures says where
+// the picture shown large takes an image already read; the list of pictures says where
 // each one is
 void imageParts()
 {
@@ -955,12 +955,12 @@ void imageParts()
   const auto middle = [&] {
     return image.grab().toImage().pixelColor(20, 20);
   };
-  image.setImage(dir + "/green.png");
+  image.setImage(QImage(dir + "/green.png"));
   CHECK(middle() == QColor(Qt::green));
   // another file replaces it, one that can't be read shows nothing
-  image.setImage(dir + "/bad.png");
+  image.setImage(QImage(dir + "/bad.png"));
   CHECK(middle() != QColor(Qt::green));
-  image.setImage(QString());
+  image.setImage(QImage());
   CHECK(middle() != QColor(Qt::green));
   CHECK(image.hasHeightForWidth() && image.heightForWidth(33) == 33);
 

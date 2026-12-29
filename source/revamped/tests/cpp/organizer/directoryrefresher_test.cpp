@@ -15,7 +15,7 @@
 #include "testkit.h"
 #include "testlog.h"
 
-#include <bsaarchive.h>
+#include "bsawriter.h"
 
 #include <QApplication>
 #include <QSignalSpy>
@@ -52,14 +52,7 @@ QString modDir(const QString& name)
 // an archive with one file, folder\name
 void makeBsa(const QString& path, const char* folder, const char* name)
 {
-  BSA::Archive archive;
-  archive.setType(TYPE_FALLOUT3);
-  const QString source = path + ".source";
-  kit::write(source, "packed");
-  archive.getRoot()->addFolder(folder)->addFile(
-      archive.createFile(name, W(source), false));
-  CHECK(archive.write(std::filesystem::path(W(path))) == BSA::ERROR_NONE);
-  QFile::remove(source);
+  CHECK(bsawriter::write(path, {{folder, {{name, "packed"}}}}));
 }
 
 // the name of the origin a file of the structure comes from, empty when it isn't there
@@ -266,11 +259,6 @@ void archives()
     CHECK(winner(&root, L"textures\\sky.dds") == "Low");
     CHECK((winner(&root, L"sounds\\low.wav") == "Low") == parsing);
   }
-  {
-    DirectoryEntry root(L"data", nullptr, 0);
-    refresher.addModFilesToStructure(&root, "High", 2, modDir("High"), {});
-    CHECK(winner(&root, L"textures\\high.dds") == "High");
-  }
   g_settings->setArchiveParsing(false);
   g_core.container.m_features.features = {};
 }
@@ -288,14 +276,10 @@ void stealing()
   const QStringList files{g_data + "/Dawn.esm", QString(), g_data + "/Dawn.bsa",
                           g_data + "/missing.esm"};
 
-  for (const bool whole : {true, false}) {
+  {
     auto root = fresh();
     kit::logLines().clear();
-    if (whole) {
-      refresher.addModToStructure(root.get(), "DLC: Dawn", 4, g_data, files, {});
-    } else {
-      refresher.addModFilesToStructure(root.get(), "DLC: Dawn", 4, g_data, files);
-    }
+    refresher.addModToStructure(root.get(), "DLC: Dawn", 4, g_data, files, {});
     // the game's files change hands
     CHECK(winner(root.get(), L"Dawn.esm") == "DLC: Dawn");
     CHECK(winner(root.get(), L"Dawn.bsa") == "DLC: Dawn");
@@ -308,10 +292,8 @@ void stealing()
 
   // one another mod already has stays its alternative
   auto root = fresh();
-  refresher.addModFilesToStructure(root.get(), "First", 2, g_data,
-                                   {g_data + "/Dawn.esm"});
-  refresher.addModFilesToStructure(root.get(), "Second", 3, g_data,
-                                   {g_data + "/Dawn.esm"});
+  refresher.addModToStructure(root.get(), "First", 2, g_data, {g_data + "/Dawn.esm"}, {});
+  refresher.addModToStructure(root.get(), "Second", 3, g_data, {g_data + "/Dawn.esm"}, {});
   CHECK(winner(root.get(), L"Dawn.esm") == "Second");
   CHECK(root->searchFile(L"Dawn.esm")->getAlternatives().size() == 1);
   CHECK(root->getOriginByName(L"Second").getFiles().size() == 1);
@@ -327,7 +309,9 @@ void gameArchives()
   refresher.setMods(modList({"Low", "High"}), Enabled);
 
   DirectoryEntry root(L"data", nullptr, 0);
-  refresher.addModFilesToStructure(&root, "High", 2, modDir("High"), {});
+  refresher.addModToStructure(&root, "High", 2, modDir("High"), {}, {});
+  // Low's archive is on disk: its files get the archive's time
+  kit::write(modDir("Low") + "/Low.pak", "pak");
   const std::vector<GameArchives::Archive> archives{
       {"Low", "Low.pak", 0, {"Public/Game/x.lsf", "Public/Game/only-low.lsf", "textures/sky.dds"}},
       {"High", "Mods/High.pak", 1, {"Public/Game/x.lsf"}},
@@ -335,6 +319,8 @@ void gameArchives()
   };
   refresher.addGameArchivesToStructure(&root, archives);
   CHECK(winner(&root, L"Public\\Game\\x.lsf") == "High");
+  CHECK(root.searchFile(L"Public\\Game\\only-low.lsf")->getFileTime().dwHighDateTime != 0);
+  QFile::remove(modDir("Low") + "/Low.pak");
   CHECK(archiveOf(&root, L"Public\\Game\\x.lsf") == "Mods/High.pak");
   CHECK(root.searchFile(L"Public\\Game\\x.lsf")->getAlternatives().size() == 1);
   CHECK(root.searchFile(L"Public\\Game\\x.lsf")->getArchive().order() == 1);
@@ -359,7 +345,10 @@ void gameFolderMoves()
   const QStringList extra{modDir("Low") + "/Public/Game/top.lsf",
                           modDir("Low") + "/Public/Game/Sub/deep.lsf",
                           modDir("High") + "/Data/Public/Game/data.lsf",
-                          modDir("High") + "/Public/Game/stay.lsf"};
+                          modDir("High") + "/Public/Game/stay.lsf",
+                          // a file both have: Low's is the one the structure keeps
+                          // as an alternative, and it moves all the same
+                          modDir("Low") + "/Public/Game/stay.lsf"};
   for (const auto& f : extra) {
     kit::write(f);
   }
@@ -369,8 +358,8 @@ void gameFolderMoves()
   refresher.setMods(modList({"Low", "High"}), Enabled);
 
   DirectoryEntry root(L"data", nullptr, 0);
-  refresher.addModFilesToStructure(&root, "Low", 1, modDir("Low"), {});
-  refresher.addModFilesToStructure(&root, "High", 2, modDir("High"), {});
+  refresher.addModToStructure(&root, "Low", 1, modDir("Low"), {}, {});
+  refresher.addModToStructure(&root, "High", 2, modDir("High"), {}, {});
   CHECK(winner(&root, L"Public\\Game\\top.lsf") == "Low");
 
   // Low's top-level Public/ first: High's file keeps the folder
@@ -382,6 +371,11 @@ void gameFolderMoves()
   CHECK(winner(&root, L"Data\\Public\\Game\\Sub\\deep.lsf") == "Low");
   CHECK(winner(&root, L"Public\\Game\\stay.lsf") == "High");
   CHECK(root.findSubDirectoryRecursive(L"Public") != nullptr);
+  CHECK(root.searchFile(L"Public\\Game\\stay.lsf")->getAlternatives().empty());
+  CHECK(root.searchFile(L"Data\\Public\\Game\\stay.lsf") != nullptr);
+  // Low has nothing left in Public/, which High still has: nothing moves
+  refresher.moveGameFolders(&root, {{"Low", "Public", "Data/Public"}});
+  CHECK(winner(&root, L"Public\\Game\\stay.lsf") == "High");
   // the origin knows its files where they are now
   bool listed = false;
   for (const auto& f : root.getOriginByName(L"Low").getFiles()) {
@@ -426,6 +420,24 @@ void gameFolderMoves()
   const auto top = root.searchFile(L"Data\\Public\\Game\\top.lsf");
   CHECK(top->getAlternatives().size() == 1);
   CHECK(!top->getAlternatives().empty() && top->getAlternatives()[0].isFromArchive());
+
+  // a file three mods have: each one's copy moves, also one that isn't the winner's
+  DirectoryEntry three(L"data", nullptr, 0);
+  int priority = 0;
+  for (const char* name : {"One", "Two", "Three"}) {
+    const QString dir = g_root + "/three/" + name;
+    kit::write(dir + "/Public/x.lsf", name);
+    refresher.addModToStructure(&three, name, ++priority, dir, {}, {});
+  }
+  CHECK(three.searchFile(L"Public\\x.lsf")->getAlternatives().size() == 2);
+  refresher.moveGameFolders(&three, {{"Two", "Public", "Data/Public"}});
+  CHECK(winner(&three, L"Public\\x.lsf") == "Three");
+  CHECK(winner(&three, L"Data\\Public\\x.lsf") == "Two");
+  refresher.addModToStructure(&three, "Two", 2, g_root + "/three/Two", {}, {});
+  refresher.moveGameFolders(&three, {{"One", "Public", "Data/Public"}});
+  CHECK(winner(&three, L"Public\\x.lsf") == "Three");
+  CHECK(three.searchFile(L"Data\\Public\\x.lsf")->getAlternatives().size() == 1);
+  QDir(g_root + "/three").removeRecursively();
 
   ModInfo::clear();
   for (const auto& f : extra) {

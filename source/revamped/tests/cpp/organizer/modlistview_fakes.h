@@ -377,6 +377,9 @@ class Instance
 public:
   QString m_directory;
   QString directory() const { return m_directory; }
+  QString iniPath() const { return QDir(m_directory).filePath("ModOrganizer.ini"); }
+  QString commandLineIdentifier() const { return QDir(m_directory).dirName(); }
+  bool isPortable() const { return false; }
 };
 
 class InstanceManager

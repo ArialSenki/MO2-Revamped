@@ -1,13 +1,12 @@
+#include "downloadlink.h"
 #include "handlerwindow.h"
 #include "handlerstorage.h"
-#include <nxmurl.h>
+#include "chromeprotocol.h"
 #include <utility.h>
 #include <QApplication>
 #include <QMessageBox>
 #include <QAbstractButton>
 #include <QDesktopServices>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QRegularExpression>
 #include <QDateTime>
 #include <QStandardPaths>
@@ -19,7 +18,9 @@
 #include <QTimer>
 #include <QTranslator>
 
+#include "../../revamped/fonts/cjkfonts.h"
 #include "../../revamped/wine/winegaps.h"
+#include "../../revamped/wine/qtstartup.h"
 
 
 #pragma comment(linker, "/manifestDependency:\"name='dlls' processorArchitecture='x86' version='1.0.0.0' type='win32' \"")
@@ -90,6 +91,7 @@ HandlerStorage *registerExecutable(const QDir &storagePath,
     // an option - if this is another nxmhandler we could run into problems so skip it
     storage = new HandlerStorage(storagePath.path());
     storage->registerHandler(handlerPath, handlerArgs, false);
+    storage->saveStore();
     storage->registerProxy(QCoreApplication::applicationFilePath());
   } else {
     // no handler registered yet or the existing handler is invalid -> overwrite
@@ -167,6 +169,13 @@ HandlerStorage *loadStorage(bool forceReg, bool startupRegistration)
         QCoreApplication::translate("NxmHandler", "Mod Organizer is not set up to handle nxm links. "
                     "Associate it with nxm links?"),
         QMessageBox::Yes | QMessageBox::No | QMessageBox::Save);
+    if (mo2r::wine::nativeWine()) {
+      // Wine's generic question mark can appear as a blank document.
+      const auto link = Fluent::glyphIcon(0xE71B, Fluent::theme().accent, 32);
+      if (!link.isNull()) {
+        registerBox.setIconPixmap(link.pixmap(32, 32));
+      }
+    }
     registerBox.button(QMessageBox::Save)
         ->setText(QCoreApplication::translate("NxmHandler", "No, don't ask again"));
     // MO2 Revamped: "No" by default; the box can come in front while the user is
@@ -218,46 +227,18 @@ static void applyChromeFix()
   QString dataPath = QDir::fromNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
   QString fileName = QDir(dataPath + "/../google/chrome/user data/local state").canonicalPath();
 
-  QFile chromeLocalState(fileName);
-
-  if (!chromeLocalState.exists()) {
-    // probably simply means that chrome isn't installed
-    return;
-  }
-
-  if (!chromeLocalState.open(QIODevice::ReadOnly)) {
-    // don't know, still no reason to report an error
-    return;
-  }
-
-  QJsonParseError parseError;
-  QJsonDocument document = QJsonDocument::fromJson(chromeLocalState.readAll(), &parseError);
-  chromeLocalState.close();
-  if (parseError.error == QJsonParseError::NoError) {
-    QJsonObject docMap = document.object();
-    QJsonObject handlers = docMap["protocol_handler"].toObject();
-    // toObject returns empty object if the key doesn't exist. Therefore if excluded_schemes exists, protocol_handler existed as well
-    if (handlers.contains("excluded_schemes")) {
-      QJsonObject schemes = handlers["excluded_schemes"].toObject();
-      if (schemes["nxm"].toBool(true)) {
-        if (QMessageBox::question(nullptr, QCoreApplication::translate("NxmHandler", "Apply Chrome fix"),
-                                  QCoreApplication::translate("NxmHandler",
-                                  "Chrome may not support nexus links even though the association is set up correctly. "
-                                  "Do you want to apply a fix for that (You have to close chrome before pressing yes or "
-                                  "this will have no effect!)?"),
-                                  QMessageBox::Yes | QMessageBox::No) == QMessageBox::No) {
-          return;
-        }
-        schemes["nxm"] = false;
-        handlers["excluded_schemes"] = schemes;
-        docMap["protocol_handler"] = handlers;
-        QByteArray result = QJsonDocument(docMap).toJson();
-        chromeLocalState.open(QIODevice::WriteOnly | QIODevice::Truncate);
-        chromeLocalState.write(result);
-        chromeLocalState.close();
-        qDebug("chrome fix applied");
-      }
-    }
+  const auto result = nxm::enableChromeNxm(fileName, [] {
+    return QMessageBox::question(nullptr, QCoreApplication::translate("NxmHandler", "Apply Chrome fix"),
+        QCoreApplication::translate("NxmHandler",
+            "Chrome may not support nexus links even though the association is set up correctly. "
+            "Do you want to apply a fix for that (You have to close chrome before pressing yes or "
+            "this will have no effect!)?"),
+        QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes;
+  });
+  if (result == nxm::ChromeFixResult::Applied) {
+    qDebug("chrome fix applied");
+  } else if (result == nxm::ChromeFixResult::Failed) {
+    qWarning("Chrome settings could not be saved");
   }
 }
 
@@ -287,15 +268,34 @@ static QString interfaceLanguage()
   return QLocale::system().name();
 }
 
+// the language as its file is named: Windows can say "nl_BE" or "zh_HK", the files are
+// "nl_NL" and "zh_TW"
+static QString withTranslation(const QString &language, const QString &directory)
+{
+  const QDir dir(directory);
+  const QString base = language.section('_', 0, 0);
+  if (dir.exists("revamped_" + language + ".qm") || dir.exists("revamped_" + base + ".qm")) {
+    return language;
+  }
+  if (QLocale(language).script() == QLocale::TraditionalHanScript) {
+    return "zh_TW";
+  }
+  const QStringList others =
+      dir.entryList({"revamped_" + base + "_*.qm"}, QDir::Files, QDir::Name);
+  return others.isEmpty() ? language
+                          : others.first().section('_', 1).section('.', 0, 0);
+}
+
 // Qt's own strings, then nxmhandler's, then MO2 Revamped's (which also carry
 // the text of this redesigned window); Qt searches the last one first
 static void installTranslators(QApplication &app)
 {
-  const QString language = interfaceLanguage();
+  const QString directory = QCoreApplication::applicationDirPath() + "/translations";
+  const QString language  = withTranslation(interfaceLanguage(), directory);
+  mo2r::useCjkFaces(language);
   if (language.startsWith("en", Qt::CaseInsensitive)) {
     return;
   }
-  const QString directory = QCoreApplication::applicationDirPath() + "/translations";
   for (const char *name : {"qtbase", "nxmhandler", "revamped"}) {
     auto *translator = new QTranslator(&app);
     if (translator->load(QString("%1_%2").arg(QLatin1String(name), language), directory)) {
@@ -342,6 +342,7 @@ static bool chooseHandlerFor(HandlerStorage &storage, const QString &game)
     return false;
   }
   storage.registerHandler(dialog.gameIDs(), dialog.executable(), dialog.arguments(), true, false);
+  storage.saveStore();
   return true;
 }
 
@@ -349,12 +350,22 @@ int main(int argc, char *argv[])
 {
   // under Wine, Qt's colour profile call would end the process (winegaps.h)
   mo2r::wine::fillGaps();
+  mo2r::wine::QtStartup qtStartup(mo2r::wine::nativeWine(), true);
   QApplication app(argc, argv);
+  qtStartup.restore();
   Fluent::install(app);
   installTranslators(app);
 
   try {
     QStringList args = app.arguments();
+
+    const bool registration = args.size() == 4 &&
+        (args[1] == "reg" || args[1] == "forcereg");
+    const QString downloadGame =
+        args.size() == 2 ? NxmHandler::gameForDownloadLink(args[1]) : QString{};
+    const bool download = !downloadGame.isEmpty();
+    if (args.size() != 1 && !registration && !download)
+      return 1;
 
     // No arguments probably means the user explictly ran this application
     // Set forcereg=True to allow them to register
@@ -367,12 +378,8 @@ int main(int argc, char *argv[])
       return 0;
     }
 
-    // Log the arguments
-    // MO2 Revamped: without a link's query, which holds its short-lived key
-    // (?key=...&expires=...); and as an argument, a "%" in a path isn't a format
-    static const QRegularExpression linkQuery(R"(\?[^\s"]*)");
-    qDebug("%s", qUtf8Printable(QString("\"" + args.join("\" \"") + "\"")
-                                    .replace(linkQuery, QString())));
+    // Protocol arguments can contain private download keys.
+    qDebug("NXM handler request accepted");
 
     // No other logs, close the log
     NxmHandler::LoggerDeinit();
@@ -392,7 +399,10 @@ int main(int argc, char *argv[])
     if (args.count() > 1) {
       if ((args.at(1) == "reg") || (args.at(1) == "forcereg")) {
         if (args.count() == 4) {
-          storage->registerHandler(args.at(2).split(",", Qt::SkipEmptyParts), QDir::toNativeSeparators(args.at(3)), "", true, forceReg);
+          if (!storage->registerInstance(args.at(2).split(",", Qt::SkipEmptyParts),
+                                         QDir::toNativeSeparators(args.at(3)))) {
+            return 1;
+          }
           if (forceReg) {
             applyChromeFix();
           }
@@ -400,26 +410,28 @@ int main(int argc, char *argv[])
         } else {
           QMessageBox::critical(nullptr, QCoreApplication::translate("NxmHandler", "Error"), QCoreApplication::translate("NxmHandler", "Invalid number of parameters"));
         }
-      } else if (args.at(1).startsWith("nxm://")) {
-        NXMUrl url(args.at(1));
-        QStringList handlerVals = storage->getHandler(url.game());
+      } else if (download) {
+        QStringList handlerVals = storage->getHandler(downloadGame);
+        if (handlerVals.isEmpty()) return 1;
         QString executable = handlerVals.front();
         handlerVals.pop_front();
         QString arguments = handlerVals.join(" ");
-        if (!executable.isEmpty()) {
-          return handleLink(executable, arguments, args.at(1)) ? 0 : 1;
-        } else {
-          if (chooseHandlerFor(*storage, url.game())) {
-            handlerVals = storage->getHandler(url.game());
-            executable = handlerVals.front();
-            handlerVals.pop_front();
-            arguments = handlerVals.join(" ");
-            if (!executable.isEmpty()) {
-              return handleLink(executable, arguments, args.at(1)) ? 0 : 1;
-            }
+        if (executable.isEmpty() || !QFileInfo(executable).isFile()) {
+          if (!executable.isEmpty()) {
+            const auto answer = QMessageBox::question(nullptr, QStringLiteral("NXM"),
+                QCoreApplication::translate("NxmHandler",
+                  "The configured program is unavailable. Choose a replacement for this game?"),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (answer != QMessageBox::Yes) return 1;
           }
-          return 1;
+          if (!chooseHandlerFor(*storage, downloadGame)) return 1;
+          handlerVals = storage->getHandler(downloadGame);
+          if (handlerVals.isEmpty()) return 1;
+          executable = handlerVals.takeFirst();
+          arguments = handlerVals.join(" ");
         }
+        if (!QFileInfo(executable).isFile()) return 1;
+        return handleLink(executable, arguments, args.at(1)) ? 0 : 1;
       } else {
         QMessageBox::warning(nullptr, QCoreApplication::translate("NxmHandler", "Invalid Arguments"), QCoreApplication::translate("NxmHandler", "Invalid number of parameters"));
         return 1;

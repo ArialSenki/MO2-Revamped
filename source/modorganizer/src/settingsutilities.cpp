@@ -82,16 +82,6 @@ ScopedGroup::~ScopedGroup()
   m_settings.endGroup();
 }
 
-void ScopedGroup::remove(const QString& key)
-{
-  removeImpl(m_settings, settingName(m_name, key), "", key);
-}
-
-QStringList ScopedGroup::keys() const
-{
-  return m_settings.childKeys();
-}
-
 ScopedReadArray::ScopedReadArray(QSettings& s, const QString& section)
     : m_settings(s), m_count(0)
 {

@@ -26,7 +26,4 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 BOOL SetOwner(LPCTSTR filename, LPCTSTR newowner);
 
-BOOL TakeOwnership(LPTSTR lpszOwnFile);
-
-
 #endif // PRIVILEGES_H

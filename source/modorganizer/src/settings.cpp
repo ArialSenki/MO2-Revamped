@@ -19,9 +19,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "settings.h"
 #include "env.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "envmetrics.h"
 #include "executableslist.h"
 #include "instancemanager.h"
+#include "../../revamped/wine/linuxnxm.h"
 #include "modelutils.h"
 #include "nexusoauthcore.h"
 #include "revampedversion.h"
@@ -643,15 +645,18 @@ void GameSettings::setForceEnableCoreFiles(bool b)
   set(m_Settings, "Settings", "force_enable_core_files", b);
 }
 
-// MO2 Revamped: [Settings] deployment=real|vfs; anything else is vfs
-bool GameSettings::realDeployment() const
+// MO2 Revamped: [Settings] deployment=real|classic; anything else is real
+bool GameSettings::realDeployment(bool byDefault) const
 {
-  // MO2 Revamped: on by default for every game whose plugin declares a
-  // deployment; "classic" (set by hand) keeps the VFS. The "vfs" an earlier
-  // test build's switch wrote no longer counts
-  return get<QString>(m_Settings, "Settings", "deployment", QStringLiteral("real"))
-             .trimmed()
-             .compare(QLatin1String("classic"), Qt::CaseInsensitive) != 0;
+  // MO2 Revamped: "classic" (Settings > Workarounds) keeps the VFS and "real"
+  // doesn't; anything else (nothing written, the "vfs" of an earlier test
+  // build's switch) is the game's default
+  const QString v =
+      get<QString>(m_Settings, "Settings", "deployment", QString()).trimmed();
+  if (v.compare(QLatin1String("classic"), Qt::CaseInsensitive) == 0) {
+    return false;
+  }
+  return byDefault || v.compare(QLatin1String("real"), Qt::CaseInsensitive) == 0;
 }
 
 void GameSettings::setRealDeployment(bool b)
@@ -1688,7 +1693,11 @@ void PluginSettings::addBlacklist(const QString& fileName)
 
 bool PluginSettings::blacklisted(const QString& fileName) const
 {
-  return m_PluginBlacklist.contains(fileName);
+  // Keep the original spelling in the settings even if an update changes it on disk.
+  return std::any_of(m_PluginBlacklist.cbegin(), m_PluginBlacklist.cend(),
+                     [&fileName](const QString& name) {
+                       return name.compare(fileName, Qt::CaseInsensitive) == 0;
+                     });
 }
 
 void PluginSettings::setBlacklist(const QStringList& pluginNames)
@@ -2126,6 +2135,24 @@ bool NexusSettings::registerAsNXMHandler(bool force, QWidget* parent)
   addName(game->gameNexusName());
   for (const QString& altGame : game->validShortNames()) {
     addName(altGame);
+  }
+
+  if (mo2r::wine::nativeWine() && !qEnvironmentVariableIsEmpty("STEAM_COMPAT_DATA_PATH")) {
+    auto& manager = InstanceManager::singleton();
+    const auto instance = manager.currentInstance();
+    QString error;
+    if (instance && QFileInfo(instance->iniPath()) == QFileInfo(m_Parent.filename()) &&
+        mo2r::wine::registerLinuxNxm({game->gameNexusName(), game->gameShortName()},
+            instance->commandLineIdentifier(),
+            instance->isPortable() ? QString() : manager.globalInstancesRootPath(),
+            game->steamAPPId(), game->gameDirectory().absolutePath(), force, error)) {
+      log::info("Linux Nexus route saved for {}", game->gameNexusName());
+      return true;
+    }
+    log::warn("Could not register Linux Nexus route for {}: {}", game->gameNexusName(), error);
+    if (force) QMessageBox::critical(parent, QObject::tr("Nexus"),
+        QObject::tr("Could not associate Linux Nexus links. %1").arg(error));
+    return false;
   }
 
   QString mode       = force ? "forcereg" : "reg";
@@ -2684,6 +2711,10 @@ QString GlobalSettings::directory()
 QVariant Settings::instanceValue(const QString& iniKey, const QString& globalKey)
 {
   QVariant value = m_Settings.value(iniKey);
+  // New instance-only preferences have no legacy global key to migrate.
+  if (globalKey.isEmpty()) {
+    return value;
+  }
   if (!value.isValid()) {
     const QVariant old = GlobalSettings::value(globalKey);
     if (old.isValid()) {
@@ -2720,7 +2751,8 @@ void GlobalSettings::remove(const QString& key)
 // MO2 Revamped: the size of the whole interface, in percent of Windows' own
 int GlobalSettings::interfaceScale()
 {
-  return normalizedInterfaceScale(value(QStringLiteral("interface_scale"), 100).toInt());
+  const int fallback = mo2r::wine::defaultScale(mo2r::wine::nativeWine());
+  return normalizedInterfaceScale(value(QStringLiteral("interface_scale"), fallback).toInt());
 }
 
 void GlobalSettings::setInterfaceScale(int percent)
@@ -2755,11 +2787,12 @@ int GlobalSettings::interfaceScaleBeforeApplication()
   const QString path    = globalSettingsPathFor(s_applicationDirectory.isEmpty()
                                                     ? QFileInfo(program).absolutePath()
                                                     : s_applicationDirectory);
+  const int fallback = mo2r::wine::defaultScale(mo2r::wine::nativeWine());
   if (!QFileInfo::exists(path)) {
-    return 100;
+    return fallback;
   }
   const QSettings file(path, QSettings::IniFormat);
-  return normalizedInterfaceScale(file.value(QStringLiteral("interface_scale"), 100).toInt());
+  return normalizedInterfaceScale(file.value(QStringLiteral("interface_scale"), fallback).toInt());
 }
 
 bool GlobalSettings::greyscaleText()
@@ -2892,7 +2925,10 @@ QString GlobalSettings::systemLanguage()
   // Look for the file of the full tag, of the language alone, and then of any
   // territory of that language.
   const QDir translations(applicationDirectory() + "/translations");
-  const QString prefix = QString::fromStdWString(AppConfig::translationPrefix()) + "_";
+  // a language with no file of MO2's own has everything in Revamped's
+  const QStringList prefixes = {
+      QString::fromStdWString(AppConfig::translationPrefix()) + "_",
+      QStringLiteral("revamped_")};
   for (const QString& tag :
        s_uiLanguages.isEmpty() ? QLocale::system().uiLanguages() : s_uiLanguages) {
     const QLocale locale(tag);
@@ -2901,15 +2937,23 @@ QString GlobalSettings::systemLanguage()
     }
     const QString name     = locale.name();  // "es_ES"
     const QString language = name.section('_', 0, 0);
-    for (const QString& code : {name, language}) {
-      if (translations.exists(prefix + code + ".qm")) {
-        return code;
+    QStringList codes{name, language};
+    if (locale.script() == QLocale::TraditionalHanScript) {
+      codes.append(QStringLiteral("zh_TW"));  // Hong Kong and Macao read it too
+    }
+    for (const QString& code : codes) {
+      for (const QString& prefix : prefixes) {
+        if (translations.exists(prefix + code + ".qm")) {
+          return code;
+        }
       }
     }
-    const QStringList variants =
-        translations.entryList({prefix + language + "_*.qm"}, QDir::Files, QDir::Name);
-    if (!variants.isEmpty()) {
-      return QFileInfo(variants.first()).completeBaseName().mid(prefix.size());
+    for (const QString& prefix : prefixes) {
+      const QStringList variants = translations.entryList(
+          {prefix + language + "_*.qm"}, QDir::Files, QDir::Name);
+      if (!variants.isEmpty()) {
+        return QFileInfo(variants.first()).completeBaseName().mid(prefix.size());
+      }
     }
   }
   return QStringLiteral("en_US");

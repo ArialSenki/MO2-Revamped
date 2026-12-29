@@ -7,8 +7,11 @@
 #include "game_features.h"
 #include <unmanagedmods.h>
 #include "settings.h"
+#include "settingsutilities.h"
 #include "ui_mainwindow.h"
+#include <QHash>
 #include <QHeaderView>
+#include <QSettings>
 #include <utility.h>
 #include <algorithm>
 #include <vector>
@@ -59,6 +62,59 @@ public:
   int id() const { return data(0, IDRole).toInt(); }
 
   States state() const { return m_state; }
+
+  static bool validState(const QVariant& value)
+  {
+    const auto text = value.toString();
+    return text == QStringLiteral("0") || text == QStringLiteral("1") ||
+           text == QStringLiteral("2");
+  }
+
+  // Neither translated labels nor row numbers identify a filter. The game
+  // can also assign a content ID that coincides with a category ID.
+  QString identity() const
+  {
+    const auto number = QString::number(id());
+    switch (type()) {
+    case ModListSortProxy::TypeSpecial:
+      return QStringLiteral("special/") + number;
+    case ModListSortProxy::TypeCategory:
+      return QStringLiteral("category/") + number;
+    case ModListSortProxy::TypeContent:
+      return QStringLiteral("content/") + number;
+    }
+    return {};
+  }
+
+  static QHash<QString, States> savedSelection(const QVariantList& positions,
+                                              const QStringList& rows)
+  {
+    // Older versions update only the positional list. Check the original
+    // state of every row before trusting the accompanying identities.
+    if (positions.size() != rows.size()) {
+      return {};
+    }
+    QHash<QString, States> checked;
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+      if (!validState(positions.at(i))) {
+        return {};
+      }
+      const auto state = static_cast<States>(positions.at(i).toInt());
+      const auto& row  = rows.at(i);
+      if (state == Inactive && row == QStringLiteral("0")) {
+        continue;
+      }
+      if (state == Inactive || !row.startsWith(QString::number(state) + QLatin1Char('/'))) {
+        return {};
+      }
+      const auto key = row.mid(2);
+      if (key.isEmpty() || checked.contains(key)) {
+        return {};
+      }
+      checked.insert(key, state);
+    }
+    return checked;
+  }
 
   void setState(States s)
   {
@@ -271,14 +327,45 @@ void FilterList::restoreState(const Settings& s)
   s.widgets().restoreChecked(ui->filtersOr);
 
   if (m_core.settings().interface().saveFilters()) {
-    s.widgets().restoreTreeCheckState(ui->filters, CriteriaItem::StateRole);
+    const QSettings ini(s.filename(), QSettings::IniFormat);
+    const auto key = QStringLiteral("Widgets/") + indexSettingName(ui->filters);
+    const auto rowsKey = key + QStringLiteral("_criteria_v1");
+    const auto positions = ini.value(key).toList();
+    if (!ini.contains(rowsKey)) {
+      // Old INIs have no identities. Keep the existing equal-length check.
+      if (std::all_of(positions.begin(), positions.end(), CriteriaItem::validState)) {
+        s.widgets().restoreTreeCheckState(ui->filters, CriteriaItem::StateRole);
+      }
+    } else {
+      const auto saved =
+          CriteriaItem::savedSelection(positions, ini.value(rowsKey).toStringList());
+      for (int i = 0; i < ui->filters->topLevelItemCount(); ++i) {
+        if (auto* item = dynamic_cast<CriteriaItem*>(ui->filters->topLevelItem(i))) {
+          item->setState(saved.value(item->identity(), CriteriaItem::Inactive));
+        }
+      }
+    }
   }
   checkCriteria();
 }
 
 void FilterList::saveState(Settings& s) const
 {
+  // Keep the original list readable by older versions. The filter tree is
+  // flat. Each companion row is either "0" or e.g. "2/category/31".
   s.widgets().saveTreeCheckState(ui->filters, CriteriaItem::StateRole);
+  QStringList rows;
+  rows.reserve(ui->filters->topLevelItemCount());
+  for (int i = 0; i < ui->filters->topLevelItemCount(); ++i) {
+    const auto* item = dynamic_cast<CriteriaItem*>(ui->filters->topLevelItem(i));
+    if (item && item->state() != CriteriaItem::Inactive) {
+      rows.append(QString::number(item->state()) + QLatin1Char('/') + item->identity());
+    } else {
+      rows.append(QStringLiteral("0"));
+    }
+  }
+  const auto key = QStringLiteral("Widgets/") + indexSettingName(ui->filters);
+  s.setInstanceValue(key + QStringLiteral("_criteria_v1"), rows);
   s.widgets().saveChecked(ui->filtersAnd);
   s.widgets().saveChecked(ui->filtersOr);
   s.widgets().saveIndex(ui->filtersSeparators);

@@ -274,6 +274,27 @@
                </widget>
               </item>
               <item>
+               <widget class="QCheckBox" name="ignoreOlderNexus">
+                <property name="text">
+                 <string>Ignore older versions on Nexus</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QCheckBox" name="replaceWithoutAsking">
+                <property name="text">
+                 <string>Replace installed mods without asking</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QCheckBox" name="recycleWithoutAsking">
+                <property name="text">
+                 <string>Move a single mod to the Recycle Bin without asking</string>
+                </property>
+               </widget>
+              </item>
+              <item>
                <widget class="QCheckBox" name="doubleClickPreviews">
                 <property name="toolTip">
                  <string>Whether double-clicking on a file opens the preview window or launches the program associated with it. This applies to the Data tab as well as the Conflicts and Filetree tabs in the mod info window.</string>

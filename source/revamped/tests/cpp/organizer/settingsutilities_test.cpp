@@ -101,15 +101,11 @@ void values(const QString& dir)
     CHECK(g.get<int>("three", 3) == 3);
     CHECK(g.getOptional<int>("two") == 2);
     CHECK(!g.getOptional<int>("none"));
-    CHECK(g.keys().size() == 2);
     int n = 0;
     g.for_each([&](const QString&) {
       ++n;
     });
     CHECK(n == 2);
-    g.remove("one");
-    g.remove("one");
-    CHECK(g.keys().size() == 1);
   }
 
   // arrays

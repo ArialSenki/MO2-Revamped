@@ -100,8 +100,6 @@ private:
   void addFluentCategory(int parentID);
   void setRowMappings(int row, const QVariantList& mappings);
   void mapNexusCategory(int row, const QString& name, int nexusID);
-  void moveCategory(int delta);
-  void sortCategories();
 
 private:
   Ui::CategoriesDialog* ui;

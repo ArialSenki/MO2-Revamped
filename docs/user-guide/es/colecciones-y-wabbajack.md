@@ -63,6 +63,8 @@ después.
 - **Pausar**, **Continuar** y **Reintentar fallidos** funcionan en cualquier
   momento. Para cada archivo, **Marcar como hecho** y **Omitir** ayudan cuando
   uno no se puede descargar.
+- Si pausas mientras se descomprime un mod, se detiene; **Continuar** lo instala
+  otra vez desde su descarga.
 - El progreso se guarda en la carpeta `collections` de la instancia. Una
   colección sin terminar se ofrece de nuevo en el siguiente inicio:
   **Continuar**, **Ahora no** o **No volver a preguntar**.

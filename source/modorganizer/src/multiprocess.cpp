@@ -1,357 +1,160 @@
 #include "multiprocess.h"
-#include "env.h"
 #include "utility.h"
+#include "../../revamped/safeinput.h"
 #include <QLocalSocket>
-#include <QTimer>
+#include <QElapsedTimer>
+#include <QRandomGenerator>
+#include <QThread>
+#include <Windows.h>
+#include <cstring>
 #include <log.h>
 #include <report.h>
-#include <scopeguard.h>
 
-#include <Windows.h>
-#include <aclapi.h>
-#include <sddl.h>
+namespace {
+constexpr int Timeout = 5000;
+constexpr int NonceSize = 32;
+constexpr int FrameLimit = NonceSize + 4 * 8192 + 1;
 
-#include <memory>
-
-// the shared memory lock (shared with upstream MO2 on purpose: one or the
-// other runs) and, before MO2 Revamped 1.1.0 beta 15, the pipe
-#ifdef MO2R_TEST_SUFFIX
-// the unit test (tests/cpp/organizer/multiprocess_test.cpp): a lock and a pipe of its
-// own, so it never meets a running MO2
-#define MO2R_STR_(x) #x
-#define MO2R_STR(x) MO2R_STR_(x)
-static const char s_Key[] = "mo-43d1a3ad-eeb0-4818-97c9-eda5216c29b5-" MO2R_STR(MO2R_TEST_SUFFIX);
-#else
-static const char s_Key[]  = "mo-43d1a3ad-eeb0-4818-97c9-eda5216c29b5";
-#endif
-static const int s_Timeout = 5000;
-// how long a link waits for a starting MO2 to take it
-static const int s_AnswerTimeout = 60000;
-
-using MOBase::reportError;
-
-namespace
+// Pin the channel to one Windows sign-in, user and elevation level. A user
+// name (or a PID supplied by a message) is not proof of the caller's identity.
+QByteArray identity(HANDLE process)
 {
-
-// the SID of the account this process runs as, as S-1-5-...
-struct UserSid
-{
-  std::unique_ptr<BYTE[]> buffer;
-  PSID sid = nullptr;
-  QString text;
-};
-
-const UserSid& currentUserSid()
-{
-  static const UserSid user = [] {
-    UserSid result;
-    HANDLE token = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
-      // cov-exclude-begin: OpenProcessToken on this process only fails on a broken system
-      return result;
-      // cov-exclude-end
-    }
-    DWORD size = 0;
-    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-    if (size > 0) {
-      result.buffer = std::make_unique<BYTE[]>(size);
-      if (GetTokenInformation(token, TokenUser, result.buffer.get(), size, &size)) {
-        result.sid  = reinterpret_cast<TOKEN_USER*>(result.buffer.get())->User.Sid;
-        LPWSTR text = nullptr;
-        if (ConvertSidToStringSidW(result.sid, &text)) {
-          result.text = QString::fromWCharArray(text);
-          LocalFree(text);
-        }
-      }
-    }
-    CloseHandle(token);
-    return result;
-  }();
-  return user;
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(process, TOKEN_QUERY, &token)) return {};
+  TOKEN_STATISTICS stats{};
+  TOKEN_ELEVATION elevation{};
+  DWORD size = 0;
+  alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+  const bool ok =
+      GetTokenInformation(token, TokenStatistics, &stats, sizeof(stats), &size) &&
+      GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size) &&
+      GetTokenInformation(token, TokenUser, user, sizeof(user), &size);
+  CloseHandle(token);
+  if (!ok) return {};
+  PSID sid = reinterpret_cast<TOKEN_USER*>(user)->User.Sid;
+  if (!IsValidSid(sid)) return {};
+  return QByteArray(reinterpret_cast<const char*>(sid), GetLengthSid(sid)).toHex()
+         + "-" + QByteArray::number(stats.AuthenticationId.HighPart) + "-"
+         + QByteArray::number(stats.AuthenticationId.LowPart) + "-"
+         + QByteArray::number(elevation.TokenIsElevated);
 }
 
-// MO2 Revamped: the pipe is per Windows account. Pipe names are the same for
-// every account of the PC, so with the fixed name another account's MO2 (or
-// a program of another account) took this one's links and command lines
-QString pipeName()
+bool trustedPeer(QLocalSocket& socket, bool receiving)
 {
-  const QString& sid = currentUserSid().text;
-  return sid.isEmpty() ? QString(s_Key) : QString(s_Key) + "-" + sid;
+  ULONG pid = 0;
+  HANDLE pipe = reinterpret_cast<HANDLE>(socket.socketDescriptor());
+  if (!(receiving ? GetNamedPipeClientProcessId(pipe, &pid)
+                  : GetNamedPipeServerProcessId(pipe, &pid)) || !pid)
+    return false;
+  HANDLE peer = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!peer) return false;
+  const auto remote = identity(peer);
+  CloseHandle(peer);
+  return !remote.isEmpty() && remote == identity(GetCurrentProcess());
 }
-
-enum class ServerOwner
-{
-  ThisUser,
-  OtherAccount,
-  Unknown
-};
-
-// whether the pipe was made by this account (or, for an MO2 running as
-// administrator, by Administrators): another account can create a pipe of
-// any name, even this one's, and then read every nxm link with its key.
-// Unknown when this process's account or the pipe's owner can't be read
-ServerOwner serverOwner(QLocalSocket& socket)
-{
-  const UserSid& user = currentUserSid();
-  if (user.sid == nullptr) {
-    // cov-exclude-begin: the account of this process can always be read
-    MOBase::log::error("couldn't read this process's Windows account");
-    return ServerOwner::Unknown;
-    // cov-exclude-end
-  }
-  PSID owner                = nullptr;
-  PSECURITY_DESCRIPTOR desc = nullptr;
-  const auto error =
-      GetSecurityInfo(reinterpret_cast<HANDLE>(socket.socketDescriptor()),
-                      SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr,
-                      nullptr, nullptr, &desc);
-  if (error != ERROR_SUCCESS) {
-    MOBase::log::error("couldn't check who runs the other MO2: error {}", error);
-    return ServerOwner::Unknown;
-  }
-  const bool ok = owner != nullptr && (EqualSid(owner, user.sid) ||
-                                       IsWellKnownSid(owner, WinBuiltinAdministratorsSid));
-  if (!ok) {
-    LPWSTR text = nullptr;
-    QString name;
-    if (owner != nullptr && ConvertSidToStringSidW(owner, &text)) {
-      name = QString::fromWCharArray(text);
-      LocalFree(text);
-    }
-    MOBase::log::error("the program answering on MO2's pipe runs as another account "
-                       "({}); nothing was sent to it",
-                       name);
-  }
-  LocalFree(desc);
-  return ok ? ServerOwner::ThisUser : ServerOwner::OtherAccount;
 }
-
-}  // namespace
 
 MOMultiProcess::MOMultiProcess(bool allowMultiple, QObject* parent)
     : QObject(parent), m_Ephemeral(false), m_OwnsSM(false)
 {
-  m_SharedMem.setKey(s_Key);
-
-  if (!m_SharedMem.create(1)) {
-    // MO2 Revamped: "permission denied" is another MO2 too, one running as
-    // administrator: a link clicked then goes to it instead of crashing here
-    // (the attach below fails the same way, and that is no error either)
-    const auto error = m_SharedMem.error();
-    if (error == QSharedMemory::AlreadyExists ||
-        error == QSharedMemory::PermissionDenied) {
-      if (!allowMultiple) {
-        if (!m_SharedMem.attach()) {
-          MOBase::log::debug("the other MO2's lock couldn't be opened: {}",
-                             m_SharedMem.errorString());
-        }
-        m_Ephemeral = true;
+  const auto id = identity(GetCurrentProcess());
+  if (id.isEmpty()) throw MOBase::MyException(tr("Cannot verify this Windows session."));
+#ifdef MO2R_TEST_SUFFIX
+#define MO2R_STR_IMPL(x) #x
+#define MO2R_STR(x) MO2R_STR_IMPL(x)
+  const QString key = QStringLiteral("mo2-v2-") + QString::fromLatin1(id) +
+                      QStringLiteral("-" MO2R_STR(MO2R_TEST_SUFFIX));
+#else
+  const QString key = QStringLiteral("mo2-v2-") + QString::fromLatin1(id);
+#endif
+  m_SharedMem.setKey(key);
+  if (m_SharedMem.create(NonceSize)) {
+    // Retain upstream's single-instance lock, without listening on or
+    // forwarding to its unauthenticated pipe.
+    auto* legacy = new QSharedMemory(
+        #ifdef MO2R_TEST_SUFFIX
+        QStringLiteral("mo-43d1a3ad-eeb0-4818-97c9-eda5216c29b5-" MO2R_STR(MO2R_TEST_SUFFIX)), this);
+#else
+        QStringLiteral("mo-43d1a3ad-eeb0-4818-97c9-eda5216c29b5"), this);
+#endif
+    if (!legacy->create(1)) {
+      if (allowMultiple && legacy->error() == QSharedMemory::AlreadyExists) {
+        m_SharedMem.detach();
+        return;
       }
-    } else {
-      // cov-exclude-begin: creating the lock only fails for reasons the test can't make (no memory, a bad key)
-      throw MOBase::MyException(tr("SHM error: %1").arg(m_SharedMem.errorString()));
-      // cov-exclude-end
+      throw MOBase::MyException(tr("Close the other version of Mod Organizer first."));
     }
-  } else {
     m_OwnsSM = true;
-  }
-
-  if (m_OwnsSM) {
-    connect(&m_Server, SIGNAL(newConnection()), this, SLOT(receiveMessage()),
-            Qt::QueuedConnection);
-    // has to be called before listen
-    // MO2 Revamped: only this Windows user, not every account on the PC. The
-    // pipe takes whole command lines (run <program>, reload-plugin <dll>), so
-    // world access let another account run programs as this user. The user's
-    // own SID still lets a link reach an MO2 running as administrator
+    quint32 words[NonceSize / sizeof(quint32)];
+    QRandomGenerator::system()->fillRange(words);
+    m_Nonce = QByteArray(reinterpret_cast<const char*>(words), NonceSize);
     m_Server.setSocketOptions(QLocalServer::UserAccessOption);
-    if (!m_Server.listen(pipeName())) {
-      // links clicked while this MO2 runs then can't reach it
-      MOBase::log::error("couldn't open the pipe for links from other MO2 "
-                         "processes ({}): {}",
-                         pipeName(), m_Server.errorString());
-    }
-    // the old name too, for this user only as well: upstream MO2 and MO2
-    // Revamped before beta 15 share the lock and send there. If another
-    // account took that name first, only those lose their way here
-    if (pipeName() != s_Key) {
-      connect(&m_LegacyServer, SIGNAL(newConnection()), this, SLOT(receiveMessage()),
-              Qt::QueuedConnection);
-      m_LegacyServer.setSocketOptions(QLocalServer::UserAccessOption);
-      if (!m_LegacyServer.listen(s_Key)) {
-        MOBase::log::warn("couldn't open the pipe older MO2 versions send to ({}): {}",
-                          s_Key, m_LegacyServer.errorString());
-      }
-    }
+    connect(&m_Server, &QLocalServer::newConnection, this,
+            &MOMultiProcess::receiveMessage, Qt::QueuedConnection);
+    if (!m_Server.listen(key + "-" + QString::fromLatin1(m_Nonce.toHex())))
+      throw MOBase::MyException(tr("Cannot listen on the private MO2 channel."));
+    if (!m_SharedMem.lock()) throw MOBase::MyException(tr("Cannot publish MO2 channel."));
+    std::memcpy(m_SharedMem.data(), m_Nonce.constData(), NonceSize);
+    m_SharedMem.unlock();
+  } else {
+    if (m_SharedMem.error() != QSharedMemory::AlreadyExists)
+      throw MOBase::MyException(tr("SHM error: %1").arg(m_SharedMem.errorString()));
+    if (allowMultiple) return;
+    if (!m_SharedMem.attach(QSharedMemory::ReadOnly) || m_SharedMem.size() < NonceSize)
+      throw MOBase::MyException(tr("Cannot access the private MO2 channel."));
+    m_Ephemeral = true;
   }
 }
 
 void MOMultiProcess::sendMessage(const QString& message)
 {
-  if (m_OwnsSM) {
-    // nobody there to receive the message
+  if (!m_Ephemeral || !Revamped::allowedMessage(message)) return;
+  QElapsedTimer timer;
+  timer.start();
+  do {
+    if (!m_SharedMem.lock()) return;
+    m_Nonce = QByteArray(static_cast<const char*>(m_SharedMem.constData()), NonceSize);
+    m_SharedMem.unlock();
+    if (m_Nonce != QByteArray(NonceSize, '\0')) break;
+    QThread::msleep(25);
+  } while (timer.elapsed() < Timeout);
+  QLocalSocket socket;
+  socket.connectToServer(m_SharedMem.key() + "-" + QString::fromLatin1(m_Nonce.toHex()));
+  if (!socket.waitForConnected(Timeout) || !trustedPeer(socket, false)) {
+    MOBase::reportError(tr("Could not verify the primary MO2 process."));
     return;
   }
-  QLocalSocket socket(this);
-
-  bool connected = false;
-  for (int i = 0; i < 2 && !connected; ++i) {
-    if (i > 0) {
-      Sleep(250);
-    }
-
-    // other process may be just starting up
-    socket.connectToServer(pipeName(), QIODevice::ReadWrite);
-    connected = socket.waitForConnected(s_Timeout);
-    // an MO2 from before the per-account pipe (or upstream MO2, which shares
-    // the lock) listens on the old name
-    if (!connected && socket.error() == QLocalSocket::ServerNotFoundError &&
-        pipeName() != s_Key) {
-      socket.abort();
-      socket.connectToServer(s_Key, QIODevice::ReadWrite);
-      connected = socket.waitForConnected(s_Timeout);
-    }
-  }
-
-  if (connected) {
-    const ServerOwner owner = serverOwner(socket);
-    // MO2 Revamped: Wine and Proton have no Windows accounts to keep apart
-    // (every program of a prefix runs as the same Linux user); if a Wine
-    // version can't report a pipe's owner, links mustn't be refused for it
-    // (an owner that is another account is still refused)
-    if (owner == ServerOwner::Unknown && env::runningUnderWine()) {
-      MOBase::log::debug("under Wine: the pipe's owner isn't checked");
-    } else if (owner != ServerOwner::ThisUser) {
-      socket.abort();
-      reportError(owner == ServerOwner::OtherAccount
-                      ? tr("Another Windows account's program answered instead of "
-                           "your Mod Organizer; nothing was sent to it.")
-                      : tr("Mod Organizer couldn't check that the Mod Organizer "
-                           "that is open runs as your Windows account; nothing was "
-                           "sent to it."));
-      return;
-    }
-  }
-
-  // MO2 Revamped: started as administrator with another account's password,
-  // the open MO2 listens for that account only (links can't cross accounts)
-  const QString otherAccount =
-      tr("If Mod Organizer was started as administrator with another account's "
-         "password, links can't reach it: start it with your own account.");
-
-  if (!connected) {
-    // MO2 Revamped: a link said plainly; the socket's error is for the log
-    if (message.startsWith("nxm://", Qt::CaseInsensitive)) {
-      MOBase::log::error("failed to connect to running process: {}",
-                         socket.errorString());
-      reportError(tr("Mod Organizer is running but didn't answer; the link wasn't "
-                     "added. Try again in a moment.") +
-                  "\n\n" + otherAccount);
-    } else {
-      reportError(
-          tr("failed to connect to running process: %1").arg(socket.errorString()) +
-          "\n\n" + otherAccount);
-    }
-    return;
-  }
-
-  socket.write(message.toUtf8());
-  if (!socket.waitForBytesWritten(s_Timeout)) {
-    // cov-exclude-begin: a pipe write fails only if the other end goes away while it is written
-    if (socket.bytesToWrite()) {
-      reportError(tr("failed to communicate with running process: %1")
-                      .arg(socket.errorString()));
-    }
-    // cov-exclude-end
-  }
-
-  // MO2 Revamped: the connection stays open until the running MO2 has read the
-  // message: it answers, or closes the connection (an older one). Closed right
-  // away, a message sent while that MO2 was still starting (a browser's links
-  // while it opens) was lost: "failed to receive data from secondary process"
-  socket.waitForReadyRead(s_AnswerTimeout);
-
-  socket.disconnectFromServer();
-  socket.waitForDisconnected();
+  const QByteArray frame = m_Nonce + message.toUtf8() + '\n';
+  if (socket.write(frame) != frame.size() ||
+      (socket.bytesToWrite() && !socket.waitForBytesWritten(Timeout)) ||
+      (!socket.bytesAvailable() && !socket.waitForReadyRead(Timeout)) ||
+      socket.read(1) != "1")
+    MOBase::reportError(tr("The running instance did not accept the request."));
 }
 
 void MOMultiProcess::receiveMessage()
 {
-  // MO2 Revamped: every connection waiting, each read without blocking. The
-  // sender keeps its connection open until it gets the answer (see
-  // sendMessage()), so waitForReadyRead() on a message that had already
-  // arrived waited out its whole timeout: MO2 froze for five seconds on each
-  // nxm link before "Download started"
-  // the per-user pipe or the old name (see the constructor)
-  auto* server = qobject_cast<QLocalServer*>(sender());
-  if (server == nullptr) {
-    server = &m_Server;
-  }
-  while (QLocalSocket* socket = server->nextPendingConnection()) {
-    if (socket->bytesAvailable() > 0) {
-      readMessage(socket);
-      continue;
-    }
-
-    connect(socket, &QLocalSocket::readyRead, this, [this, socket] {
-      readMessage(socket);
-    });
-    // closed with nothing sent, or nothing within the timeout: as before, said
-    // once (the socket goes either way)
-    const auto fail = [socket] {
-      if (socket->property("mo2r.read").toBool()) {
-        return;
-      }
-      socket->setProperty("mo2r.read", true);
-      MOBase::log::error("failed to receive data from secondary process: {}",
-                         socket->errorString());
-      reportError(tr("failed to receive data from secondary process: %1")
-                      .arg(socket->errorString()));
-      socket->deleteLater();
-    };
-    connect(socket, &QLocalSocket::disconnected, this, [this, socket, fail] {
-      // whatever came before it closed is still the message
-      if (socket->bytesAvailable() > 0) {
-        // cov-exclude-begin: a message in the socket is always taken by readyRead or at accept first
-        readMessage(socket);
-      } else {
-        // cov-exclude-end
-        fail();
-      }
-    });
-    QTimer::singleShot(s_Timeout, socket, [this, socket, fail] {
-      if (socket->bytesAvailable() > 0) {
-        // cov-exclude-begin: a message in the socket is always taken by readyRead or at accept first
-        readMessage(socket);
-      } else {
-        // cov-exclude-end
-        fail();
-      }
-    });
-  }
-}
-
-void MOMultiProcess::readMessage(QLocalSocket* socket)
-{
-  if (socket->property("mo2r.read").toBool()) {
-    // cov-exclude-begin: a message in the socket is always taken by readyRead or at accept first
-    return;
-    // cov-exclude-end
-  }
-  socket->setProperty("mo2r.read", true);
-
-  // the server owns each connection until it closes: one per message would
-  // otherwise stay open until MO2 exits
-  ON_BLOCK_EXIT([socket] {
+  while (auto* socket = m_Server.nextPendingConnection()) {
     socket->deleteLater();
-  });
-
-  QString message = QString::fromUtf8(socket->readAll().constData());
-  // the sender waits for this before closing (see sendMessage())
-  if (socket->state() == QLocalSocket::ConnectedState) {
-    socket->write("+");
+    if (!trustedPeer(*socket, true)) continue;
+    socket->setReadBufferSize(FrameLimit + 1);
+    QElapsedTimer timer;
+    timer.start();
+    QByteArray frame;
+    while (frame.size() <= FrameLimit && (frame.size() <= NonceSize || !frame.endsWith('\n'))) {
+      const int remaining = Timeout - int(timer.elapsed());
+      if (remaining <= 0 ||
+          (!socket->bytesAvailable() && !socket->waitForReadyRead(remaining))) break;
+      frame += socket->read(FrameLimit + 1 - frame.size());
+    }
+    if (frame.size() <= NonceSize || frame.size() > FrameLimit || !frame.startsWith(m_Nonce) ||
+        !frame.endsWith('\n')) continue;
+    const auto bytes = frame.mid(NonceSize, frame.size() - NonceSize - 1);
+    const auto message = QString::fromUtf8(bytes);
+    if (message.toUtf8() != bytes || !Revamped::allowedMessage(message)) continue;
+    emit messageSent(message);
+    socket->write("1", 1);
     socket->flush();
+    socket->disconnectFromServer();
   }
-  emit messageSent(message);
-  socket->disconnectFromServer();
 }

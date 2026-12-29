@@ -203,6 +203,26 @@ class ExportAll(WindowCase):
         self.assertEqual(copied, [b"coop", b"kept", b"online", b"steam", b"steam-bak"])
         self.assertEqual(self.notices[-1][0], "Saves exported")
 
+    def test_saves_of_mods_the_current_profile_does_not_have(self):
+        # an extension only another profile's mod gives
+        write(self.steam / ACCOUNT / "ER0000.cnvco2", b"steam")
+        write(self.steam / ACCOUNT / "My copy.sl2", b"copy")
+        write(self.steam / ACCOUNT / "notes.cnvco2", b"no")
+        write(self.steam / ACCOUNT / "ER00001.txt", b"no")
+        write(self.profile.parent / "Other" / "modlist.txt", "")
+        write(self.profile.parent / "Other" / "saves" / ACCOUNT / "er0000.mycoop", b"other")
+        write(self.profile / "saves" / "reforged_online" / ACCOUNT / "ER0000.odd", b"online")
+        recovery = save_isolation.EldenRingMo2SaveDiagnose._recovery_folder()
+        write(recovery / "s1" / "unrouted-global" / ACCOUNT / "ER0000.cnvco2", b"kept")
+        export = Path(tempfile.mkdtemp(prefix="er-cov-export-"))
+        self.QFileDialog.getExistingDirectory.return_value = str(export)
+        self.tool._export_all_saves(None)
+        copied = sorted(p.read_bytes() for p in export.rglob("*") if p.is_file())
+        self.assertEqual(copied, [b"copy", b"kept", b"online", b"other", b"steam"])
+        # the other windows still list only the saves they know
+        self.assertNotIn("ER0000.cnvco2", [p.name for _l, p, _r in self.tool._create_instance_save_sources(
+            self.tool._known_save_suffixes())])
+
     def test_nothing_to_export_or_no_folder(self):
         self.QFileDialog.getExistingDirectory.return_value = ""
         self.tool._export_all_saves(None)

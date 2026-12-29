@@ -259,6 +259,7 @@ private:
     {
       QString path;
       QString source;
+      QString protonPrefix;
     };
 
     // game plugin
@@ -275,7 +276,7 @@ private:
     // or by the user
     bool installed = false;
 
-    // validated Elden Ring installations found by MO2 and Steam discovery
+    // Installations verified by the game plugin and Steam discovery
     std::vector<Installation> installations;
 
     Game(MOBase::IPluginGame* g);

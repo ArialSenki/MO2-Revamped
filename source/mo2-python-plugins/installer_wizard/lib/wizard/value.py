@@ -89,7 +89,8 @@ class SubPackage(CaseFoldNamedObject):
         Returns:
             True if the name corresponds to a plugin, False otherwise.
         """
-        return name.endswith(".esp") or name.endswith(".esm") or name.endswith(".esl")
+        # MO2 Revamped: whatever the case (Mod.ESP)
+        return name.lower().endswith((".esp", ".esm", ".esl"))
 
     def plugins(self) -> Iterable[Plugin]:
         return (Plugin(Path(file).name) for file in self.files if self.is_plugin(file))

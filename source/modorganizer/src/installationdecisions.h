@@ -62,6 +62,11 @@ int chooseModID(int modID, int guessedModID, bool* mismatch);
 QString currentFileName(const QString& absoluteFilePath, const QString& fileName,
                         bool inDownloadsFolder);
 
+// Only a fallback based on the archive timestamp may yield to an installed version.
+QString versionForReinstall(const QString& ini, const QString& archive,
+                            const QString& game, int modID, int fileID,
+                            const QString& fallback);
+
 struct MetaValues
 {
   QString gameName;
@@ -194,6 +199,17 @@ enum class AfterInstaller
 };
 
 AfterInstaller afterInstaller(MOBase::IPluginInstaller::EInstallResult result);
+
+// MO2 Revamped: the files of a mod whose whole path Windows refuses to the programs that
+// don't ask for long ones, unless LongPathsEnabled is on (off in a new Windows)
+constexpr int LongPathLimit = 260;
+struct LongPaths
+{
+  int count = 0;
+  QString first;
+};
+LongPaths longPaths(const QString& folder, int limit = LongPathLimit);
+bool windowsAllowsLongPaths();
 
 // what a merge into an installed mod that failed tells the user
 QString mergeFailureText(bool undone, const QString& failed, const QString& slot);

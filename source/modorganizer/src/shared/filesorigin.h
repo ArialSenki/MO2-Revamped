@@ -57,8 +57,6 @@ public:
   void setSourcePath(FileIndex index, std::wstring relativePath);
   std::wstring sourcePath(FileIndex index) const;
 
-  bool containsArchive(std::wstring archiveName);
-
 private:
   OriginID m_ID;
   bool m_Disabled;

@@ -7,46 +7,6 @@
 #include <LMCons.h>
 
 
-BOOL SetPrivilege(HANDLE token, LPCWSTR privilege, BOOL enable)
-{
-  TOKEN_PRIVILEGES tokenPriv;
-  LUID luid;
-
-  // get the local id of the privilege
-  if (!LookupPrivilegeValue(nullptr, privilege, &luid)) {
-    qCritical("failed to look up privilege %ls: %lu",
-              privilege, ::GetLastError());
-    return FALSE;
-  }
-
-  // set the privilege to either enabled or disabled
-  tokenPriv.PrivilegeCount = 1;
-  tokenPriv.Privileges[0].Luid = luid;
-  if (enable) {
-    tokenPriv.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-  } else {
-    tokenPriv.Privileges[0].Attributes = 0;
-  }
-
-  // change the privilege
-  if (!AdjustTokenPrivileges(token, FALSE, &tokenPriv,
-         sizeof(TOKEN_PRIVILEGES), (PTOKEN_PRIVILEGES)nullptr,
-         (PDWORD)nullptr)) {
-    qCritical("failed to adjust privilege %ls: %lu",
-              privilege, ::GetLastError());
-    return FALSE;
-  }
-
-  if (::GetLastError() == ERROR_NOT_ALL_ASSIGNED) {
-    qCritical("The token does not have the specified privilege %s.",
-              privilege);
-    return FALSE;
-  }
-
-  return TRUE;
-}
-
-
 BOOL SetOwner(LPCTSTR filename, LPCTSTR newOwner)
 {
   PSID sid = nullptr;

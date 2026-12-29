@@ -310,6 +310,7 @@ struct Rig
     auto& manager_ = InstanceManager::singleton();
     manager_.root  = instances;
     manager_.global.clear();
+    manager_.portable.clear();
     manager_.switched.clear();
     CreateInstanceDialog::made().clear();
     CreateInstanceDialog::fails() = false;
@@ -956,6 +957,89 @@ void testAgain()
   });
   r.button("wabbajackInstall")->click();
   pumpFor(100);
+}
+
+// every file is there and the instance can't be made: the next try only makes it
+void testWithoutInstance()
+{
+  Rig r("without-instance");
+  r.usualList();
+  r.text("ini", "ModOrganizer.ini", "[General]\r\nselected_profile=Second\r\n", true);
+  r.open();
+  r.check();
+  const QString state = Wabbajack::installStateFolder(r.install);
+  Driver driver;
+  driver.press = "Later";
+  // what the question says of the folder
+  const auto asked = [&](const QString& name) {
+    QString note;
+    driver.steps.push_back([&](QDialog& d) {
+      Question q{d};
+      q.set(name, r.install);
+      note = (q.ok()->isEnabled() ? "ok: " : "no: ") + q.note();
+      d.reject();
+    });
+    r.button("wabbajackInstall")->click();
+    pumpFor(100);
+    return note;
+  };
+  CreateInstanceDialog::fails() = true;
+  r.installAs(driver, "Mine", r.install);
+  CHECK(r.status() == "Installed, but the instance couldn't be made.");
+  CHECK(!Wabbajack::isFinishedInstall(r.install));
+
+  // nothing is installed again: a file changed since stays as it is
+  kit::write(r.install + "/mods/ModA/a.esp", "changed since");
+  CHECK(asked("Mine").startsWith("ok: The list is already installed there"));
+  CreateInstanceDialog::fails() = false;
+  driver.boxes.clear();
+  r.installAs(driver, "Mine", r.install);
+  CHECK(CreateInstanceDialog::made().size() == 1);
+  CHECK(r.file("mods/ModA/a.esp") == "changed since");
+  CHECK(QSettings(r.ini(), QSettings::IniFormat).value("selected_profile").toString() ==
+        "Second");
+  CHECK(driver.boxes.size() == 1 &&
+        driver.boxes.value(0).contains("is installed in the instance \"Mine\""));
+  CHECK(kit::read(state + "/summary.txt").contains("installed and verified"));
+  CHECK(r.status().startsWith("Installed into "));
+  CHECK(Wabbajack::isFinishedInstall(r.install));
+  CHECK(asked("Again").contains("isn't empty"));
+
+  // MO2 closed right after making the instance: it stays and is filled in again
+  QFile::remove(state + "/finished");
+  driver.boxes.clear();
+  r.installAs(driver, "Mine", r.install);
+  CHECK(CreateInstanceDialog::made().size() == 1 && driver.boxes.size() == 1);
+  CHECK(Wabbajack::isFinishedInstall(r.install));
+
+  // the instance removed later, its folder kept; one moved to a portable instance is used
+  InstanceManager::singleton().global.clear();
+  CHECK(asked("Again").startsWith("ok: The list is already installed there"));
+  InstanceManager::singleton().portable = {r.install};
+  CHECK(asked("Again").contains("isn't empty"));
+  InstanceManager::singleton().portable.clear();
+
+  // marked finished by an older version, with no instance ever made: it installs again
+  QFile::remove(state + "/complete");
+  CHECK(asked("Again").contains("isn't empty"));  // it had one
+  QFile::remove(state + "/ModOrganizer.ini");
+  CHECK(asked("Again").startsWith("ok: About "));
+  driver.boxes.clear();
+  r.installAs(driver, "Again", r.install);
+  CHECK(CreateInstanceDialog::made().size() == 2);
+  CHECK(r.file("mods/ModA/a.esp") == "a plugin");
+  CHECK(Wabbajack::isFinishedInstall(r.install));
+
+  // another version of the list isn't the one installed there
+  InstanceManager::singleton().global.clear();
+  r.w->close();
+  CHECK(waitUntil([&] {
+    return r.w.isNull();
+  }));
+  r.spec.top["Version"] = "9.9.9";
+  r.open();
+  r.check();
+  CHECK(asked("Another").contains("isn't empty"));
 }
 
 // an install that can't go on says why, and makes no instance
@@ -1812,6 +1896,7 @@ int main(int argc, char** argv)
       {"Downloading", testDownloading},
       {"StockGame", testStockGame},
       {"Again", testAgain},
+      {"WithoutInstance", testWithoutInstance},
       {"Failed", testFailed},
       {"EndsWhileQuitting", testEndsWhileQuitting},
       {"Stop", testStop},

@@ -1,4 +1,5 @@
 #include "modlistcontextmenu.h"
+#include "reinstallarchive.h"
 #include "fluenticons.h"
 #include "menuutils.h"
 
@@ -7,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <QKeySequence>
+#include <QPersistentModelIndex>
 #include <set>
 
 #include "modinfowithconflictinfo.h"
@@ -117,7 +119,8 @@ ModListGlobalContextMenu::ModListGlobalContextMenu(
 
 void ModListGlobalContextMenu::addInsertActions(QMenu* menu, ModListView* view,
                                                 ModInfo::Ptr info,
-                                                const QModelIndex& index)
+                                                const QModelIndex& index,
+                                                std::function<bool()> stillSelected)
 {
   // the mod are not created/installed at the same position depending
   // on the clicked mod and the sort order
@@ -131,18 +134,85 @@ void ModListGlobalContextMenu::addInsertActions(QMenu* menu, ModListView* view,
     createText  = tr("Create empty mod below");
   }
 
-  QAction* installAction = menu->addAction(installText, [=]() {
-    view->actions().installMod("", index);
+  QAction* installAction = menu->addAction(installText, view, [=]() {
+    if (!stillSelected || stillSelected()) {
+      view->actions().installMod("", index);
+    }
   });
   installAction->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/install.svg"));
-  QAction* createAction = menu->addAction(createText, [=]() {
-    view->actions().createEmptyMod(index);
+  QAction* createAction = menu->addAction(createText, view, [=]() {
+    if (!stillSelected || stillSelected()) {
+      view->actions().createEmptyMod(index);
+    }
   });
   createAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/create-mod.svg"));
-  QAction* separatorAction = menu->addAction(tr("Create separator above"), [=]() {
-    view->actions().createSeparator(index);
+  QAction* separatorAction = menu->addAction(tr("Create separator above"), view, [=]() {
+    if (!stillSelected || stillSelected()) {
+      view->actions().createSeparator(index);
+    }
   });
   separatorAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/separator.svg"));
+}
+
+void ModListGlobalContextMenu::addInstallAction(QMenu* menu, ModListView* view)
+{
+  auto* install = menu->addAction(tr("Install mod..."), view, [view] {
+    view->actions().installMod();
+  });
+  install->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/install.svg"));
+}
+
+void ModListGlobalContextMenu::addMaintenanceActions(QMenu* menu, ModListView* view)
+{
+  auto* updates = menu->addAction(tr("Check for updates"), view, [view] {
+    view->actions().checkModsForUpdates();
+  });
+  updates->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/update-check.svg"));
+  auto* categories = menu->addAction(tr("Auto assign categories"), view, [view] {
+    view->actions().assignCategories();
+  });
+  categories->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/categories.svg"));
+}
+
+void ModListContextMenu::populateAllModsMenu(QMenu* menu, ModListView* view)
+{
+  menu->clear();
+  ModListGlobalContextMenu::addInstallAction(menu, view);
+  ModListGlobalContextMenu::addMaintenanceActions(menu, view);
+}
+
+void ModListContextMenu::populateAddToListMenu(QMenu* menu, ModListView* view)
+{
+  menu->clear();
+  // The toolbar has no clicked row. A current index may outlive its selection.
+  const auto selected = [view]() -> QModelIndex {
+    if (!view->selectionModel() || view->sortColumn() != ModList::COL_PRIORITY) {
+      return {};
+    }
+    const auto rows = view->selectionModel()->selectedRows();
+    return rows.size() == 1 ? view->indexViewToModel(rows.front()) : QModelIndex();
+  };
+  const auto index = selected();
+  bool ok = false;
+  const auto id = index.data(ModList::IndexRole).toUInt(&ok);
+  const auto info = ok && id < ModInfo::getNumMods() ? ModInfo::getByIndex(id)
+                                                     : ModInfo::Ptr();
+  if (!info || info->isBackup() || info->isOverwrite()) {
+    menu->addAction(ModListGlobalContextMenu::tr(
+        "Sort by priority and select one mod or separator."))->setEnabled(false);
+    return;
+  }
+
+  // A refresh can renumber the list while the menu is open. Never redirect a
+  // pending action to the new occupant of the same row.
+  const QPersistentModelIndex target(index);
+  const auto order = view->sortOrder();
+  const auto original = info.toWeakRef();
+  ModListGlobalContextMenu::addInsertActions(menu, view, info, index, [=] {
+    return target.isValid() && target == index && selected() == index &&
+           view->sortOrder() == order && index.data(ModList::IndexRole) == QVariant(id) &&
+           id < ModInfo::getNumMods() && ModInfo::getByIndex(id) == original.toStrongRef();
+  });
 }
 
 void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
@@ -159,10 +229,7 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
     }
   } else {
     addMenuSection(this, tr("Add to list"));
-    QAction* installAction = addAction(tr("Install mod..."), [=]() {
-      view->actions().installMod();
-    });
-    installAction->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/install.svg"));
+    addInstallAction(this, view);
     QAction* createAction = addAction(tr("Create empty mod"), [=]() {
       view->actions().createEmptyMod();
     });
@@ -200,14 +267,13 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
   disableAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/disable.svg"));
 
   addMenuSection(this, tr("Maintenance"));
-  QAction* updatesAction = addAction(tr("Check for updates"), [=]() {
-    view->actions().checkModsForUpdates();
+  auto* review = addAction(tr("Reposition legacy mods…"), view, [view] {
+    view->actions().reviewLegacyMods();
   });
-  updatesAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/update-check.svg"));
-  QAction* categoriesAction = addAction(tr("Auto assign categories"), [=]() {
-    view->actions().assignCategories();
-  });
-  categoriesAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/categories.svg"));
+  review->setObjectName(QStringLiteral("reviewLegacyMods"));
+  review->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/separator.svg"));
+  review->setEnabled(core.currentProfile() != nullptr);
+  addMaintenanceActions(this, view);
   // a lambda: the action's checked state (false) would be refresh(saveChanges)
   // and a change still waiting to be written would be read back from disk
   QAction* refreshAction = addAction(tr("Refresh"), &core, [&core] {
@@ -243,7 +309,7 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
       QAction* deleteBackupAction = addAction(tr("Delete mod list backup…"));
       deleteBackupAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"));
       deleteBackupAction->setToolTip(
-          tr("Choose and permanently delete a saved mod list backup."));
+          tr("Choose a saved mod list backup and send it to the Recycle Bin."));
       connect(deleteBackupAction, &QAction::triggered, this,
               [this] { m_ProfileBackupRemoval(); });
     }
@@ -274,7 +340,7 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
           addAction(tr("Delete plugin order backup…"));
       deleteBackupAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"));
       deleteBackupAction->setToolTip(
-          tr("Choose and permanently delete a saved plugin load order."));
+          tr("Choose a saved plugin load order and send it to the Recycle Bin."));
       connect(deleteBackupAction, &QAction::triggered, this,
               [this] { m_LoadOrderBackupRemoval(); });
     }
@@ -375,8 +441,21 @@ void ModListPrimaryCategoryMenu::populate(const CategoryFactory* factory,
                                           ModInfo::Ptr mod)
 {
   clear();
-  const std::set<int>& categories = mod->getCategories();
-  for (int categoryID : categories) {
+  // MO2 Revamped: from A to Z, not by the categories' numbers; one whose name
+  // can't be read goes first and is logged below
+  std::vector<std::pair<QString, int>> categories;
+  for (int categoryID : mod->getCategories()) {
+    QString name;
+    try {
+      name = factory->getCategoryName(factory->getCategoryIndex(categoryID));
+    } catch (const std::exception&) {
+    }
+    categories.emplace_back(std::move(name), categoryID);
+  }
+  std::stable_sort(categories.begin(), categories.end(), [](const auto& a, const auto& b) {
+    return a.first.localeAwareCompare(b.first) < 0;
+  });
+  for (const auto& [name, categoryID] : categories) {
     int catIdx            = factory->getCategoryIndex(categoryID);
     QWidgetAction* action = new QWidgetAction(this);
     try {
@@ -722,18 +801,13 @@ void ModListContextMenu::addColorActions(ModInfo::Ptr mod)
 
 QString ModListContextMenu::downloadPath(ModInfo::Ptr mod) const
 {
-  // the same lookup Reinstall uses: an absolute path that still exists, else
-  // the file name in the downloads folder
-  const QString file = mod->installationFile();
-  if (file.isEmpty()) {
-    return {};
+  const auto resolved = ReinstallArchive::resolve(*mod, *m_core.downloadManager());
+  if (!resolved.isEmpty() || mod->installationFile().isEmpty()) {
+    return resolved;
   }
-  const QFileInfo info(file);
-  if (info.isAbsolute() && info.exists()) {
-    return file;
-  }
-  return m_core.downloadManager()->getOutputDirectory() + "/" +
-         (info.isAbsolute() ? info.fileName() : file);
+  // Keep the original archive name available for copying even if it is missing.
+  return QDir(m_core.downloadManager()->getOutputDirectory())
+      .filePath(QFileInfo(mod->installationFile()).fileName());
 }
 
 void ModListContextMenu::addFolderActions(ModInfo::Ptr mod)

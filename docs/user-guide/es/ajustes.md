@@ -85,6 +85,11 @@ Grandes), **Estilo de los botones de la barra de herramientas** (Solo iconos,
 Solo texto, Iconos y texto), **Mostrar barra de estado** y **Mostrar panel de
 registro**.
 
+Activa **Todos los mods** para buscar actualizaciones o asignar categorías.
+Con **Añadir a la lista** puedes insertar un mod o separador en la fila elegida.
+Ordena por prioridad y selecciona un solo mod o separador. Cada instancia
+conserva tus dos preferencias por separado. Ambos menús vienen ocultos.
+
 ### Colores de resaltado
 
 **Colores de resaltado de mods y plugins** fija los colores de los conflictos;
@@ -108,9 +113,10 @@ las carpetas deben admitir escritura.
 
 ## Nexus
 
-- **Introducir la clave API manualmente** conecta tu cuenta en la beta 21.
-  El inicio de sesión desde el navegador no está habilitado en esta versión.
-  Para quitar la cuenta, usa la opción de desconexión.
+- Usa **Introducir la clave de API manualmente** para vincular tu cuenta.
+  En esta versión el inicio de sesión desde el navegador no está disponible.
+  Desconéctate de Nexus para quitar la vinculación.
+- La cuenta enlazada y su **Uso de solicitudes de API** (diario y por hora).
 - **Registrar MO2 para los enlaces de descarga de Nexus** hace que los botones
   **Mod manager download** de Nexus envíen los archivos a este MO2.
 - Las acciones de recomendar y seguir mods, la correspondencia de categorías de
@@ -149,6 +155,9 @@ Ajustes para casos con problemas:
 - **Mantener activos los archivos principales del juego**, **Comprobar
   conflictos dentro de los archivos comprimidos (experimental)** y **Mantener
   MO2 bloqueado mientras se ejecuta un programa**.
+- **Poner los mods en las carpetas del juego de verdad** (Baldur's Gate 3,
+  activado de serie; Cyberpunk 2077, desactivado de serie). Desactivado, el juego
+  arranca con el sistema de archivos virtual de MO2.
 - Ajustes de inicio de Steam (usuario y App ID) para juegos que necesitan Steam
   para arrancar.
 - **Usar modo sin conexión**, **Usar el proxy HTTP del sistema** y **Usar

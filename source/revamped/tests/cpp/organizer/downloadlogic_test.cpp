@@ -214,8 +214,6 @@ void testStates()
   CHECK(!alreadyComplete(100, 100, true, false, S::STATE_PAUSED));
   CHECK(!alreadyComplete(100, 100, true, true, S::STATE_ERROR));
 
-  CHECK(isInProgress(S::STATE_STARTED) && isInProgress(S::STATE_PAUSED) &&
-        !isInProgress(S::STATE_READY) && !isInProgress(S::STATE_INSTALLED));
   CHECK(isFetching(S::STATE_STARTED) && isFetching(S::STATE_PAUSING) &&
         !isFetching(S::STATE_CANCELED) && !isFetching(S::STATE_PAUSED) &&
         !isFetching(S::STATE_ERROR) && isFetching(S::STATE_FETCHINGMODINFO) &&

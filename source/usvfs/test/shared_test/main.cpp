@@ -9,6 +9,8 @@
 #include <spdlog/sinks/stdout_sinks.h>
 #include <wildcard.h>
 #include <windows_sane.h>
+#include <AclAPI.h>
+#include <ShlObj.h>
 
 #define PRIVATE public
 #include <directory_tree.h>
@@ -677,6 +679,34 @@ TEST(ShmLoggerTest, OneInstanceAtATime)
   EXPECT_THROW(SHMLogger::create("shared_test_logger_2"), std::runtime_error);
   EXPECT_THROW(SHMLogger::open("shared_test_logger"), std::runtime_error);
 
+  // the user has rights of their own on it, not only as an administrator
+  PWSTR data = nullptr;
+  ASSERT_EQ(S_OK, ::SHGetKnownFolderPath(FOLDERID_ProgramData, 0, nullptr, &data));
+  const std::wstring queue = std::wstring(data) + L"\\USVFS\\__shm_sink_shared_test_logger";
+  ::CoTaskMemFree(data);
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  PACL access                     = nullptr;
+  ASSERT_EQ(static_cast<DWORD>(ERROR_SUCCESS),
+            ::GetNamedSecurityInfoW(queue.c_str(), SE_FILE_OBJECT,
+                                    DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                                    &access, nullptr, &descriptor));
+  HANDLE token = nullptr;
+  ASSERT_TRUE(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token));
+  alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+  DWORD size = 0;
+  ASSERT_TRUE(::GetTokenInformation(token, TokenUser, user, sizeof(user), &size));
+  ::CloseHandle(token);
+  bool full = false;
+  for (DWORD i = 0; i < access->AceCount; ++i) {
+    ACCESS_ALLOWED_ACE* ace = nullptr;
+    ASSERT_TRUE(::GetAce(access, i, reinterpret_cast<void**>(&ace)));
+    full = full || (ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+                    ace->Mask == FILE_ALL_ACCESS &&
+                    ::EqualSid(&ace->SidStart, reinterpret_cast<TOKEN_USER*>(user)->User.Sid));
+  }
+  EXPECT_TRUE(full);
+  ::LocalFree(descriptor);
+
   // a sink that sends to it, and reading what it sent
   auto sink = spdlog::create<usvfs::sinks::shm_sink>("shm_sink_test", "shared_test_logger");
   sink->info("a message through the queue");
@@ -1116,6 +1146,30 @@ TEST(WinApiTest, SectionRangeOfAModuleWithoutCode)
   // from the lowest section to the end of the highest
   EXPECT_EQ(base + 0x1000, range.first);
   EXPECT_EQ(base + 0x3000, range.second);
+}
+
+// what one process adds after another one moved the tree to a bigger block goes to the
+// new block, not to the abandoned one
+TEST(DirectoryTreeTest, AddingAfterAnotherProcessMovedTheTree)
+{
+  ContainerType first("treetest_moved", 64 * 1024);
+  ContainerType second(first.shmName(), 64 * 1024);
+  const std::string block = first.shmName();
+  for (int i = 0; first.shmName() == block && i < 100000; ++i) {
+    first.addFile(LR"(C:\grow\)" + std::to_wstring(i), i);
+  }
+  ASSERT_NE(block, first.shmName());
+  ASSERT_EQ(block, second.shmName());
+  second.addFile(LR"(C:\late\file)", 7);
+  EXPECT_EQ(first.shmName(), second.shmName());
+  EXPECT_NE(nullptr, first->findNode(LR"(C:\late\file)").get());
+
+  const std::string next = first.shmName();
+  for (int i = 0; first.shmName() == next && i < 100000; ++i) {
+    first.addFile(LR"(C:\more\)" + std::to_wstring(i), i);
+  }
+  second.addDirectory(LR"(C:\late\folder)", 8);
+  EXPECT_NE(nullptr, first->findNode(LR"(C:\late\folder)").get());
 }
 
 int main(int argc, char** argv)

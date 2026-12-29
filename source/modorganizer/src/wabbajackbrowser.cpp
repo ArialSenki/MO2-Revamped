@@ -508,12 +508,11 @@ void ListBrowser::galleryDone(int generation)
   }
   m_refresh->setEnabled(true);
   if (m_collected.isEmpty()) {
-    if (m_entries.empty()) {
-      m_status->setText(!m_indexError.isEmpty()
-                            ? m_indexError
-                            : tr("Wabbajack's gallery can't be read right now. Try Refresh "
-                                 "in a while."));
-    }
+    // the lists shown before stay
+    m_status->setText(!m_indexError.isEmpty()
+                          ? m_indexError
+                          : tr("Wabbajack's gallery can't be read right now. Try Refresh "
+                               "in a while."));
     return;
   }
   // kept for the next hour, when every repository answered: one missing comes

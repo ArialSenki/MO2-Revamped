@@ -85,6 +85,13 @@ def tr(text: str) -> str:
     return QApplication.translate("RevampedBAINWizard", text)
 
 
+def game_version(game: mobase.IPluginGame) -> str | None:
+    """The installed game's version (version() is the MO2 plugin's), None when
+    MO2 can't read it."""
+    version = game.gameVersion()
+    return None if not version or set(version) <= {"0", "."} else version
+
+
 def check_version(
     context: WizardRequireVersionsContext[WizardRunnerState],
     organizer: mobase.IOrganizer,
@@ -96,7 +103,10 @@ def check_version(
 
     game_ok = True
     if context.game_version:
-        game_ok = mobase.VersionInfo(context.game_version) <= game.version()
+        have = game_version(game)
+        game_ok = have is not None and (
+            mobase.VersionInfo(context.game_version) <= mobase.VersionInfo(have)
+        )
 
     se_ok = True
     if context.script_extender_version:
@@ -392,9 +402,7 @@ class RequiresPage(Page):
         game_ok, se_ok, _, _ = check_version(context, organizer)
 
         # a version MO2 can't read (None) is shown as one it can't check
-        game_have: str | None = game.version().canonicalString()
-        if not game_have or set(game_have) <= {"0", "."}:
-            game_have = None
+        game_have = game_version(game)
         se = organizer.gameFeatures().gameFeature(mobase.ScriptExtender)
         se_have: str | None
         if se is None:

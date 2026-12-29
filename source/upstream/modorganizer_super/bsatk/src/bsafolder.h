@@ -66,27 +66,11 @@ public:
    */
   unsigned int getNumFiles() const { return static_cast<unsigned int>(m_Files.size()); }
   /**
-   * @return the number of files in this folder and subfolder
-   */
-  unsigned int countFiles() const;
-  /**
    * @param index index of a file in this folder
    * @return a descriptor for the file
    * @throw out_of_range this will throw an exception if the index is invalid
    */
   const File::Ptr getFile(unsigned int index) const;
-  /**
-   * adds a new file to the folder
-   * @param file the new file to add
-   */
-  void addFile(const File::Ptr& file) { m_Files.push_back(file); }
-  /**
-   * add an empty folder as a subfolder to this one.
-   * @param folderName name of the new folder
-   * @return pointer to the new folder
-   * @note this folder will not be written to the bsa if it has no content
-   */
-  Folder::Ptr addFolder(const std::string& folderName);
 
 private:
   /**
@@ -153,9 +137,6 @@ private:
 
   bool resolveFileNames(std::fstream& file, bool testHashes);
 
-  void writeHeader(std::fstream& file) const;
-  void writeData(std::fstream& file, BSAULong fileNamesLength) const;
-  EErrorCode writeFileData(std::fstream& sourceFile, std::fstream& targetFile) const;
   void collectFolders(std::vector<Folder::Ptr>& folderList) const;
   void collectFiles(std::vector<File::Ptr>& fileList) const;
 
@@ -168,7 +149,6 @@ private:
   std::vector<Folder::Ptr> m_SubFolders;
   std::vector<File::Ptr> m_Files;
 
-  mutable BSAULong m_OffsetWrite;
 };
 
 }  // namespace BSA

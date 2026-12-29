@@ -43,7 +43,7 @@ bool extenderRuntimeMissing(const BethesdaGame* game, QString* expected)
     return false;
   }
   const auto extender = organizer->gameFeatures()->gameFeature<MOBase::ScriptExtender>();
-  if (extender == nullptr || !extender->isInstalled()) {
+  if (extender == nullptr) {
     return false;
   }
   const QString version = joinedVersion(game->gameVersion(), 3, "_");
@@ -57,18 +57,25 @@ bool extenderRuntimeMissing(const BethesdaGame* game, QString* expected)
   if (game->gameDirectory().exists(runtime)) {
     return false;
   }
-  // an active mod's Root/ folder puts it in the game folder at launch
+  // an active mod's Root/ folder puts it in the game folder at launch, and the
+  // whole extender when it was installed as a mod
+  bool installed             = extender->isInstalled();
   MOBase::IModList* mods = organizer->modList();
   for (const QString& name : mods->allModsByProfilePriority()) {
     if ((mods->state(name) & MOBase::IModList::STATE_ACTIVE) == 0) {
       continue;
     }
     const MOBase::IModInterface* mod = mods->getMod(name);
-    if (mod != nullptr && QFileInfo::exists(mod->absolutePath() + "/Root/" + runtime)) {
+    if (mod == nullptr) {
+      continue;
+    }
+    const QString root = mod->absolutePath() + "/Root/";
+    if (QFileInfo::exists(root + runtime)) {
       return false;
     }
+    installed = installed || QFileInfo(root + extender->loaderName()).isFile();
   }
-  return true;
+  return installed;
 }
 
 bool addressLibraryMissing(const BethesdaGame* game, QString* expected)

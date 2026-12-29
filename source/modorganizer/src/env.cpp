@@ -904,23 +904,6 @@ CoreDumpTypes coreDumpTypeFromString(const std::string& s)
     return env::CoreDumpTypes::Mini;
 }
 
-std::string toString(CoreDumpTypes type)
-{
-  switch (type) {
-  case CoreDumpTypes::Mini:
-    return "mini";
-
-  case CoreDumpTypes::Data:
-    return "data";
-
-  case CoreDumpTypes::Full:
-    return "full";
-
-  default:
-    return "?";
-  }
-}
-
 bool createMiniDump(const wchar_t* dir, HANDLE process, CoreDumpTypes type,
                     _EXCEPTION_POINTERS* exceptionPointers = nullptr)
 {

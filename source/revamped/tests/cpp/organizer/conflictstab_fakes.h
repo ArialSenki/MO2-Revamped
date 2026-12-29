@@ -57,6 +57,7 @@ class PluginContainer
 {
 public:
   QStringList previews;
+  QStringList archivePreviews;
 };
 
 class ProcessRunner

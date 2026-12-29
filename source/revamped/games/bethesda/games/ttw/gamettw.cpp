@@ -60,7 +60,21 @@ namespace
       {u"enable_loot_sorting",
        QT_TRANSLATE_NOOP("GameFalloutTTW", "Allow sorting plugins with LOOT (the Tale of Two "
                                            "Wastelands guides advise against it)"),
-       false}};
+       false},
+      {u"memory_patch_check",
+       QT_TRANSLATE_NOOP("GameFalloutTTW", "Warn when the game can only use 2 GB of memory (no 4 GB "
+                                          "patch)"),
+       true}};
+
+  constexpr MemoryProblemTexts MemoryTexts{
+      QT_TRANSLATE_NOOP("GameFalloutTTW", "The game can only use 2 GB of memory"),
+      QT_TRANSLATE_NOOP("GameFalloutTTW",
+                        "<p>%1 doesn't have the 4 GB patch, so the game closes by itself "
+                        "once it needs more than 2 GB, which happens often with mods.</p>"
+                        "<p>Get the 4GB Patcher for New Vegas from Nexus and run it once "
+                        "on the game's folder.</p>"
+                        "<p>This warning can be turned off in Settings, Plugins, in this "
+                        "game's plugin (memory_patch_check).</p>")};
 
   constexpr GameDefinition Ttw{
       .pluginName          = u"Fallout TTW Support Plugin",
@@ -128,7 +142,26 @@ namespace
       .settings    = Settings};
 }  // namespace
 
-TtwGame::TtwGame() : BethesdaGame(Ttw) {}
+TtwGame::TtwGame()
+    : BethesdaGame(Ttw), m_MemoryDiagnose(this, ProblemMemory, MemoryTexts)
+{}
+
+std::vector<unsigned int> TtwGame::activeProblems() const
+{
+  std::vector<unsigned int> problems;
+  m_MemoryDiagnose.addActiveProblems(problems);
+  return problems;
+}
+
+QString TtwGame::shortDescription(unsigned int key) const
+{
+  return m_MemoryDiagnose.shortDescription(key);
+}
+
+QString TtwGame::fullDescription(unsigned int key) const
+{
+  return m_MemoryDiagnose.fullDescription(key);
+}
 
 QString TtwGame::displayGameName() const
 {

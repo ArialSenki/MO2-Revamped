@@ -8,6 +8,7 @@
 #include "../fault_seam.h"
 
 #include "installtest_kit.h"
+#include "archivebudget.h"
 #include "questionboxmemory.h"
 #include "installslots.h"
 #include "shared/util.h"
@@ -69,8 +70,17 @@ bool logged(const char* text)
 
 HANDLE hold(const QString& path)
 {
-  return CreateFileW(path.toStdWString().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
-                     FILE_ATTRIBUTE_NORMAL, nullptr);
+  // an antivirus may still be looking at a file just written
+  HANDLE h = INVALID_HANDLE_VALUE;
+  for (int i = 0; i < 100 && h == INVALID_HANDLE_VALUE; ++i) {
+    h = CreateFileW(path.toStdWString().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+      ::Sleep(50);
+    }
+  }
+  CHECK(h != INVALID_HANDLE_VALUE);
+  return h;
 }
 
 // the rights of a file or folder, as an SDDL list
@@ -512,6 +522,33 @@ void testCollectionLayout()
 }
 
 // ---------------------------------------------------------------------------------------------
+// A FOMOD inside a single wrapper must still have one wrapper when the ZIP
+// spells the same folder differently in the XML and variant paths.
+void testMixedCaseFomodArchive()
+{
+  Env e("im-mixed-case-fomod");
+  const auto zip = e.zip("Mixed.zip", {{"Package/fomod/ModuleConfig.xml", "<config/>"},
+                                        {"package/variants/One.esp", "first"},
+                                        {"PACKAGE/VARIANTS/Two.esp", "second"}});
+  e.simple.m_Do = [&](GuessedValue<QString>&, std::shared_ptr<MOBase::IFileTree>& tree) {
+    CHECK(tree->size() == 1 && tree->at(0)->isDir());
+    const auto xml = tree->find("package/FOMOD/ModuleConfig.xml");
+    const auto one = tree->find("package/variants/One.esp");
+    const auto two = tree->find("package/variants/Two.esp");
+    CHECK(xml && one && two);
+    if (!xml || !one || !two) {
+      return;
+    }
+    CHECK(e.read(e.mgr->extractFile(xml, true)) == "<config/>");
+    auto selection = tree->createOrphanTree();
+    CHECK(selection->copy(two, "Chosen.esp") != nullptr);
+    tree = std::move(selection);
+  };
+  CHECK(ok(e.install(zip, "Mixed")));
+  CHECK(e.read(e.mod("Mixed/Chosen.esp")) == "second");
+  CHECK(!exists(e.mod("Mixed/Package")));
+}
+
 // installers that extract and create files themselves
 void testInstallerExtracts()
 {
@@ -607,8 +644,19 @@ void testExtraction()
     CHECK(QString(ex.what()).contains("cannot create file"));
   }
   CHECK(thrown);
-  // the same with the disk full: said so, with the drive to free space on, and no mod
-  // is left half made
+  // The reserve stops extraction before a write fails. A wizard can
+  // select the same entry for more than one output. Count all copies.
+  {
+    using Budget = Revamped::ExtractionBudget;
+    Budget limited(Budget::reserve + 8192);
+    CHECK(limited.admit(4096, 2));
+    CHECK(!limited.admit(1, 1));
+    Budget big(1LL << 40);
+    CHECK(!big.admit(UINT64_MAX, 2));
+    CHECK(!big.admit(Budget::limit, 2));
+    CHECK(big.admit(Budget::limit, 1));
+  }
+  // With only 1 MiB free, reject before extraction and leave no partial mod.
   {
     faultseam::FailImport<BOOL, LPCWSTR, PULARGE_INTEGER, PULARGE_INTEGER, PULARGE_INTEGER>
         space("GetDiskFreeSpaceExW", L"Qt6Core.dll", TRUE, 0,
@@ -629,7 +677,7 @@ void testExtraction()
       g.install(g.zip("Full.zip", simpleFiles()), "Full");
     } catch (const MOBase::MyException& ex) {
       thrown = true;
-      CHECK(QString(ex.what()).contains("the disk is full"));
+      CHECK(QString(ex.what()).contains("Not enough free space or extraction limit exceeded"));
     }
     CHECK(thrown && space.failed() > 0);
     CHECK(!exists(g.mod("Full")));
@@ -829,6 +877,53 @@ void testOverwrite()
   CHECK(e.mgr->testOverwrite(again) && QString(again) == "Zed");
   CHECK(e.host.asked.size() == 1 && e.host.asked[0].problem.isEmpty());
   e.mgr->removeUnfinishedNewMod();
+}
+
+void testIncompleteZip()
+{
+  Env e("im-incomplete-zip");
+  makeInstalled(e, "Library", "[General]\nversion=1.1.0.0\n");
+  write(e.mod("Library/PAK_FILES/Library.pak"), "old");
+  const auto archive = e.zip("Partial.ZIP", {{"Library.pak", "new"}, {"Missing.pak", "second"}});
+  auto bytes = e.read(archive);
+  const auto second = bytes.indexOf("PK\x03\x04", 4);
+  CHECK(second > 0);
+  e.mgr->setApprovedReplacements({"Library"});
+  for (const auto& partial : {bytes.left(second), bytes.chopped(1)}) {
+    write(archive, partial);
+    CHECK(e.install(archive, "Library").result() == R::RESULT_FAILED);
+    CHECK(e.read(e.mod("Library/PAK_FILES/Library.pak")) == "old");
+    CHECK(exists(e.mod("Library/old.txt")));
+    CHECK(e.meta("Library", "version").toString() == "1.1.0.0");
+  }
+  // The longest legal comment, with a second signature inside it.
+  bytes.chop(2);
+  bytes.append("\xff\xff", 2);
+  bytes.append(QByteArray(65531, 'x'));
+  bytes.append("PK\x05\x06", 4);
+  write(archive, bytes);
+  CHECK(ok(e.install(archive, "Complete")));
+  CHECK(e.read(e.mod("Complete/Missing.pak")) == "second");
+}
+
+// Collection downloads can have a Nexus file ID but no version or parseable name.
+void testReplaceCollectionArchive()
+{
+  Env e("im-collection-version");
+  makeInstalled(e, "Library",
+                "[General]\ngameName=baldursgate3\nmodid=9832\nversion=1.1.0.0\n"
+                "installationFile=Original.zip\n[installedFiles]\nsize=1\n"
+                "1\\modid=9832\n1\\fileid=78079\n");
+  write(e.mod("Library/PAK_FILES/Library.pak"), "old");
+  const auto a = e.zip("Renamed.zip", {{"Library.pak", "new"}});
+  write(a + ".meta", "[General]\ngameName=baldursgate3\nmodID=9832\nfileID=78079\n");
+  e.mgr->setApprovedReplacements({"Library"});
+  const auto r = e.install(a, "Library", 9832);
+  CHECK(ok(r) && r.replaced());
+  CHECK(!exists(e.mod("Library/old.txt")));
+  CHECK(e.read(e.mod("Library/PAK_FILES/Library.pak")) == "new");
+  CHECK(!exists(e.mod("Library/Library.pak")));
+  CHECK(e.meta("Library", "version").toString() == "1.1.0.0");
 }
 
 void testReplace()
@@ -1113,6 +1208,35 @@ void testMergeLeftovers()
   const auto found2 = e.mgr->mergeLeftovers();
   CHECK(found2.size() == 1 && !e.mgr->finishMerge(found2[0]));
   CHECK(logged("stopped at"));
+}
+
+// the list of a merge's files goes before the files: while it can't, all of it stays
+void testMergePlanGoesFirst()
+{
+  Env e("im-merge9");
+  write(e.mod("Old Mod/old.txt"), "old");
+  const QString slot = QDir::cleanPath(e.root + "/.mo2-merging/1");
+  const QString plan = slot + "/" + InstallSlots::MergePlanName;
+  write(slot + "/new/old.txt", "new");
+  InstallSlots::writeManifest(slot, InstallSlots::MergeManifestName, e.mods, "Old Mod");
+  write(plan, "old.txt\n");
+  const auto found = e.mgr->mergeLeftovers();
+  CHECK(found.size() == 1);
+  // readable, but not to be deleted
+  const HANDLE h = ::CreateFileW(QDir::toNativeSeparators(plan).toStdWString().c_str(),
+                                 GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+  CHECK(h != INVALID_HANDLE_VALUE);
+  CHECK(!found.empty() && e.mgr->finishMerge(found[0]));
+  CHECK(e.read(e.mod("Old Mod/old.txt")) == "new");
+  CHECK(logged("the files of a merge could not be removed"));
+  ::CloseHandle(h);
+  CHECK(e.read(slot + "/old/old.txt") == "old");
+  // asked again: it can still be undone
+  CHECK(e.mgr->mergeLeftovers().size() == 1);
+  CHECK(e.mgr->undoMerge(found[0]));
+  CHECK(e.read(e.mod("Old Mod/old.txt")) == "old");
+  CHECK(!exists(slot) && e.mgr->mergeLeftovers().empty());
 }
 
 // the values meant for meta.ini can't be kept beside the merge: said in the log, and the
@@ -1671,14 +1795,45 @@ void testScriptExtender()
   };
   CHECK(a.install(a.zip("Pack3.zip", files), "Pack3") && a.simple.m_Installs == 3);
   a.host.detect = layoutOf;
-  // the user wants it as a regular mod
-  a.host.extenderChoices = {Choice::RegularMod};
-  CHECK(a.install(a.zip("Pack4.zip", files), "Pack4") && a.simple.m_Installs == 4);
-  CHECK(logged("installed as a regular mod"));
-  // or nothing
+  // nothing
   a.host.extenderChoices = {Choice::Cancel};
   CHECK(a.install(a.zip("Pack5.zip", files), "Pack5").result() == R::RESULT_CANCELED);
-  CHECK(a.simple.m_Installs == 4);
+  CHECK(a.simple.m_Installs == 3);
+
+  // all in one mod: the loader and DLLs in its Root folder, nothing in the game's
+  Env m("im-se-mod");
+  setup(m);
+  m.host.extenderChoices = {Choice::Mod};
+  const auto asMod       = m.install(m.zip("skse64_2_02_06.zip", files));
+  CHECK(asMod && asMod.name() == "SKSE64");
+  CHECK(exists(m.mod("SKSE64/Root/skse64_loader.exe")));
+  CHECK(exists(m.mod("SKSE64/Root/skse64_1_6_1170.dll")));
+  CHECK(exists(m.mod("SKSE64/Scripts/x.pex")) && !exists(m.mod("SKSE64/Data")));
+  CHECK(!exists(m.mod("SKSE64/skse64_loader.exe")));
+  CHECK(m.meta("SKSE64", "validated").toBool());
+  CHECK(m.host.copied.isEmpty() && m.host.records.empty() && m.host.steps.empty());
+  CHECK(QDir(m.host.extenderDir).isEmpty());
+  // an archive of only the loader
+  Env n("im-se-mod-noscripts");
+  setup(n);
+  n.host.extenderChoices = {Choice::Mod};
+  CHECK(ok(n.install(n.zip("skse.zip", {{"skse64_loader.exe", "loader"}, {"readme.txt", "r"}}))));
+  CHECK(exists(n.mod("SKSE64/Root/skse64_loader.exe")) && !exists(n.mod("SKSE64/readme.txt")));
+  // refused, and a data folder that isn't the archive's
+  Env o("im-se-mod-refused");
+  setup(o);
+  makeInstalled(o, "SKSE64");
+  o.host.extenderChoices = {Choice::Mod};
+  CHECK(o.install(o.zip("skse.zip", files)).result() == R::RESULT_CANCELED);
+  Env p("im-se-mod-foreign");
+  setup(p);
+  p.host.extenderChoices = {Choice::Mod};
+  p.host.detect          = [&](std::shared_ptr<MOBase::IFileTree> tree) {
+    auto l  = layoutOf(tree);
+    l->data = std::make_shared<PlainTree>(nullptr, QString());
+    return l;
+  };
+  CHECK(p.install(p.zip("skse.zip", files)).result() == R::RESULT_FAILED);
 
   // the loader and DLLs into the game folder, the scripts as a mod
   Env b("im-se-game");
@@ -1790,14 +1945,18 @@ int main(int argc, char** argv)
   run("testInstallers", testInstallers);
   run("testCustom", testCustom);
   run("testCollectionLayout", testCollectionLayout);
+  run("testMixedCaseFomodArchive", testMixedCaseFomodArchive);
   run("testInstallerExtracts", testInstallerExtracts);
   run("testExtraction", testExtraction);
   run("testOverwrite", testOverwrite);
+  run("testIncompleteZip", testIncompleteZip);
+  run("testReplaceCollectionArchive", testReplaceCollectionArchive);
   run("testReplace", testReplace);
   run("testReplaceFailures", testReplaceFailures);
   run("testMergeInstall", testMergeInstall);
   run("testMergeLeftovers", testMergeLeftovers);
   run("testMergeFinishMeta", testMergeFinishMeta);
+  run("testMergePlanGoesFirst", testMergePlanGoesFirst);
   run("testMergeMetaUnwritable", testMergeMetaUnwritable);
   run("testInstallFailures", testInstallFailures);
   run("testPasswords", testPasswords);

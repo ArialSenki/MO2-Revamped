@@ -362,7 +362,11 @@ class WizardExpressionVisitor:
         txt = self.BAD_ESCAPE_SEQUENCE.sub("", txt)
 
         # Replace escape sequences by Python escape sequences:
-        txt = codecs.decode(txt, "unicode_escape")
+        # MO2 Revamped: "unicode_escape" reads Latin-1, so other letters go as
+        # escapes too (they came out garbled)
+        txt = codecs.decode(
+            txt.encode("latin-1", "backslashreplace"), "unicode_escape"
+        )
 
         return Value(txt)
 

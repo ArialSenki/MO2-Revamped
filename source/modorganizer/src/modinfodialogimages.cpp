@@ -784,25 +784,15 @@ bool ThumbnailsWidget::event(QEvent* e)
   return QWidget::event(e);
 }
 
-ScalableImage::ScalableImage(QString path) : m_path(std::move(path)), m_border(1)
+ScalableImage::ScalableImage() : m_border(1)
 {
   auto sp = sizePolicy();
   sp.setHeightForWidth(true);
   setSizePolicy(sp);
 }
 
-void ScalableImage::setImage(const QString& path)
-{
-  m_path     = path;
-  m_original = {};
-  m_scaled   = {};
-
-  update();
-}
-
 void ScalableImage::setImage(QImage image)
 {
-  m_path.clear();
   m_original = std::move(image);
   m_scaled   = {};
 
@@ -833,18 +823,7 @@ void ScalableImage::setColors(const QColor& border, const QColor& background)
 void ScalableImage::paintEvent(QPaintEvent* e)
 {
   if (m_original.isNull()) {
-    if (m_path.isNull()) {
-      return;
-    }
-
-    // MO2 Revamped: as its extension says, never SVG (see restrictImageReader)
-    QImageReader reader(m_path);
-    restrictPicture(reader);
-    m_original = reader.read();
-
-    if (m_original.isNull()) {
-      return;
-    }
+    return;
   }
 
   const QRect widgetRect = rect();

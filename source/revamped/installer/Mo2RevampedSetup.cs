@@ -39,8 +39,17 @@ namespace Mo2RevampedSetup
     {
         public string TargetDirectory { get; set; }
         public string BackupDirectory { get; set; }
+        // After losing a record, a later successful update still cannot tell
+        // which edits were in its predecessors. Rotate only the named copy.
+        public bool HasUnidentifiedBackups { get; set; }
+        // This update found differing live files but no trusted reference.
+        // Nobody can distinguish a local edit from a previous release here.
+        public bool BackupNeedsReview { get; set; }
         public string Status { get; set; }
         public string Version { get; set; }
+        // Unlike a legacy inventory with no version field, a rollback can
+        // explicitly know that Windows may still list the discarded release.
+        public bool RestoredVersionUnknown { get; set; }
         public string InstalledAt { get; set; }
         public List<InstallFileState> Files { get; set; }
         public List<string> ShortcutPaths { get; set; }
@@ -75,6 +84,13 @@ namespace Mo2RevampedSetup
         public bool ExistedBefore { get; set; }
         public string InstalledSha256 { get; set; }
         public string OriginalSha256 { get; set; }
+        // A replaced local edit has three different hashes: the new package,
+        // the bytes in the backup and the package before the edit. Only the
+        // last one belongs in the restored program's inventory.
+        public string PreviousInstalledSha256 { get; set; }
+        // A newly shipped path may already contain a local file that was
+        // never in the earlier package. It has no earlier package hash.
+        public bool ReplacedUntrackedFile { get; set; }
         public bool IsPortableMarker { get; set; }
         public bool IsUserData { get; set; }
         // Installed by an earlier MO2 Revamped setup (kept across updates):
@@ -141,6 +157,7 @@ namespace Mo2RevampedSetup
             const uint LoadLibrarySearchSystem32 = 0x00000800;
             try { SetDefaultDllDirectories(LoadLibrarySearchSystem32); }
             catch (EntryPointNotFoundException) { }
+            if (WineHost.MissingSystemImports(args)) { Environment.Exit(3); return; }
             // what this process and its helpers start must never hold the
             // folder being removed (a double-clicked unins000.exe starts in
             // it): Windows can't delete a folder that is a current directory
@@ -186,6 +203,7 @@ namespace Mo2RevampedSetup
         // it worked, with something the user should read (a missing
         // shortcut, a link left behind): "Close when finished" waits for them
         public bool HasWarnings;
+        public bool MissingVcRuntime;
         // an uninstall's program files kept because they changed after the
         // installation: the window offers to remove them too
         public int ModifiedProgramFiles;
@@ -407,7 +425,7 @@ namespace Mo2RevampedSetup
         internal static Func<string, Process[]> ProcessesNamed = Process.GetProcessesByName;
         internal static Func<bool> ElevatedProcess = IsElevatedProcess;
         internal static Func<int, string> SessionText = WindowsSessionText;
-        // the running uninstaller's file goes (or comes back) once it exits: a helper, or Windows at the next start
+        // Fallback for an uninstaller still in use (overridden by tests).
         internal static Func<string, string, string, string, bool> ScheduleRunningUninstaller = ScheduleWithWindows;
         // the package list this setup carries (the uninstallers carry none)
         internal static Func<bool, PayloadManifest> PackageManifest = ReadManifest;
@@ -547,7 +565,10 @@ namespace Mo2RevampedSetup
         private const RegistryHive UninstallHive = RegistryHive.CurrentUser;
         private const string UninstallKeyRoot = "Software\\MO2 Revamped Installer Test\\Uninstall\\";
 #else
-        private const RegistryHive UninstallHive = RegistryHive.LocalMachine;
+        private static RegistryHive UninstallHive
+        {
+            get { return WineHost.NativeWine ? RegistryHive.CurrentUser : RegistryHive.LocalMachine; }
+        }
         private const string UninstallKeyRoot = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\";
 #endif
         private const string PayloadZipResource = "Mo2RevampedSetup.payload.zip";
@@ -575,8 +596,9 @@ namespace Mo2RevampedSetup
                 string problem = InstallTargetProblem(request.TargetDirectory);
                 if (problem != null) throw new InvalidOperationException(problem);
             }
-            // the installation's own path may be a link the user made; below it none is followed (see SafeFiles)
-            SafeFiles.Trust(request.TargetDirectory);
+            if (!WineHost.NativeWine && !SafeFiles.Active)
+                throw new InvalidOperationException("Windows could not verify file handles.");
+            SafeFiles.CheckPath(request.TargetDirectory);
             System.Threading.Mutex gate = null;
             try
             {
@@ -612,7 +634,7 @@ namespace Mo2RevampedSetup
 #if ELDENRING_ONLY_INSTALLER
             if (request.Mode != SetupMode.EldenRingPortable && request.Mode != SetupMode.Update &&
                 request.Mode != SetupMode.Restore && request.Mode != SetupMode.Uninstall)
-                throw new InvalidOperationException(InstallerText.T("Este instalador solo administra la edición portable aislada de Elden Ring y Nightreign."));
+                throw new InvalidOperationException(InstallerText.T("Este instalador solo gestiona la edición portable aislada de Elden Ring y Nightreign."));
             if (request.Mode != SetupMode.EldenRingPortable &&
                 !IsEldenRingOnlyInstallation(request.TargetDirectory) &&
                 !(request.Mode == SetupMode.Uninstall && HasRetryableRecord(request.TargetDirectory)))
@@ -758,7 +780,7 @@ namespace Mo2RevampedSetup
             catch { }
             bool aProfile = !String.IsNullOrWhiteSpace(users) && PathsEqual(Path.GetDirectoryName(full), users);
             if (boundaries.Contains(full) || aProfile)
-                return InstallerText.T("No se puede instalar directamente en una carpeta del sistema o del usuario (el perfil, Escritorio, Documentos, Descargas, AppData, Archivos de programa…). Crea una carpeta para MO2, por ejemplo C:\\MO2 Revamped.");
+                return InstallerText.T("No se puede instalar directamente en una carpeta del sistema o del usuario (el perfil, Escritorio, Documentos, Descargas, AppData, Program Files…). Crea una carpeta para MO2, por ejemplo C:\\MO2 Revamped.");
             foreach (string boundary in boundaries)
                 if (IsPathWithinDirectory(boundary, full))
                     return InstallerText.T("La carpeta elegida contiene carpetas del sistema o del usuario. Elige una carpeta solo para MO2, por ejemplo C:\\MO2 Revamped.");
@@ -1050,7 +1072,8 @@ namespace Mo2RevampedSetup
             List<CopyEntry> dataCopies = request.Mode == SetupMode.Migrate ? EnumerateMigrationFiles(request) : new List<CopyEntry>();
             long dataBytes = 0;
             foreach (CopyEntry copy in dataCopies)
-                dataBytes += copy.Data == null ? new FileInfo(copy.SourcePath).Length : copy.Data.LongLength;
+                if (copy.Data != null) dataBytes += copy.Data.LongLength;
+                else using (FileStream input = OpenSource(copy.SourcePath, true)) dataBytes += input.Length;
 
             string backupRoot = BackupRoot(target);
             string backup = Path.Combine(backupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
@@ -1058,19 +1081,24 @@ namespace Mo2RevampedSetup
             // what the earlier MO2 Revamped setup installed: those files stay
             // Revamped's own after this update
             InstallState earlierState = request.Mode == SetupMode.Update ? LoadState(target) : null;
-            // a record that is there and can't be read (emptied by a power cut)
-            // doesn't say whether an earlier copy is still needed: none is pruned
-            bool recordUnreadable = request.Mode == SetupMode.Update && earlierState == null &&
-                (File.Exists(StatePathFor(target)) || File.Exists(LegacyStatePathFor(target)));
+            // A missing or unreadable inventory may have been the only record
+            // of a user's edit. A new inventory cannot authorize deleting it.
+            bool unidentifiedBackups = earlierState != null ? earlierState.HasUnidentifiedBackups :
+                SafeFiles.RecoveryEntryExists(backupRoot) || SafeFiles.RecoveryEntryExists(LegacyBackupRoot(target));
             // an update cut short (a power cut, the setup closed by force) left
             // the folder mixing two versions, and its backup is the only copy
             // of the version before: updating again would back up the mix and
             // prune that copy, so Restore could only bring the mix back
             if (IsUnfinishedUpdate(earlierState, target))
                 throw new InvalidOperationException(InstallerText.T("Una actualización anterior de esta carpeta no terminó y la carpeta mezcla dos versiones. Usa «Restaurar copia anterior» para volver a la versión que tenías y después actualiza de nuevo. No se modificó la carpeta."));
+            // After a restore that only kept local edits, the inventory still
+            // describes the newer release. Use the restored package as the
+            // baseline but retain the actual record for a failed update.
+            bool restoredProgram = HasRestoredProgram(earlierState, target);
+            InstallState previousState = restoredProgram ? RecordOfRestoredVersion(earlierState) : earlierState;
             Dictionary<string, InstallFileState> earlierFiles = new Dictionary<string, InstallFileState>(StringComparer.OrdinalIgnoreCase);
-            if (earlierState != null && earlierState.Files != null)
-                foreach (InstallFileState earlier in earlierState.Files)
+            if (previousState != null && previousState.Files != null)
+                foreach (InstallFileState earlier in previousState.Files)
                     if (!String.IsNullOrEmpty(earlier.Path) && !earlierFiles.ContainsKey(earlier.Path)) earlierFiles.Add(earlier.Path, earlier);
             if (WineHost.IsRunning) AddWineRuntimeCopies(manifest, payload, target, earlierFiles);
             // after the Wine runtime copies, whose bytes it counts too; nothing
@@ -1083,22 +1111,29 @@ namespace Mo2RevampedSetup
                 bool existed = File.Exists(destination);
                 if (Directory.Exists(destination))
                     throw new InvalidOperationException(InstallerText.T("La instalación contiene una carpeta donde debería ir un archivo del programa: ") + file.Path);
-                InstallFileState earlier;
+                InstallFileState earlier = null;
                 // with no earlier record, the program files of the recognized
                 // MO2 Revamped folder being updated are Revamped's own: an
                 // uninstall removes them instead of bringing them back from
                 // this update's backup (as the record-less uninstall does)
+                // Anything a user put back at a retired path is theirs.
                 bool owned = earlierState == null
                     ? request.Mode == SetupMode.Update && existed
-                    : earlierFiles.TryGetValue(file.Path, out earlier) &&
+                    : earlierFiles.TryGetValue(file.Path, out earlier) && !earlier.RemovedByUpdate &&
                       (!earlier.ExistedBefore || earlier.OwnedByRevamped) && !earlier.IsUserData;
+                string original = existed ? HashFile(destination) : null;
+                bool replacedEdit = owned && existed && earlier != null && !String.IsNullOrEmpty(earlier.InstalledSha256) &&
+                    !HashEquals(original, earlier.InstalledSha256) && !IsPythonCache(file.Path);
                 payloadPaths.Add(file.Path);
                 states.Add(new InstallFileState
                 {
                     Path = file.Path,
                     ExistedBefore = existed,
                     InstalledSha256 = file.Sha256,
-                    OriginalSha256 = existed ? HashFile(destination) : null,
+                    OriginalSha256 = original,
+                    PreviousInstalledSha256 = replacedEdit ? earlier.InstalledSha256 : null,
+                    ReplacedUntrackedFile = !owned && existed && earlierState != null && !IsPythonCache(file.Path) &&
+                        (earlier == null || !HashEquals(original, earlier.InstalledSha256)),
                     OwnedByRevamped = owned
                 });
             }
@@ -1154,20 +1189,70 @@ namespace Mo2RevampedSetup
                 foreach (string obsolete in ObsoleteProgramFiles(target))
                 {
                     if (payloadPaths.Contains(obsolete) || removing.Contains(obsolete)) continue;
+                    // With an inventory, unchanged package stubs already went
+                    // into staleFiles. The *.pyi sweep must not claim local
+                    // files or override a KeptAsChanged decision above.
+                    if (earlierState != null && obsolete.EndsWith(".pyi", StringComparison.OrdinalIgnoreCase)) continue;
                     string full;
                     try { full = SafeCombine(target, obsolete); }
                     catch { continue; } // cov-exclude: the obsolete files are fixed names below the folder
                     staleFiles.Add(obsolete);
                     removing.Add(obsolete);
+                    // Retire incompatible binaries even when edited, but keep
+                    // just one record and the hash of the previous package.
+                    InstallFileState edited = states.Find(file => file.KeptAsChanged &&
+                        String.Equals(file.Path.Replace('/', '\\'), obsolete, StringComparison.OrdinalIgnoreCase));
+                    if (edited != null)
+                    {
+                        edited.PreviousInstalledSha256 = edited.InstalledSha256;
+                        edited.InstalledSha256 = null;
+                        edited.KeptAsChanged = false;
+                        edited.RemovedByUpdate = true;
+                        continue;
+                    }
+                    // Stock files already went into staleFiles. With a valid
+                    // inventory a remaining binary may be a local addition.
+                    bool local = earlierState != null && !IsPythonCache(obsolete);
                     states.Add(new InstallFileState
                     {
                         Path = obsolete,
                         ExistedBefore = true,
                         InstalledSha256 = null,
                         OriginalSha256 = HashFile(full),
-                        OwnedByRevamped = true,
+                        ReplacedUntrackedFile = local,
+                        OwnedByRevamped = !local,
                         RemovedByUpdate = true
                     });
+                }
+            }
+
+            // Renamed copies are outside the package inventory. Retire only
+            // exact known binaries, using the normal update backup and Restore.
+            var retiredFomod = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (request.Mode == SetupMode.Update && !request.ReinstallOverKeptData &&
+                payloadPaths.Contains(@"plugins\installer_fomod.dll"))
+            {
+                var tracked = new HashSet<string>(states.Select(s => s.Path.Replace('/', '\\')), StringComparer.OrdinalIgnoreCase);
+                string plugins = SafeCombine(target, "plugins");
+                if (Directory.Exists(plugins) && (File.GetAttributes(plugins) & FileAttributes.ReparsePoint) == 0)
+                {
+                    foreach (string path in Directory.GetFiles(plugins, "*.dll", SearchOption.TopDirectoryOnly))
+                    {
+                        string relative = Path.Combine("plugins", Path.GetFileName(path));
+                        if (tracked.Contains(relative) || earlierFiles.ContainsKey(relative) ||
+                            !String.Equals(Path.GetExtension(path), ".dll", StringComparison.OrdinalIgnoreCase)) continue;
+                        var info = new FileInfo(path);
+                        if ((info.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                            (info.Length != 475648 && info.Length != 483840 && info.Length != 552960)) continue;
+                        string digest = HashFile(SafeCombine(target, relative));
+                        if (!LegacyFomodHashes.Contains(digest)) continue;
+                        retiredFomod.Add(relative, digest);
+                        states.Add(new InstallFileState {
+                            Path = relative, ExistedBefore = true, OriginalSha256 = digest,
+                            RemovedByUpdate = true, OwnedByRevamped = false
+                        });
+                        staleFiles.Add(relative);
+                    }
                 }
             }
 
@@ -1191,7 +1276,7 @@ namespace Mo2RevampedSetup
                     {
                         Path = relative,
                         ExistedBefore = false,
-                        InstalledSha256 = copy.Data == null ? HashFile(copy.SourcePath) : HashBytes(copy.Data),
+                        InstalledSha256 = copy.Expected = copy.Data == null ? InputHash(copy.SourcePath, true) : HashBytes(copy.Data),
                         OriginalSha256 = null,
                         IsUserData = true
                     });
@@ -1226,7 +1311,6 @@ namespace Mo2RevampedSetup
 
             List<string> requestedShortcutPaths = GetShortcutPaths(request);
             List<string> shortcutPaths = new List<string>();
-            InstallState previousState = request.Mode == SetupMode.Update ? LoadState(target) : null;
             if (previousState != null && previousState.ShortcutPaths != null)
                 foreach (string previousPath in previousState.ShortcutPaths)
                     if (!shortcutPaths.Exists(path => PathsEqual(path, previousPath))) shortcutPaths.Add(previousPath);
@@ -1237,10 +1321,15 @@ namespace Mo2RevampedSetup
             foreach (string requestedPath in requestedShortcutPaths)
                 if (!File.Exists(requestedPath) || !ShortcutTargets(requestedPath, targetExecutable))
                     shortcutsCreatedByThisOperation.Add(requestedPath);
+            bool reviewBackup = request.Mode == SetupMode.Update && earlierState == null &&
+                states.Any(file => file.ExistedBefore && !file.IsUserData && !file.IsPortableMarker &&
+                    !IsPythonCache(file.Path) && !HashEquals(file.OriginalSha256, file.InstalledSha256));
             InstallState state = new InstallState
             {
                 TargetDirectory = target,
                 BackupDirectory = request.Mode == SetupMode.Update ? backup : "",
+                HasUnidentifiedBackups = unidentifiedBackups || reviewBackup,
+                BackupNeedsReview = reviewBackup,
                 Status = "Preparing",
                 Version = manifest.Version,
                 InstalledAt = DateTime.Now.ToString("o"),
@@ -1249,7 +1338,10 @@ namespace Mo2RevampedSetup
                 VolumeSerial = VolumeSerial(target),
                 PreviousNxmCommand = earlierState == null ? null : earlierState.PreviousNxmCommand,
                 CreatedShortcutPaths = request.Mode == SetupMode.Update ? shortcutsCreatedByThisOperation : null,
-                PreviousDisplayVersion = request.Mode == SetupMode.Update ? RegisteredDisplayVersion(target) : null,
+                // Use the completed inventory before an outdated Windows
+                // entry, including the verified baseline of a partial restore.
+                PreviousDisplayVersion = request.Mode == SetupMode.Update
+                    ? KnownReleaseVersion(target, previousState, true) : null,
                 // an update keeps what the first installation found; a record
                 // from before these fields knows nothing, so nothing above the
                 // folder itself is ever removed for it
@@ -1263,42 +1355,59 @@ namespace Mo2RevampedSetup
             string uninstallWarning = null;
             string shortcutWarning = null;
 
-            if (request.Mode == SetupMode.Update)
+            // Preparing replaces the only record that identifies edits in
+            // the old backup. Secure them before closing MO2 or changing it.
+            string preservedEdits = PreserveReplacedEdits(earlierState, target);
+            bool replacedEdits = states.Any(ReplacedEdit);
+            bool madeBackup = false;
+            try
             {
-                // MO2 is closed (when the user allowed it) only here, after
-                // every check that could still refuse the update
-                EnsureInstallationFree(target, request.ForceCloseMo2, worker);
-                try
+                if (request.Mode == SetupMode.Update)
                 {
+                    // MO2 is closed (when the user allowed it) only here, after
+                    // every check that could still refuse the update
+                    EnsureInstallationFree(target, request.ForceCloseMo2, worker);
+                    if (SafeFiles.BackupDirectoryExists(backup))
+                        throw new IOException(new Win32Exception(183).Message + " (" + backup + ")"); // ERROR_ALREADY_EXISTS
                     CreateFolder(backup);
+                    madeBackup = true;
                     int n = 0;
                     foreach (InstallFileState fileState in states)
                     {
-                        if (!fileState.ExistedBefore) continue;
                         string src = SafeCombine(target, fileState.Path);
+                        // Closing MO2 can create or change a file after the first
+                        // scan. Never publish Preparing for a stale snapshot.
+                        if (!fileState.ExistedBefore)
+                        {
+                            if (SafeFiles.RecoveryEntryExists(src))
+                                throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + fileState.Path);
+                            continue;
+                        }
                         string dst = SafeCombine(backup, fileState.Path);
                         CreateFolder(Path.GetDirectoryName(dst));
                         CopyFile(src, dst, true);
+                        if (!HashEquals(InputHash(dst), fileState.OriginalSha256))
+                            throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + fileState.Path);
                         n++;
                         if ((n % 50) == 0) Report(worker, 9, String.Format(InstallerText.T("Guardando copia previa ({0})…"), n));
                     }
                 }
-                catch
-                {
-                    // nothing was installed yet and no record names this copy:
-                    // a half-made backup would only take space (and the one of
-                    // the earlier update is still in place)
-                    try { if (Directory.Exists(backup)) DeleteDirectory(backup, true); }
-                    catch (Exception cleanupError) { SetupDiagnostics.Error("Could not remove the unfinished backup '" + backup + "'.", cleanupError); }
-                    throw;
-                }
+                // Nothing in the package has been installed until Preparing
+                // is on disk. A failure to publish it must not orphan a copy
+                // of every program file on each retry.
+                Report(worker, 9, InstallerText.T("Protegiendo la carpeta de la instalación…"));
+                RestrictInstallFolder(target, worker);
+                SaveState(state);
             }
-
-            // the folder only this user, Administrators and SYSTEM can change,
-            // before anything is written to it (see RestrictInstallFolder)
-            Report(worker, 9, InstallerText.T("Protegiendo la carpeta de la instalación…"));
-            RestrictInstallFolder(target, worker);
-            SaveState(state);
+            catch
+            {
+                if (madeBackup)
+                {
+                    try { if (SafeFiles.BackupDirectoryExists(backup)) DeleteDirectory(backup, true); }
+                    catch (Exception cleanupError) { SetupDiagnostics.Error("Could not remove the unfinished backup '" + backup + "'.", cleanupError); }
+                }
+                throw;
+            }
             try
             {
                 state.Status = "Installing";
@@ -1318,7 +1427,11 @@ namespace Mo2RevampedSetup
                 int index = 0;
                 foreach (PayloadFile file in manifest.Files.OrderBy(entry => InstallOrder(entry.Path)))
                 {
-                    WriteZipEntry(payload.Entries[file.Path], SafeCombine(target, file.Path));
+                    string installed = SafeCombine(target, file.Path);
+                    string relative = file.Path.Replace('/', '\\');
+                    bool verify = relative.Equals(@"plugins\installer_fomod.dll", StringComparison.OrdinalIgnoreCase) ||
+                                  relative.StartsWith(@"revamped-fomod\", StringComparison.OrdinalIgnoreCase);
+                    WriteZipEntry(payload.Entries[file.Path], installed, verify ? file.Sha256 : null);
                     index++;
                     Report(worker, 10 + (int)(65.0 * index / manifest.Files.Count), String.Format(InstallerText.T("Instalando componentes ({0} / {1})…"), index, manifest.Files.Count));
                 }
@@ -1327,6 +1440,11 @@ namespace Mo2RevampedSetup
                 {
                     string stale = SafeCombine(target, stalePath);
                     if (!File.Exists(stale)) continue;
+                    string expected;
+                    if (retiredFomod.TryGetValue(stalePath, out expected) &&
+                        (!HashEquals(InputHash(SafeCombine(backup, stalePath)), expected) ||
+                         !HashEquals(HashFile(stale), expected)))
+                        throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + stalePath);
                     DeleteFile(stale);
                     RemoveEmptyParents(Path.GetDirectoryName(stale), target);
                 }
@@ -1336,7 +1454,7 @@ namespace Mo2RevampedSetup
                 {
                     string destination = SafeCombine(target, copy.RelativePath);
                     CreateFolder(Path.GetDirectoryName(destination));
-                    if (copy.Data == null) CopyFileAtomically(copy.SourcePath, destination);
+                    if (copy.Data == null) CopyFileAtomically(copy.SourcePath, destination, copy.Expected, false);
                     else WriteBytesAtomically(copy.Data, destination);
                     dataIndex++;
                     Report(worker, 76 + (int)(17.0 * dataIndex / Math.Max(1, dataCopies.Count)), String.Format(InstallerText.T("Copiando datos seleccionados ({0} / {1})…"), dataIndex, dataCopies.Count));
@@ -1367,7 +1485,16 @@ namespace Mo2RevampedSetup
                 state.Status = "Completed";
                 SaveState(state);
                 // Restore only uses this update's copy: earlier ones just took space
-                if (request.Mode == SetupMode.Update && !recordUnreadable) PruneOlderBackups(target, state.BackupDirectory);
+                if (request.Mode == SetupMode.Update)
+                {
+                    if (!state.HasUnidentifiedBackups) PruneOlderBackups(target, state.BackupDirectory);
+                    else if (earlierState != null && !earlierState.BackupNeedsReview && !String.IsNullOrEmpty(earlierState.BackupDirectory) &&
+                        !PathsEqual(earlierState.BackupDirectory, state.BackupDirectory))
+                    {
+                        try { RemoveNamedBackup(target, earlierState.BackupDirectory); }
+                        catch (Exception ex) { SetupDiagnostics.Error("Could not remove the previous update backup.", ex); }
+                    }
+                }
                 Report(worker, 100, InstallerText.T("Instalación preparada correctamente."));
             }
             catch (Exception installError)
@@ -1399,7 +1526,7 @@ namespace Mo2RevampedSetup
                     {
                         if (earlierState != null) SaveState(earlierState);
                         else DeleteState(target);
-                        if (Directory.Exists(backup)) DeleteDirectory(backup, true);
+                        if (SafeFiles.BackupDirectoryExists(backup)) DeleteDirectory(backup, true);
                     }
                     catch (Exception recordError)
                     {
@@ -1407,7 +1534,7 @@ namespace Mo2RevampedSetup
                     }
                 }
                 if (rollbackNotes.Count > 0)
-                    throw new InvalidOperationException(installError.Message + Environment.NewLine + InstallerText.T("Revisión de recuperación: ") + String.Join("; ", rollbackNotes.ToArray()), installError);
+                    throw new InvalidOperationException(installError.Message + Environment.NewLine + InstallerText.T("Notas de recuperación: ") + String.Join("; ", rollbackNotes.ToArray()), installError);
                 throw new InvalidOperationException(installError.Message + Environment.NewLine + InstallerText.T("Los archivos tocados se revirtieron a su estado previo."), installError);
             }
 
@@ -1482,8 +1609,14 @@ namespace Mo2RevampedSetup
 
             StringBuilder details = new StringBuilder();
             details.Append(InstallerText.T("Destino: ")).Append(target).Append(Environment.NewLine);
-            if (request.Mode == SetupMode.Update)
+            if (reviewBackup)
+                details.AppendLine(BackupReviewMessage(backup));
+            else if (request.Mode == SetupMode.Update)
                 details.Append(InstallerText.T("Copia de seguridad: ")).Append(backup).Append(Environment.NewLine);
+            if (replacedEdits)
+                details.AppendLine(InstallerText.T("La actualización reemplazó archivos que habías modificado o añadido. Puedes recuperarlos de la copia de seguridad antes de volver a actualizar o desinstalar."));
+            if (preservedEdits != null)
+                details.AppendLine(String.Format(InstallerText.T("Se guardaron aparte los archivos modificados de la copia anterior en {0}."), preservedEdits));
             if (request.Mode == SetupMode.Migrate)
             {
                 details.Append(InstallerText.T("Origen conservado: ")).Append(request.SourceDataDirectory).Append(Environment.NewLine);
@@ -1520,10 +1653,15 @@ namespace Mo2RevampedSetup
             if (!String.IsNullOrEmpty(shortcutWarning))
                 details.Append(Environment.NewLine).Append(shortcutWarning);
             if (!String.IsNullOrEmpty(uninstallWarning))
-                details.Append(Environment.NewLine).Append(uninstallWarning).Append(InstallerText.T(" El asistente de instalación todavía permite restaurar esta operación."));
+            {
+                details.Append(Environment.NewLine).Append(uninstallWarning);
+                if (request.Mode == SetupMode.Update && !String.IsNullOrEmpty(state.BackupDirectory))
+                    details.Append(InstallerText.T(" El asistente de instalación todavía permite restaurar esta operación."));
+            }
             if (!String.IsNullOrEmpty(vcWarning))
                 details.Append(Environment.NewLine).Append(vcWarning);
-            else if (vcRestartNeeded)
+            // One architecture can need a reboot while the other failed.
+            if (vcRestartNeeded)
                 details.Append(Environment.NewLine).Append(InstallerText.T("Windows pide reiniciar para terminar de instalar Microsoft Visual C++."));
             if (!String.IsNullOrEmpty(nxmWarning))
                 details.Append(Environment.NewLine).Append(nxmWarning);
@@ -1535,16 +1673,18 @@ namespace Mo2RevampedSetup
                 // MO2 is installed and works; only the Windows entry is missing, so
                 // the window must not offer to retry (the folder is no longer empty)
                 Success = true,
-                HasWarnings = !String.IsNullOrEmpty(uninstallWarning) || !String.IsNullOrEmpty(vcWarning) || vcRestartNeeded ||
+                MissingVcRuntime = !String.IsNullOrEmpty(vcWarning),
+                HasWarnings = reviewBackup || replacedEdits || preservedEdits != null ||
+                    !String.IsNullOrEmpty(uninstallWarning) || !String.IsNullOrEmpty(vcWarning) || vcRestartNeeded ||
                     !String.IsNullOrEmpty(shortcutWarning) || !String.IsNullOrEmpty(nxmWarning) || !String.IsNullOrEmpty(otherAccount),
-                Message = !String.IsNullOrEmpty(uninstallWarning) ? "La instalación terminó, pero sin entrada de desinstalación." :
+                Message = !String.IsNullOrEmpty(uninstallWarning) ? "La instalación terminó, pero no se pudo crear la entrada de desinstalación." :
                     !String.IsNullOrEmpty(vcWarning) ? "La instalación terminó, pero falta Microsoft Visual C++." :
                     !String.IsNullOrEmpty(shortcutWarning) ? "La instalación terminó, pero sin acceso directo." :
                     request.Mode == SetupMode.Update ? "Se actualizaron los archivos del programa." :
                     request.Mode == SetupMode.Migrate ? "La instalación nueva recibió los datos seleccionados." : "La instalación nueva está lista.",
                 Details = details.ToString(),
-                // without the runtime MO2 would only fail with a missing DLL
-                LaunchPath = request.LaunchWhenDone && String.IsNullOrEmpty(vcWarning) ? Path.Combine(target, "ModOrganizer.exe") : null
+                // A restart can still be required before the new DLLs are usable.
+                LaunchPath = request.LaunchWhenDone && !vcRestartNeeded && String.IsNullOrEmpty(vcWarning) ? Path.Combine(target, "ModOrganizer.exe") : null
             };
             }
             finally { payload.Dispose(); }
@@ -1582,19 +1722,48 @@ namespace Mo2RevampedSetup
         private static bool IsUnfinishedUpdate(InstallState state, string target)
         {
             if (state == null || state.Files == null || String.IsNullOrWhiteSpace(state.BackupDirectory)) return false;
-            if (!new string[] { "Preparing", "Installing", "RollingBack", "Failed", "Restoring" }.Contains(state.Status ?? "", StringComparer.OrdinalIgnoreCase))
+            // A restore blocked by an open file can leave the same mixture of
+            // versions as one interrupted before it returned.
+            if (!new string[] { "Preparing", "Installing", "RollingBack", "Failed", "Restoring", "RestoreNeedsAttention" }
+                .Contains(state.Status ?? "", StringComparer.OrdinalIgnoreCase))
                 return false;
-            if (!IsBackupPathForTarget(state.BackupDirectory, target) || !Directory.Exists(state.BackupDirectory)) return false;
+            if (!IsBackupPathForTarget(state.BackupDirectory, target) || !SafeFiles.BackupDirectoryExists(state.BackupDirectory)) return false;
+            if (String.Equals(state.Status, "RestoreNeedsAttention", StringComparison.OrdinalIgnoreCase) &&
+                RestoreKeptOnlyChanges(state, target)) return false;
             foreach (InstallFileState file in state.Files)
             {
                 if (!file.ExistedBefore || file.IsUserData) continue;
                 try
                 {
-                    if (File.Exists(SafeCombine(state.BackupDirectory, file.Path))) return true;
+                    if (BackupFileExists(SafeCombine(state.BackupDirectory, file.Path))) return true;
                 }
                 catch { }
             }
             return false;
+        }
+
+        // A preserved local modification also raises RestoreNeedsAttention.
+        // Repeating Restore won't replace it. Allow the normal update workflow
+        // only if no program file still needs to be restored or removed.
+        private static bool RestoreKeptOnlyChanges(InstallState state, string target)
+        {
+            bool kept = false;
+            foreach (InstallFileState file in state.Files)
+            {
+                try
+                {
+                    if (file.IsUserData || IsMigrationDataPath(file.Path) ||
+                        (file.IsPortableMarker && HasPortableUserData(target))) continue;
+                    string current = InputHash(SafeCombine(target, file.Path));
+                    if (file.ExistedBefore && HashEquals(current, file.OriginalSha256)) continue;
+                    if (HashEquals(current, file.InstalledSha256) || IsPythonCache(file.Path)) return false;
+                    kept = true;
+                }
+                catch (FileNotFoundException) { if (file.ExistedBefore) return false; }
+                catch (DirectoryNotFoundException) { if (file.ExistedBefore) return false; }
+                catch { return false; }
+            }
+            return kept;
         }
 
         public static InstallState LoadState(string target)
@@ -1605,9 +1774,20 @@ namespace Mo2RevampedSetup
                 string[] statePaths = new string[] { StatePathFor(target), LegacyStatePathFor(target) };
                 foreach (string statePath in statePaths)
                 {
-                    if (!File.Exists(statePath)) continue;
-                    InstallState state = Json.Deserialize<InstallState>(File.ReadAllText(statePath, Encoding.UTF8));
-                    if (state != null && state.Files != null && PathsEqual(state.TargetDirectory, target)) return state;
+                    string inventory;
+                    try { inventory = ReadInventory(statePath); }
+                    catch (FileNotFoundException) { continue; }
+                    catch (DirectoryNotFoundException) { continue; }
+                    if (inventory == null) return null;
+                    InstallState state = Json.Deserialize<InstallState>(inventory);
+                    // Only a missing current inventory permits trying the
+                    // earlier name. Never substitute it for an invalid one.
+                    if (state == null || state.Files == null || !PathsEqual(state.TargetDirectory, target)) return null;
+                    // A legacy inventory cannot account for newer backups.
+                    // It may retire its named copy, never the entire tree.
+                    if (statePath == statePaths[1] && SafeFiles.RecoveryEntryExists(BackupRoot(target)))
+                        state.HasUnidentifiedBackups = true;
+                    return state;
                 }
                 return null;
             }
@@ -1675,6 +1855,37 @@ namespace Mo2RevampedSetup
             catch { return false; }
         }
 
+        // A bad copy discovered halfway through a manual restore used to leave
+        // a mixture of releases. Check every source we will need before changing
+        // the inventory or the first program file. RestoreFiles still rechecks
+        // each copy immediately before use and supports interrupted retries.
+        private static void CheckRestoreSources(InstallState state, string target)
+        {
+            foreach (InstallFileState file in state.Files)
+            {
+                if (!file.ExistedBefore || file.IsUserData || IsMigrationDataPath(file.Path) ||
+                    (file.IsPortableMarker && HasPortableUserData(target))) continue;
+
+                // Older records can contain entries without a digest. Keep
+                // reporting unsafe paths through RestoreFiles without using them.
+                string destination;
+                try { destination = SafeCombine(target, file.Path); }
+                catch { continue; }
+                if (File.Exists(destination))
+                {
+                    string current = HashFile(destination);
+                    if (!String.IsNullOrEmpty(file.OriginalSha256) && HashEquals(current, file.OriginalSha256)) continue;
+                    if (!HashEquals(current, file.InstalledSha256) && !IsPythonCache(file.Path)) continue;
+                }
+
+                string backup = SafeCombine(state.BackupDirectory, file.Path);
+                if (!BackupFileExists(backup))
+                    throw new InvalidOperationException(file.Path + InstallerText.T(" (copia ausente)"));
+                if (!String.IsNullOrEmpty(file.OriginalSha256) && !HashEquals(InputHash(backup), file.OriginalSha256))
+                    throw new InvalidOperationException(file.Path + InstallerText.T(" (la copia no coincide con el original)"));
+            }
+        }
+
         private static OperationResult ReverseInstall(SetupRequest request, BackgroundWorker worker)
         {
             string target = request.TargetDirectory;
@@ -1691,7 +1902,7 @@ namespace Mo2RevampedSetup
                 throw new InvalidOperationException(InstallerText.T("La restauración o desinstalación solo se admite en una instalación identificada de MO2 Revamped. Las instalaciones originales de MO2 no se modifican."));
 #if ELDENRING_ONLY_INSTALLER
             if (!retry && !IsEldenRingOnlyInstallation(target))
-                throw new InvalidOperationException(InstallerText.T("El instalador aislado solo administra una instalación portable marcada para Elden Ring y Nightreign."));
+                throw new InvalidOperationException(InstallerText.T("El instalador aislado solo gestiona una instalación portable marcada para Elden Ring y Nightreign."));
 #endif
             InstallState state = LoadState(target);
             if (state == null || String.Equals(state.Status, "Restored", StringComparison.OrdinalIgnoreCase) ||
@@ -1707,7 +1918,7 @@ namespace Mo2RevampedSetup
                 throw new InvalidOperationException(InstallerText.T("La ruta de copia de seguridad no coincide con esta instalación."));
             if (restoreMode)
             {
-                if (String.IsNullOrWhiteSpace(state.BackupDirectory) || !Directory.Exists(state.BackupDirectory))
+                if (String.IsNullOrWhiteSpace(state.BackupDirectory) || !SafeFiles.BackupDirectoryExists(state.BackupDirectory))
                     throw new InvalidOperationException(InstallerText.T("No se encontró la copia de seguridad de la versión anterior."));
                 bool hasBackup = false;
                 foreach (InstallFileState file in state.Files)
@@ -1716,7 +1927,7 @@ namespace Mo2RevampedSetup
                     try
                     {
                         string backupFile = SafeCombine(state.BackupDirectory, file.Path);
-                        if (File.Exists(backupFile)) { hasBackup = true; break; }
+                        if (BackupFileExists(backupFile)) { hasBackup = true; break; }
                     }
                     catch { }
                 }
@@ -1727,6 +1938,10 @@ namespace Mo2RevampedSetup
             // decided now: once the program's files are gone the folder is
             // no longer recognised
             bool standardInstall = !restoreMode && UsesRevampedGlobalData(target);
+            // A keep-data uninstall removes the program and its restore
+            // point. Secure any older local edits before changing either.
+            string preservedEdits = !restoreMode && !removeAllContents
+                ? PreserveReplacedEdits(state, target, uninstall: true) : null;
             EnsureInstallationFree(target, forceCloseMo2, worker);
             if (!restoreMode) EnsureRevampedGlobalDataNotInUse(request, target);
             // what instances keep inside this folder: never touched unless
@@ -1753,6 +1968,7 @@ namespace Mo2RevampedSetup
             }
             if (restoreMode)
             {
+                CheckRestoreSources(state, target);
                 // a restore cut short leaves the folder mixing both versions:
                 // until it ends, an update must not take this backup's place
                 state.Status = "Restoring";
@@ -1796,6 +2012,7 @@ namespace Mo2RevampedSetup
             }
             List<string> linkNotes = restoreMode ? new List<string>() : RemoveDeadLinks(target);
             bool keptUninstallEntry = false;
+            bool removedUninstallEntry = false;
             // the identity files go last (see RestoreFiles): once
             // ModOrganizer.exe is gone the rest went before it, and Windows
             // shouldn't keep offering an uninstaller that is gone
@@ -1807,31 +2024,43 @@ namespace Mo2RevampedSetup
                 // would point to a missing file.
                 if (restoreMode && File.Exists(Path.Combine(Path.GetFullPath(target), UninstallerFileName)))
                 {
-                    keptUninstallEntry = true;
-                    try { RestoreRegisteredDisplayVersion(target, state.PreviousDisplayVersion); }
+                    // A local uninstaller can exist even when registration failed.
+                    try { keptUninstallEntry = RestoreRegisteredDisplayVersion(target, state.PreviousDisplayVersion); }
                     catch (Exception ex) { SetupDiagnostics.Error("Could not update the uninstall entry after restoring '" + target + "'.", ex); }
                 }
                 else
                 {
-                    string registryNote = RemoveUninstallEntry(target);
+                    string registryNote = RemoveUninstallEntry(target, out removedUninstallEntry);
                     if (!String.IsNullOrEmpty(registryNote)) notes.Add(registryNote);
                 }
                 if (removeAllContents)
                     notes.AddRange(RemoveMo2UninstallEntriesForTarget(target));
             }
 
+            string backupWarning = null;
             if (notes.Count == 0)
             {
+                bool restoredRecordSaved = false;
                 try
                 {
-                    CleanupBackup(state.BackupDirectory, target);
                     if (restoreMode)
                     {
-                        // the version brought back is still installed: its record
-                        // lets a later uninstall or update find its files
+                        // Keep the entire backup until the restored record is
+                        // committed. A locked record must leave Restore retryable.
                         SaveState(RecordOfRestoredVersion(state));
+                        restoredRecordSaved = true;
                     }
-                    else
+                    // Even after restore the lost package hashes are unknown.
+                    // Keep the original bytes for manual recovery if a later
+                    // uninstall treats them as ordinary program files.
+                    if (state.BackupNeedsReview && !removeAllContents)
+                    {
+                        if (!String.IsNullOrWhiteSpace(state.BackupDirectory) && SafeFiles.BackupDirectoryExists(state.BackupDirectory))
+                            backupWarning = BackupReviewMessage(state.BackupDirectory);
+                    }
+                    else if (state.HasUnidentifiedBackups) RemoveNamedBackup(target, state.BackupDirectory);
+                    else CleanupBackup(state.BackupDirectory, target);
+                    if (!restoreMode)
                     {
                         DeleteState(target);
                         CleanupInstallerDataRoot();
@@ -1840,7 +2069,11 @@ namespace Mo2RevampedSetup
                 catch (Exception cleanupError)
                 {
                     SetupDiagnostics.Error("Cleanup of installer recovery data failed for '" + target + "'.", cleanupError);
-                    notes.Add(InstallerText.T("No se pudieron limpiar todos los archivos de recuperación: ") + cleanupError.Message);
+                    string warning = InstallerText.T("No se pudieron limpiar todos los archivos de recuperación: ") + cleanupError.Message;
+                    // A cleanup error after commit leaves only surplus files.
+                    // Never overwrite the completed record with the old one.
+                    if (restoredRecordSaved) backupWarning = warning;
+                    else notes.Add(warning);
                 }
             }
 
@@ -1871,12 +2104,13 @@ namespace Mo2RevampedSetup
                     "{0} son archivos del programa que cambiaron después de instalarse; repetir la desinstalación no los cambia. «Quitar también los archivos modificados» los quita guardando una copia y conservando tus datos."), keptChanged)));
             if (restoreMode)
             {
-                message = notes.Count == 0 ? "MO2 anterior restaurado." : "La restauración terminó con elementos pendientes.";
-                details = notes.Count == 0
-                    ? InstallerText.T(keptUninstallEntry
-                        ? "Se recuperaron los archivos de la versión anterior. Sus accesos directos y su entrada de desinstalación se mantienen, y los datos personales se conservaron."
-                        : "Se recuperaron los archivos de la versión anterior y se retiró la entrada de desinstalación de MO2 Revamped. Los datos personales se conservaron.")
-                    : pendingDetails;
+                message = notes.Count == 0 ? "Versión anterior de MO2 restaurada." : "La restauración terminó con elementos pendientes.";
+                if (notes.Count != 0) details = pendingDetails;
+                else if (keptUninstallEntry)
+                    details = InstallerText.T("Se recuperaron los archivos de la versión anterior. Sus accesos directos y su entrada de desinstalación se mantienen, y los datos personales se conservaron.");
+                else if (removedUninstallEntry)
+                    details = InstallerText.T("Se recuperaron los archivos de la versión anterior y se retiró la entrada de desinstalación de MO2 Revamped. Los datos personales se conservaron.");
+                else details = InstallerText.T("Destino: ") + target;
             }
             else
             {
@@ -1907,6 +2141,9 @@ namespace Mo2RevampedSetup
                     ? String.Format(InstallerText.T("Se completó la limpieza de datos globales de MO2 Revamped en:\n{0}"), RevampedAppDataDirectory())
                     : String.Format(InstallerText.T("MO2 Revamped se desinstaló, pero no se pudieron borrar todos sus datos de {0}: "), RevampedAppDataDirectory()) +
                       String.Join(", ", dataNotes.ToArray()) + InstallerText.T(". Cierra los programas que los usen y bórralos a mano."));
+            if (preservedEdits != null)
+                details += Environment.NewLine + String.Format(InstallerText.T("Se guardaron aparte los archivos modificados de la copia anterior en {0}."), preservedEdits);
+            if (backupWarning != null) details += Environment.NewLine + backupWarning;
             if (linkNotes.Count > 0)
                 details += Environment.NewLine + InstallerText.T("No se pudieron quitar estos accesos o asociaciones: ") + String.Join(", ", linkNotes.ToArray());
             if (deferredCleanup) details += Environment.NewLine + InstallerText.T("El desinstalador abierto se retirará al cerrar esta ventana; si Windows mantiene un bloqueo, se completará al reiniciar.");
@@ -1914,7 +2151,7 @@ namespace Mo2RevampedSetup
             {
                 Success = notes.Count == 0 && dataNotes.Count == 0,
                 // something to read: the window doesn't close by itself on it
-                HasWarnings = linkNotes.Count > 0 || dataNotes.Count > 0 || !String.IsNullOrEmpty(OtherAccountWarning()) ||
+                HasWarnings = preservedEdits != null || backupWarning != null || linkNotes.Count > 0 || dataNotes.Count > 0 || !String.IsNullOrEmpty(OtherAccountWarning()) ||
                     (changed != null && changed.Removed.Count > 0),
                 Message = message, Details = details, LaunchPath = null,
                 ModifiedProgramFiles = keptChanged
@@ -1939,9 +2176,22 @@ namespace Mo2RevampedSetup
                 DateTime.Now.ToString("yyyyMMdd-HHmmss") + " " + name);
         }
 
-        // after a clean restore: the earlier version's program files are the
-        // ones the update had found (and its backup brought back), so they are
-        // recorded as installed by MO2 Revamped with the content they have now
+        // Called only after IsUnfinishedUpdate accepted the folder. An original
+        // executable with a backup means the restore left only local edits.
+        // Don't infer a version from a missing backup or a changed executable.
+        private static bool HasRestoredProgram(InstallState state, string target)
+        {
+            if (state == null || state.Files == null ||
+                !String.Equals(state.Status, "RestoreNeedsAttention", StringComparison.OrdinalIgnoreCase) ||
+                String.IsNullOrWhiteSpace(state.BackupDirectory) || !IsBackupPathForTarget(state.BackupDirectory, target)) return false;
+            InstallFileState exe = state.Files.FirstOrDefault(file => file.ExistedBefore && !file.IsUserData &&
+                String.Equals(file.Path, "ModOrganizer.exe", StringComparison.OrdinalIgnoreCase));
+            return exe != null && !String.IsNullOrEmpty(exe.OriginalSha256) &&
+                BackupFileExists(SafeCombine(state.BackupDirectory, exe.Path)) &&
+                HashEquals(InputHash(SafeCombine(target, exe.Path)), exe.OriginalSha256);
+        }
+
+        // Recreate the earlier package's file inventory after a restore.
         private static InstallState RecordOfRestoredVersion(InstallState update)
         {
             List<InstallFileState> files = new List<InstallFileState>();
@@ -1949,9 +2199,11 @@ namespace Mo2RevampedSetup
             {
                 // a file of unknown origin stays out, so no uninstall can delete it
                 if (!file.ExistedBefore || !file.OwnedByRevamped || file.IsUserData || file.IsPortableMarker || String.IsNullOrEmpty(file.OriginalSha256)) continue;
-                // a changed one keeps what its version installed, so it is still named as changed
-                files.Add(new InstallFileState { Path = file.Path, ExistedBefore = false, InstalledSha256 = file.KeptAsChanged ? file.InstalledSha256 : file.OriginalSha256,
-                    OwnedByRevamped = true, KeptAsChanged = file.KeptAsChanged });
+                bool replacedEdit = !String.IsNullOrEmpty(file.PreviousInstalledSha256);
+                files.Add(new InstallFileState { Path = file.Path, ExistedBefore = false,
+                    InstalledSha256 = replacedEdit ? file.PreviousInstalledSha256 :
+                        file.KeptAsChanged ? file.InstalledSha256 : file.OriginalSha256,
+                    OwnedByRevamped = true, KeptAsChanged = replacedEdit || file.KeptAsChanged });
             }
             List<string> shortcuts = new List<string>();
             foreach (string shortcut in update.ShortcutPaths ?? new List<string>())
@@ -1961,8 +2213,10 @@ namespace Mo2RevampedSetup
             {
                 TargetDirectory = update.TargetDirectory,
                 BackupDirectory = "",
+                HasUnidentifiedBackups = update.HasUnidentifiedBackups,
                 Status = "Completed",
-                Version = update.PreviousDisplayVersion ?? "",
+                Version = String.IsNullOrWhiteSpace(update.PreviousDisplayVersion) ? "" : update.PreviousDisplayVersion,
+                RestoredVersionUnknown = String.IsNullOrWhiteSpace(update.PreviousDisplayVersion),
                 InstalledAt = DateTime.Now.ToString("o"),
                 Files = files,
                 ShortcutPaths = shortcuts,
@@ -3251,7 +3505,7 @@ namespace Mo2RevampedSetup
                             if (!file.ExistedBefore || file.OwnedByRevamped ||
                                 !PathsEqual(SafeCombine(target, file.Path), runningExecutable)) continue;
                             string backup = SafeCombine(state.BackupDirectory, file.Path);
-                            if (File.Exists(backup) && (String.IsNullOrEmpty(file.OriginalSha256) || HashEquals(HashFile(backup), file.OriginalSha256)))
+                            if (BackupFileExists(backup) && (String.IsNullOrEmpty(file.OriginalSha256) || HashEquals(InputHash(backup), file.OriginalSha256)))
                                 restoreRunningUninstaller = backup;
                             break;
                         }
@@ -3286,7 +3540,10 @@ namespace Mo2RevampedSetup
                 if (preserveUserData && (file.IsUserData || IsMigrationDataPath(file.Path))) continue;
                 // uninstalling removes what an earlier Revamped setup installed,
                 // instead of putting that older version back from an update's backup
-                bool existedBefore = file.ExistedBefore && !(uninstallMode && file.OwnedByRevamped);
+                // Keep retired local libraries outside the live folder on
+                // uninstall. Only Restore puts them back beside the program.
+                bool existedBefore = file.ExistedBefore && !(uninstallMode &&
+                    (file.OwnedByRevamped || (file.RemovedByUpdate && file.ReplacedUntrackedFile)));
                 string destination;
                 try { destination = SafeCombine(target, file.Path); }
                 catch { notes.Add(InstallerText.T("ruta ignorada: ") + file.Path); continue; }
@@ -3343,14 +3600,14 @@ namespace Mo2RevampedSetup
                             continue;
                         }
                         string backup = SafeCombine(state.BackupDirectory, file.Path);
-                        if (!File.Exists(backup))
+                        if (!BackupFileExists(backup))
                         {
                             notes.Add(file.Path + InstallerText.T(" (copia ausente)"));
                             continue;
                         }
                         // the copy lives in the user's AppData: what goes back
                         // is what the update saved, or nothing
-                        if (!String.IsNullOrEmpty(file.OriginalSha256) && !HashEquals(HashFile(backup), file.OriginalSha256))
+                        if (!String.IsNullOrEmpty(file.OriginalSha256) && !HashEquals(InputHash(backup), file.OriginalSha256))
                         {
                             notes.Add(file.Path + InstallerText.T(" (la copia no coincide con el original)"));
                             continue;
@@ -3365,7 +3622,7 @@ namespace Mo2RevampedSetup
                             notes.Add(file.Path + InstallerText.T(" (Windows no pudo programar su sustitución)"));
                             continue;
                         }
-                        CopyFileAtomically(backup, destination);
+                        CopyFileAtomically(backup, destination, file.OriginalSha256, true);
                     }
                     else
                     {
@@ -3410,7 +3667,7 @@ namespace Mo2RevampedSetup
                 }
                 catch { notes.Add(InstallerText.T("acceso directo: ") + Path.GetFileName(shortcut)); }
             }
-            if (report) Report(worker, 100, InstallerText.T(uninstallMode ? "Archivos del programa desinstalados." : "Restauración revisada."));
+            if (report) Report(worker, 100, InstallerText.T(uninstallMode ? "Archivos del programa desinstalados." : "Restauración completada."));
             return notes;
         }
 
@@ -3566,134 +3823,13 @@ namespace Mo2RevampedSetup
         [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "MoveFileEx", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool MoveFileExW(string existingName, string newName, int flags);
 
-        // cov-exclude-begin: Windows' queue for the next start and the PowerShell helper that runs after the setup exits; the tests replace them (ScheduleRunningUninstaller) and never start either
-        private static bool MoveFileEx(string existingName, string newName, int flags)
-        {
-            Changing("reboot", existingName);
-            return MoveFileExW(existingName, newName, flags);
-        }
-
+        // The normal UI runs from the private work copy. If Windows still
+        // holds the original, report it as pending instead of scheduling a
+        // path-based delete or replacement after this process has exited.
         private static bool ScheduleWithWindows(string destination, string backup, string emptyDirectory, string stopAt)
         {
-            const int MoveFileReplaceExisting = 0x1;
-            const int MoveFileDelayUntilReboot = 0x4;
-            // the work folder and the helper below are outside the installation
-            Changing("schedule", destination);
-            string restoreCopy = null;
-            try
-            {
-                if (!String.IsNullOrEmpty(backup))
-                {
-                    restoreCopy = Path.Combine(InstallerBackend.CreateWorkFolder(), "MO2RevampedUninstallerRestore.exe");
-                    CopyFile(backup, restoreCopy, true);
-                }
-                // the helper deletes the file once this process exits and queues
-                // the reboot deletion only if that fails: queued here, it would
-                // also delete the uninstaller of a reinstall made before rebooting
-                if (StartPostExitCleanup(destination, restoreCopy, emptyDirectory, stopAt))
-                    return true;
-            }
-            catch
-            {
-            }
-            if (restoreCopy != null) InstallerBackend.RemoveWorkFolder(Path.GetDirectoryName(restoreCopy));
-            if (String.IsNullOrEmpty(backup))
-                return ScheduleDeleteOnReboot(destination, emptyDirectory, stopAt, MoveFileDelayUntilReboot);
-            string pending = destination + ".restore-pending";
-            try
-            {
-                if (File.Exists(pending)) DeleteFile(pending);
-                CopyFile(backup, pending, true);
-                if (MoveFileEx(pending, destination, MoveFileReplaceExisting | MoveFileDelayUntilReboot)) return true;
-                DeleteFile(pending);
-            }
-            catch { try { if (File.Exists(pending)) DeleteFile(pending); } catch { } }
+            SetupDiagnostics.Info("File still in use. Retry from the standalone setup: " + destination);
             return false;
-        }
-
-        private static bool ScheduleDeleteOnReboot(string executable, string emptyDirectory, string stopAt, int delayUntilReboot)
-        {
-            bool executableScheduled = MoveFileEx(executable, null, delayUntilReboot);
-            if (String.IsNullOrEmpty(emptyDirectory)) return executableScheduled;
-
-            bool directoriesScheduled = true;
-            // queued after what they hold, so they are empty when Windows
-            // gets to them at the next start
-            string queued = executable;
-            foreach (string directory in GetSafeDirectoryCleanupCandidates(emptyDirectory, stopAt))
-            {
-                try
-                {
-                    // Never queue non-empty parents: they may contain unrelated user files.
-                    if (!Directory.Exists(directory)) break;
-                    string pendingEntry = queued;
-                    if (Directory.GetFileSystemEntries(directory).Any(entry => !PathsEqual(entry, pendingEntry))) break;
-                    directoriesScheduled = MoveFileEx(directory, null, delayUntilReboot) && directoriesScheduled;
-                    queued = directory;
-                }
-                catch { break; }
-            }
-            return executableScheduled && directoriesScheduled;
-        }
-
-        private static bool StartPostExitCleanup(string executable, string restoreCopy, string emptyDirectory, string stopAt)
-        {
-            string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-            // Wine's powershell.exe is a stub that runs nothing: started, it
-            // looked like a helper and the fallback below was skipped
-            if (!File.Exists(powershell) || WineHost.IsRunning) return false;
-#if INSTALLER_TEST
-            string script = String.Empty;
-#else
-            // the uninstaller whose file it deletes: this one, or the unins000.exe waiting for its copy
-            int ownerProcessId = RunningUninstallerProcessId();
-            string script = "$ownerPid = " + ownerProcessId.ToString() + "; try { $owner = [System.Diagnostics.Process]::GetProcessById($ownerPid); $owner.WaitForExit(); $owner.Dispose() } catch {}; ";
-#endif
-            script += "$exe = '" + EscapePowerShellLiteral(executable) + "'; ";
-            if (!String.IsNullOrEmpty(restoreCopy))
-                script += "$src = '" + EscapePowerShellLiteral(restoreCopy) + "'; $copied = $false; for ($attempt = 0; $attempt -lt 30 -and -not $copied; $attempt++) { try { [System.IO.File]::Copy($src, $exe, $true); $copied = $true } catch { Start-Sleep -Milliseconds 500 } }; if (-not $copied) { exit 2 }; try { [System.IO.File]::Delete($src) } catch {}; " +
-                    "$work = [System.IO.Path]::GetDirectoryName($src); try { [System.IO.Directory]::Delete($work, $false); [System.IO.Directory]::Delete([System.IO.Path]::GetDirectoryName($work), $false) } catch {}; ";
-            else
-                // the reboot queue only gets the file once deleting it failed,
-                // and the folder after it (it must be empty by then)
-                script += "$reboot = $false; for ($attempt = 0; $attempt -lt 30 -and [System.IO.File]::Exists($exe); $attempt++) { try { [System.IO.File]::SetAttributes($exe, [System.IO.FileAttributes]::Normal); [System.IO.File]::Delete($exe) } catch {}; if ([System.IO.File]::Exists($exe)) { Start-Sleep -Milliseconds 500 } }; " +
-                    "if ([System.IO.File]::Exists($exe)) { try { Add-Type -Namespace Mo2Revamped -Name Reboot -MemberDefinition '[System.Runtime.InteropServices.DllImport(\"kernel32.dll\", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern bool MoveFileEx(string existingName, string newName, int flags);'; [void][Mo2Revamped.Reboot]::MoveFileEx($exe, [NullString]::Value, 4); $reboot = $true } catch { exit 2 } }; ";
-            if (!String.IsNullOrEmpty(emptyDirectory))
-            {
-                foreach (string directory in GetSafeDirectoryCleanupCandidates(emptyDirectory, stopAt))
-                {
-                    string escapedDirectory = EscapePowerShellLiteral(directory);
-                    // a folder that still holds anything but the queued file
-                    // stops here: its parents hold it
-                    script += "$dir = '" + escapedDirectory + "'; try { " +
-                        "if (-not [System.IO.Directory]::Exists($dir)) { exit 0 }; " +
-                        "$attributes = [System.IO.File]::GetAttributes($dir); " +
-                        "if (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { exit 0 }; " +
-                        "if ($reboot) { $left = @([System.IO.Directory]::GetFileSystemEntries($dir) | Where-Object { $_ -ne $exe }); if ($left.Count -ne 0) { exit 0 }; [void][Mo2Revamped.Reboot]::MoveFileEx($dir, [NullString]::Value, 4); $exe = $dir } " +
-                        "else { if ([System.IO.Directory]::GetFileSystemEntries($dir).Length -ne 0) { exit 0 }; " +
-                        "for ($attempt = 0; $attempt -lt 20 -and [System.IO.Directory]::Exists($dir); $attempt++) { try { [System.IO.Directory]::Delete($dir, $false) } catch { Start-Sleep -Milliseconds 500 } }; " +
-                        "if ([System.IO.Directory]::Exists($dir)) { exit 0 } } } catch { exit 0 }; ";
-                }
-            }
-            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-            ProcessStartInfo start = new ProcessStartInfo
-            {
-                FileName = powershell,
-                Arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " + encoded,
-                // never the folder it is about to delete
-                WorkingDirectory = Environment.SystemDirectory,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden
-            };
-            Changing("start", start.FileName);
-            using (Process helper = Process.Start(start)) return helper != null;
-        }
-        // cov-exclude-end
-
-        private static string EscapePowerShellLiteral(string value)
-        {
-            return (value ?? "").Replace("'", "''");
         }
 
         private static PayloadManifest ReadManifest(bool eldenRingOnly)
@@ -3716,9 +3852,9 @@ namespace Mo2RevampedSetup
             foreach (PayloadFile file in manifest.Files)
             {
                 if (String.IsNullOrEmpty(file.Path) || !IsSafeRelativePath(file.Path) || !paths.Add(file.Path))
-                throw new InvalidOperationException(InstallerText.T("El manifiesto contiene una ruta inválida o duplicada."));
+                throw new InvalidOperationException(InstallerText.T("El manifiesto contiene una ruta no válida o duplicada."));
                 if (file.Length < 0 || String.IsNullOrEmpty(file.Sha256) || file.Sha256.Length != 64)
-                throw new InvalidOperationException(InstallerText.T("El manifiesto contiene datos de archivo inválidos."));
+                throw new InvalidOperationException(InstallerText.T("El manifiesto contiene datos de archivo no válidos."));
                 sum += file.Length;
             }
             if (sum != manifest.TotalBytes) throw new InvalidOperationException(InstallerText.T("El tamaño del manifiesto no coincide."));
@@ -3835,7 +3971,7 @@ namespace Mo2RevampedSetup
                 added.Count + " files)" + (kept.Count == 0 ? "." : "; kept the user's own " + String.Join(", ", kept.ToArray()) + "."));
         }
 
-        private static void WriteZipEntry(ZipArchiveEntry entry, string destination)
+        private static void WriteZipEntry(ZipArchiveEntry entry, string destination, string expectedHash)
         {
             CreateFolder(Path.GetDirectoryName(destination));
             string temp = destination + ".mo2setup.tmp";
@@ -3847,16 +3983,58 @@ namespace Mo2RevampedSetup
                 // what makes the folder an installation is on the disk before it takes its place
                 if (IdentityFiles.Contains(Path.GetFileName(destination), StringComparer.OrdinalIgnoreCase)) output.Flush(true);
             }
+            // Verify before the atomic replacement so the old DLL stays
+            // untouched even if the temporary copy was damaged on disk.
+            if (expectedHash != null && !HashEquals(HashFile(temp), expectedHash))
+            {
+                DeleteFile(temp);
+                throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + Path.GetFileName(destination));
+            }
             ReplaceFile(temp, destination);
         }
 
-        private static void CopyFileAtomically(string source, string destination)
+        // SafeFiles may have written a valid backup beyond MAX_PATH even
+        // when Windows long paths are disabled and File.Exists returns false.
+        internal static bool BackupFileExists(string path)
+        {
+            if (path.Length < 260 || !SafeFiles.Active) return File.Exists(path);
+            try { using (FileStream input = OpenSource(path, false)) return true; }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+        }
+
+        private static string InputHash(string path, bool migration = false)
+        {
+            using (FileStream input = OpenSource(path, migration))
+            using (SHA256 hash = SHA256.Create()) return BytesToHex(hash.ComputeHash(input));
+        }
+
+        private static void CopyFileAtomically(string source, string destination, string expected, bool replace)
         {
             CreateFolder(Path.GetDirectoryName(destination));
-            string temp = destination + ".mo2setup.tmp";
-            if (File.Exists(temp)) DeleteFile(temp);
-            CopyFile(source, temp, true);
-            ReplaceFile(temp, destination);
+            string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            using (FileStream input = OpenSource(source, !replace))
+            using (SHA256 hash = SHA256.Create())
+            {
+                if (String.IsNullOrEmpty(expected) || !HashEquals(BytesToHex(hash.ComputeHash(input)), expected))
+                    throw new InvalidDataException("Source changed during installation.");
+                input.Position = 0;
+                using (FileStream output = CreateFileStream(temp, true))
+                {
+                    try
+                    {
+                        input.CopyTo(output);
+                        if (SafeFiles.Active) { SafeFiles.Publish(output, destination, replace); return; }
+                    }
+                    catch
+                    {
+                        if (SafeFiles.Active) SafeFiles.Discard(output, temp);
+                        throw;
+                    }
+                }
+                if (replace) ReplaceFile(temp, destination);
+                else MoveFile(temp, destination);
+            }
         }
 
         private static void WriteBytesAtomically(byte[] bytes, string destination)
@@ -3925,10 +4103,68 @@ namespace Mo2RevampedSetup
             catch { return false; }
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DeniedGroup { public IntPtr Sid; public uint Attributes; }
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disabledCount,
+            ref DeniedGroup disabled, uint privilegeCount, IntPtr privileges, uint restrictedCount,
+            IntPtr restricted, out IntPtr filtered);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        // A configured mods directory may legitimately live outside the instance.
+        // Discover and open its files only with the user's filtered Windows token.
+        private static IDisposable MigrationIdentity()
+        {
+            if (WineHost.NativeWine || !IsElevatedProcess()) return null;
+            using (WindowsIdentity current = WindowsIdentity.GetCurrent())
+            {
+                IntPtr linked;
+                SecurityIdentifier admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+                byte[] bytes = new byte[admins.BinaryLength];
+                admins.GetBinaryForm(bytes, 0);
+                GCHandle pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+                try
+                {
+                    DeniedGroup denied = new DeniedGroup { Sid = pin.AddrOfPinnedObject() };
+                    // DISABLE_MAX_PRIVILEGE | LUA_TOKEN. A linked UAC token can be
+                    // identification-only and cannot safely be used for file I/O.
+                    if (!CreateRestrictedToken(current.Token, 5, 1, ref denied, 0, IntPtr.Zero,
+                                               0, IntPtr.Zero, out linked))
+                        throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
+                finally { pin.Free(); }
+                try
+                {
+                    using (WindowsIdentity identity = new WindowsIdentity(linked))
+                    {
+                        if (!identity.User.Equals(current.User) ||
+                            new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                            throw new UnauthorizedAccessException("Expected a limited user token.");
+                        return identity.Impersonate();
+                    }
+                }
+                finally { CloseHandle(linked); }
+            }
+        }
+
+        private static FileStream OpenSource(string path, bool migration)
+        {
+            using (migration ? MigrationIdentity() : null) return SafeFiles.OpenInput(path);
+        }
+
         private static List<CopyEntry> EnumerateMigrationFiles(SetupRequest request)
+        {
+            using (MigrationIdentity()) return EnumerateUserFiles(request);
+        }
+
+        private static List<CopyEntry> EnumerateUserFiles(SetupRequest request)
         {
             List<CopyEntry> files = new List<CopyEntry>();
             string root = Path.GetFullPath(request.SourceDataDirectory);
+            SafeFiles.CheckPath(root);
             AddSelectedTree(files, ResolveConfiguredDirectory(root, "profiles_directory", "profiles"), "profiles", request.CopyProfiles);
             foreach (KeyValuePair<string, string> folder in InstanceSaveFolders(root))
                 AddSelectedTree(files, folder.Key, folder.Value, request.CopyProfiles);
@@ -3954,11 +4190,17 @@ namespace Mo2RevampedSetup
 
         public static bool HasSelectedMigrationData(SetupRequest request)
         {
+            using (MigrationIdentity()) return UserHasMigrationData(request);
+        }
+
+        private static bool UserHasMigrationData(SetupRequest request)
+        {
             // stops at the first file found: the window waits on this answer,
             // and a full list of a large mods or downloads folder takes minutes
             try
             {
                 string root = Path.GetFullPath(request.SourceDataDirectory);
+            SafeFiles.CheckPath(root);
                 if (request.CopyProfiles && TreeHasFile(ResolveConfiguredDirectory(root, "profiles_directory", "profiles"))) return true;
                 if (request.CopyProfiles && InstanceSaveFolders(root).Any(folder => TreeHasFile(folder.Key))) return true;
                 // a folder that is a link is used in place (see MigratedModsInPlace)
@@ -3996,6 +4238,18 @@ namespace Mo2RevampedSetup
         {
             string full = Path.Combine(root, name);
             if (File.Exists(full)) result.Add(new CopyEntry { SourcePath = full, RelativePath = name });
+        }
+
+        private static string[] ReadIniLines(string path)
+        {
+            using (FileStream file = SafeFiles.OpenInput(path))
+            using (StreamReader reader = new StreamReader(file, Encoding.UTF8, true))
+            {
+                List<string> lines = new List<string>();
+                string line;
+                while ((line = reader.ReadLine()) != null) lines.Add(line);
+                return lines.ToArray();
+            }
         }
 
         private static string ResolveConfiguredDirectory(string dataRoot, string key, string defaultName)
@@ -4051,7 +4305,7 @@ namespace Mo2RevampedSetup
         internal static bool IsLinkedFolder(string path)
         {
             try { return Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
-            catch { return false; }
+            catch { return false; } // cov-exclude: the folder gone between the two calls
         }
 
         // a path as Qt's QSettings writes it in an INI file: forward slashes,
@@ -4068,7 +4322,7 @@ namespace Mo2RevampedSetup
         // in (see MigratedModsInPlace), or null for the copy's own
         private static byte[] MakePortableIni(string iniPath, string modsInPlace, string downloadsInPlace)
         {
-            List<string> lines = new List<string>(File.ReadAllLines(iniPath, Encoding.UTF8));
+            List<string> lines = new List<string>(ReadIniLines(iniPath));
             List<string> output = new List<string>();
             HashSet<string> normalizedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -4125,7 +4379,7 @@ namespace Mo2RevampedSetup
         {
             if (!File.Exists(iniPath)) return null;
             bool inSettings = false;
-            foreach (string line in File.ReadAllLines(iniPath, Encoding.UTF8))
+            foreach (string line in ReadIniLines(iniPath))
             {
                 string trimmed = line.Trim();
                 if (trimmed.StartsWith("[", StringComparison.Ordinal) && trimmed.EndsWith("]", StringComparison.Ordinal))
@@ -4319,14 +4573,59 @@ namespace Mo2RevampedSetup
             return names;
         }
 
+        private static bool ReplacedEdit(InstallFileState file)
+        {
+            // A retired file can also contain the only copy of a local edit.
+            return file.ExistedBefore && !file.IsUserData && !file.IsPortableMarker &&
+                (file.ReplacedUntrackedFile || !String.IsNullOrEmpty(file.PreviousInstalledSha256)) &&
+                !HashEquals(file.OriginalSha256, file.InstalledSha256);
+        }
+
+        // Restore keeps just one version. A replaced local edit in that
+        // version must survive rotation. Keep at most one copy per relative
+        // path, never overwrite a different edit, and allow a retry to reuse
+        // a verified copy if the update failed or was interrupted.
+        private static string PreserveReplacedEdits(InstallState previous, string target, bool uninstall = false)
+        {
+            if (previous == null || previous.Files == null || String.IsNullOrWhiteSpace(previous.BackupDirectory)) return null;
+            string saved = null;
+            foreach (InstallFileState file in previous.Files.Where(ReplacedEdit))
+            {
+                // Uninstall restores a pre-existing third-party file in place.
+                // A failed restore keeps the recovery record and backup.
+                if (uninstall && !file.OwnedByRevamped && !file.RemovedByUpdate) continue;
+                if (saved == null)
+                    saved = Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), StateFolder, "preserved-edits", TargetKey(target));
+                string destination = saved;
+                string source = previous.BackupDirectory;
+                try
+                {
+                    if (!IsBackupPathForTarget(previous.BackupDirectory, target) ||
+                        PathsEqual(saved, target) || IsPathWithinDirectory(saved, target) || IsPathWithinDirectory(target, saved))
+                        throw new InvalidDataException(InstallerText.T("Ruta de archivo no válida: ") + file.Path);
+                    source = SafeCombine(previous.BackupDirectory, file.Path);
+                    destination = SafeCombine(saved, file.Path);
+                    if (!SafeFiles.RecoveryEntryExists(destination))
+                        CopyFileAtomically(source, destination, file.OriginalSha256, false);
+                    if (!HashEquals(InputHash(destination), file.OriginalSha256))
+                        throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + file.Path);
+                }
+                catch (Exception error)
+                {
+                    throw new InvalidOperationException(String.Format(InstallerText.T("No se pudo conservar el archivo modificado {0}. Comprueba que se puede leer. Si ya hay otro archivo en {1}, muévelo a un lugar seguro y vuelve a intentarlo. No se modificó la instalación."), source, destination), error);
+                }
+            }
+            return saved;
+        }
+
         // backups of earlier updates of this installation; the one Restore uses is kept
         private static void PruneOlderBackups(string target, string keep)
         {
             try
             {
                 string root = BackupRoot(target);
-                if (!Directory.Exists(root) || String.IsNullOrEmpty(keep)) return;
-                foreach (string folder in Directory.GetDirectories(root))
+                if (String.IsNullOrEmpty(keep) || !SafeFiles.BackupDirectoryExists(root)) return;
+                foreach (string folder in SafeFiles.RecoveryEntries(root, folders: true))
                 {
                     if (PathsEqual(folder, keep)) continue;
                     try { DeleteDirectory(folder, true); }
@@ -4394,7 +4693,19 @@ namespace Mo2RevampedSetup
                 {
                     CreateFolder(Path.GetDirectoryName(link));
                     Changing("write", link);
-                    ShellLink.Create(link, target, request.TargetDirectory, "MO2 Revamped", iconPath, 0);
+                    if (!ElevatedProcess())
+                    {
+                        ShellLink.Create(link, target, request.TargetDirectory, "MO2 Revamped", iconPath, 0);
+                        continue;
+                    }
+                    string workspace = InstallerBackend.CreateWorkFolder();
+                    try
+                    {
+                        string staged = Path.Combine(workspace, "shortcut.lnk");
+                        ShellLink.Create(staged, target, request.TargetDirectory, "MO2 Revamped", iconPath, 0);
+                        CopyFileAtomically(staged, link, InputHash(staged), true);
+                    }
+                    finally { DeleteDirectory(workspace, true); }
                 }
                 catch (Exception ex)
                 {
@@ -4491,7 +4802,7 @@ namespace Mo2RevampedSetup
                     if (fromHere)
                     {
                         foreach (Process process in matches) process.Dispose();
-                        throw new InvalidOperationException(InstallerText.T("Elden Ring o Nightreign siguen abiertos desde este MO2. Ciérralos antes de continuar; al cerrar el juego, MO2 devuelve los guardados de Steam a su sitio."));
+                        throw new InvalidOperationException(InstallerText.T("Elden Ring o Nightreign siguen abiertos desde este MO2. Ciérralos antes de continuar; al cerrar el juego, MO2 devuelve las partidas de Steam a su sitio."));
                     }
                 }
             }
@@ -5122,13 +5433,132 @@ namespace Mo2RevampedSetup
             }
         }
 
+        private const string StateAuthenticationKeyPath = "Software\\MO2 Revamped\\Installer";
+        private const string StateAuthenticationKeyName = "StateAuthenticationKey";
+        private static string ComputeStateAuthenticationTag(byte[] bytes, int start, byte[] key)
+        {
+            using (HMACSHA256 hmac = new HMACSHA256(key))
+                return BytesToHex(hmac.ComputeHash(bytes, start, bytes.Length - start));
+        }
+
+        private static byte[] GetStateAuthenticationKey(bool create)
+        {
+            using (RegistryKey hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            {
+                // Supply the descriptor at creation. Never reset an existing ACL or
+                // rotate a key on access failure: other installations depend on it.
+                using (RegistryKey existing = hive.OpenSubKey(StateAuthenticationKeyPath, false))
+                {
+                    if (existing == null)
+                    {
+                        if (!create) return null;
+                        using (RegistryKey created = hive.CreateSubKey(StateAuthenticationKeyPath,
+                            RegistryKeyPermissionCheck.ReadWriteSubTree, CreateStateAuthenticationKeySecurity()))
+                            if (created == null) throw new IOException("No se pudo crear la clave de instalación.");
+                    }
+                }
+                RegistryRights rights = RegistryRights.ReadPermissions | RegistryRights.QueryValues;
+                if (create) rights |= RegistryRights.SetValue;
+                using (RegistryKey store = hive.OpenSubKey(StateAuthenticationKeyPath,
+                    create ? RegistryKeyPermissionCheck.ReadWriteSubTree : RegistryKeyPermissionCheck.ReadSubTree, rights))
+                {
+                    if (store == null || !IsSecureStateAuthenticationKey(store))
+                        throw new UnauthorizedAccessException("Permisos inseguros en la clave del instalador. Se conservó su contenido.");
+                    object value = store.GetValue(StateAuthenticationKeyName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                    if (value == null && create)
+                    {
+                        byte[] generated = new byte[32];
+                        using (RandomNumberGenerator random = RandomNumberGenerator.Create()) random.GetBytes(generated);
+                        store.SetValue(StateAuthenticationKeyName, generated, RegistryValueKind.Binary);
+                        value = store.GetValue(StateAuthenticationKeyName);
+                    }
+                    byte[] current = value as byte[];
+                    if (current == null || current.Length != 32)
+                        throw new InvalidDataException("La clave del instalador falta o es inválida.");
+                    return current;
+                }
+            }
+        }
+
+        private static RegistrySecurity CreateStateAuthenticationKeySecurity()
+        {
+            SecurityIdentifier administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            SecurityIdentifier system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            RegistrySecurity security = new RegistrySecurity();
+            security.SetAccessRuleProtection(true, false);
+            security.SetOwner(administrators);
+            security.AddAccessRule(new RegistryAccessRule(administrators, RegistryRights.FullControl,
+                InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
+            security.AddAccessRule(new RegistryAccessRule(system, RegistryRights.FullControl,
+                InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
+            return security;
+        }
+
+        private static bool IsSecureStateAuthenticationKey(RegistryKey keyStore)
+        {
+            RegistrySecurity security = keyStore.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+            if (!security.AreAccessRulesProtected || !IsTrustedStateAuthenticationIdentity(security.GetOwner(typeof(SecurityIdentifier))))
+                return false;
+            AuthorizationRuleCollection rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier));
+            foreach (AuthorizationRule authorizationRule in rules)
+            {
+                RegistryAccessRule rule = authorizationRule as RegistryAccessRule;
+                if (rule != null && rule.AccessControlType == AccessControlType.Allow &&
+                    !IsTrustedStateAuthenticationIdentity(rule.IdentityReference)) return false;
+            }
+            return true;
+        }
+
+        private static bool IsTrustedStateAuthenticationIdentity(IdentityReference identity)
+        {
+            SecurityIdentifier sid = identity as SecurityIdentifier;
+            if (sid == null) return false;
+            return sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) ||
+                sid.IsWellKnown(WellKnownSidType.LocalSystemSid);
+        }
+
+        private static bool AuthenticateState
+        {
+            get {
+#if INVENTORY_FIXTURES
+                return false;
+#else
+                return !WineHost.NativeWine;
+#endif
+            }
+        }
+
+        private static string ReadInventory(string path)
+        {
+            byte[] record;
+            using (FileStream input = SafeFiles.OpenInput(path))
+            using (BinaryReader reader = new BinaryReader(input))
+            {
+                int length = checked((int)input.Length);
+                record = reader.ReadBytes(length);
+                if (record.Length != length) throw new EndOfStreamException();
+            }
+            if (!AuthenticateState) return Encoding.UTF8.GetString(record).TrimStart((char)0xfeff);
+            // Old unsigned inventories never grant restore or delete rights.
+            // Update can still detect the installation from its program markers.
+            if (record.Length <= 65 || record[64] != 10) return null;
+            byte[] key = GetStateAuthenticationKey(false);
+            if (key == null || !HashEquals(Encoding.ASCII.GetString(record, 0, 64),
+                                          ComputeStateAuthenticationTag(record, 65, key))) return null;
+            return Encoding.UTF8.GetString(record, 65, record.Length - 65);
+        }
+
         private static void SaveState(InstallState state)
         {
             string path = StatePathFor(state.TargetDirectory);
             CreateFolder(Path.GetDirectoryName(path));
             string temp = path + ".tmp";
-            WriteText(temp, Json.Serialize(state), new UTF8Encoding(false));
-            if (File.Exists(path))
+            string inventory = Json.Serialize(state);
+            if (AuthenticateState)
+                inventory = ComputeStateAuthenticationTag(Encoding.UTF8.GetBytes(inventory), 0,
+                                                          GetStateAuthenticationKey(true)) + "\n" + inventory;
+            WriteText(temp, inventory, new UTF8Encoding(false));
+            if (SafeFiles.RecoveryEntryExists(path))
             {
                 try { SwapFile(temp, path, null, true); }
                 catch { MoveOver(temp, path); }
@@ -5158,6 +5588,22 @@ namespace Mo2RevampedSetup
             return Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), LegacyStateFolder, "backups", TargetKey(target));
         }
 
+        private static string BackupReviewMessage(string backup)
+        {
+            return String.Format(InstallerText.T("No se pudo verificar el inventario anterior. Se conserva una copia para revisión manual en {0}."), backup);
+        }
+
+        // Only a direct child recorded for this installation, never an
+        // enclosing folder or an unidentified sibling of the current backup.
+        private static void RemoveNamedBackup(string target, string backup)
+        {
+            if (String.IsNullOrWhiteSpace(backup)) return;
+            string parent = Path.GetDirectoryName(Path.GetFullPath(backup).TrimEnd('\\'));
+            if (!PathsEqual(parent, BackupRoot(target)) && !PathsEqual(parent, LegacyBackupRoot(target)))
+                throw new InvalidOperationException(InstallerText.T("La ruta de copia de seguridad no pertenece a esta instalación."));
+            if (SafeFiles.BackupDirectoryExists(backup)) DeleteDirectory(backup, true);
+        }
+
         private static void CleanupBackup(string backupDirectory, string target)
         {
             if (String.IsNullOrWhiteSpace(backupDirectory)) return;
@@ -5178,10 +5624,9 @@ namespace Mo2RevampedSetup
             foreach (string allowedRootPath in allowedRootPaths)
             {
                 string rootPath = Path.GetFullPath(allowedRootPath).TrimEnd(Path.DirectorySeparatorChar);
-                if (Directory.Exists(rootPath)) DeleteDirectory(rootPath, true);
+                if (SafeFiles.BackupDirectoryExists(rootPath)) DeleteDirectory(rootPath, true);
                 string backupsDirectory = Path.GetDirectoryName(rootPath);
-                if (Directory.Exists(backupsDirectory) && Directory.GetFileSystemEntries(backupsDirectory).Length == 0)
-                    DeleteDirectory(backupsDirectory, false);
+                RemoveEmptyRecoveryDirectory(backupsDirectory);
             }
         }
 
@@ -5201,15 +5646,19 @@ namespace Mo2RevampedSetup
             catch { return false; }
         }
 
+        private static void RemoveEmptyRecoveryDirectory(string path)
+        {
+            if (SafeFiles.BackupDirectoryExists(path) && !SafeFiles.RecoveryEntries(path, folders: null).Any())
+                DeleteDirectory(path, false);
+        }
+
         private static void DeleteState(string target)
         {
             string[] paths = new string[] { StatePathFor(target), LegacyStatePathFor(target) };
             foreach (string path in paths)
             {
-                if (File.Exists(path)) DeleteFile(path);
-                string root = Path.GetDirectoryName(path);
-                if (Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length == 0)
-                    DeleteDirectory(root, false);
+                if (SafeFiles.RecoveryEntryExists(path)) DeleteFile(path);
+                RemoveEmptyRecoveryDirectory(Path.GetDirectoryName(path));
             }
         }
 
@@ -5223,8 +5672,7 @@ namespace Mo2RevampedSetup
             {
                 try
                 {
-                    if (Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length == 0)
-                        DeleteDirectory(root, false);
+                    RemoveEmptyRecoveryDirectory(root);
                 }
                 catch { }
             }
@@ -5269,8 +5717,9 @@ namespace Mo2RevampedSetup
                 string root = Path.GetPathRoot(full);
                 if (String.IsNullOrEmpty(root) || PathsEqual(full, root) || !Directory.Exists(root)) return false;
                 if (OnAnotherVolume(full, LoadState(full), registeredSerial)) return false;
-                if (!Directory.Exists(full)) return true;
-                return !File.Exists(Path.Combine(full, "ModOrganizer.exe")) && !File.Exists(Path.Combine(full, UninstallerFileName)) &&
+                if (!SafeFiles.RecoveryEntryExists(full)) return true;
+                return !SafeFiles.RecoveryEntryExists(Path.Combine(full, "ModOrganizer.exe")) &&
+                    !SafeFiles.RecoveryEntryExists(Path.Combine(full, UninstallerFileName)) &&
                     !HasRetryableRecord(full);
             }
             catch { return false; }
@@ -5323,11 +5772,25 @@ namespace Mo2RevampedSetup
         {
             try
             {
+                // This path also runs outside Execute. On Windows, never
+                // infer absence or copy and delete by unchecked path alone.
+                if (!WineHost.NativeWine && !SafeFiles.Active)
+                {
+                    SetupDiagnostics.Info("Skipped recovery data cleanup because Windows could not verify file handles.");
+                    return;
+                }
                 string full = Path.GetFullPath(location).TrimEnd(Path.DirectorySeparatorChar);
                 string root = Path.GetPathRoot(full);
                 if (String.IsNullOrEmpty(root) || PathsEqual(full, root) || !Directory.Exists(root) ||
-                    Directory.Exists(full) || File.Exists(full)) return;
+                    SafeFiles.RecoveryEntryExists(full)) return;
                 InstallState state = LoadState(full);
+                // A stale Windows entry identifies the folder, but cannot tell
+                // us whether a backup holds the only copy of a local edit.
+                if (state == null)
+                {
+                    SetupDiagnostics.Info("Skipped recovery data cleanup for '" + full + "': no readable inventory.");
+                    return;
+                }
                 if (OnAnotherVolume(full, state, null))
                 {
                     SetupDiagnostics.Info("Kept the record and backups of the installation in '" + full + "': " + root + " is another volume now than the one it was installed on.");
@@ -5338,8 +5801,8 @@ namespace Mo2RevampedSetup
                 string[] backups = new string[] { BackupRoot(full), LegacyBackupRoot(full) };
                 foreach (string backup in backups)
                 {
-                    if (!Directory.Exists(backup)) continue;
-                    string save = Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories)
+                    if (!SafeFiles.BackupDirectoryExists(backup)) continue;
+                    string save = SafeFiles.RecoveryEntries(backup, folders: false, recursive: true)
                         .FirstOrDefault(file => LooksLikeSave(PathInBackup(backup, file)) && !IsBackedUpProgramFile(PathInBackup(backup, file), programFiles));
                     if (save != null)
                     {
@@ -5347,13 +5810,24 @@ namespace Mo2RevampedSetup
                         return;
                     }
                 }
+                // A moved installation no longer has a restore action. Do
+                // not retire its only copy of a known local modification.
+                string preservedEdits = PreserveReplacedEdits(state, full);
+                if (preservedEdits != null)
+                    SetupDiagnostics.Info("Preserved local edits from the previous backup in '" + preservedEdits + "'.");
+                if (state.HasUnidentifiedBackups)
+                {
+                    if (!state.BackupNeedsReview) RemoveNamedBackup(full, state.BackupDirectory);
+                    SetupDiagnostics.Info("Kept unidentified backups of the installation in '" + full + "'.");
+                    DeleteState(full);
+                    return;
+                }
                 foreach (string backup in backups)
                 {
-                    if (!Directory.Exists(backup)) continue;
+                    if (!SafeFiles.BackupDirectoryExists(backup)) continue;
                     DeleteDirectory(backup, true);
                     SetupDiagnostics.Info("Removed the backups in '" + backup + "'.");
-                    string parent = Path.GetDirectoryName(backup);
-                    if (Directory.Exists(parent) && Directory.GetFileSystemEntries(parent).Length == 0) DeleteDirectory(parent, false);
+                    RemoveEmptyRecoveryDirectory(Path.GetDirectoryName(backup));
                 }
                 DeleteState(full);
                 CleanupInstallerDataRoot();
@@ -5483,15 +5957,21 @@ namespace Mo2RevampedSetup
                 foreach (string folder in new string[] { StateFolder, LegacyStateFolder })
                 {
                     string records = Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), folder, "state");
-                    if (!Directory.Exists(records)) continue;
-                    foreach (string record in Directory.GetFiles(records, "*.json"))
+                    if (!SafeFiles.BackupDirectoryExists(records)) continue;
+                    foreach (string record in SafeFiles.RecoveryEntries(records, folders: false))
                     {
+                        if (!record.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
                         try
                         {
-                            InstallState state = Json.Deserialize<InstallState>(File.ReadAllText(record, Encoding.UTF8));
+                            // The file contains the authentication tag as well
+                            // as the JSON. An unsigned record must never grant
+                            // permission to delete an installation's backups.
+                            string inventory = ReadInventory(record);
+                            if (inventory == null) continue;
+                            InstallState state = Json.Deserialize<InstallState>(inventory);
                             string target = state == null ? null : state.TargetDirectory;
                             // a record names the folder its file name is the key of
-                            if (String.IsNullOrWhiteSpace(target) || !Path.IsPathRooted(target) ||
+                            if (String.IsNullOrWhiteSpace(target) || state.Files == null || !Path.IsPathRooted(target) ||
                                 !String.Equals(Path.GetFileNameWithoutExtension(record), TargetKey(target), StringComparison.OrdinalIgnoreCase) ||
                                 registered.Exists(location => PathsEqual(location, target)) ||
                                 targets.Exists(known => PathsEqual(known, target))) continue;
@@ -5701,13 +6181,24 @@ namespace Mo2RevampedSetup
             return 0;
         }
 
-        // the version of MO2 Revamped in this folder: its record's, or the
-        // one Windows lists
+        // A rollback with no known version must not read the discarded
+        // release back from Windows if the registry could not be updated.
+        // Old records without this marker retain the usual registry fallback.
+        private static string KnownReleaseVersion(string target, InstallState state, bool completedOnly)
+        {
+            if (state != null)
+            {
+                if (!String.IsNullOrWhiteSpace(state.Version) &&
+                    (!completedOnly || String.Equals(state.Status, "Completed", StringComparison.OrdinalIgnoreCase)))
+                    return state.Version;
+                if (state.RestoredVersionUnknown) return null;
+            }
+            return RegisteredDisplayVersion(target);
+        }
+
         internal static string InstalledReleaseVersion(string target)
         {
-            InstallState state = LoadState(target);
-            if (state != null && !String.IsNullOrWhiteSpace(state.Version)) return state.Version;
-            return RegisteredDisplayVersion(target) ?? "";
+            return KnownReleaseVersion(target, LoadState(target), false) ?? "";
         }
 
         private static string RegisteredDisplayVersion(string target)
@@ -5726,16 +6217,28 @@ namespace Mo2RevampedSetup
             catch { return null; }
         }
 
-        private static void RestoreRegisteredDisplayVersion(string target, string version)
+        private static bool RestoreRegisteredDisplayVersion(string target, string version)
         {
-            if (String.IsNullOrWhiteSpace(version)) return;
             string normalizedTarget = Path.GetFullPath(target).TrimEnd('\\');
             using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
             using (RegistryKey key = root.OpenSubKey(UninstallSubKey(normalizedTarget), true))
             {
-                if (key == null || !PathsEqual(Convert.ToString(key.GetValue("InstallLocation")), normalizedTarget)) return;
+                if (key == null || !PathsEqual(Convert.ToString(key.GetValue("InstallLocation")), normalizedTarget)) return false;
                 Changing("registry", key.Name);
-                key.SetValue("DisplayVersion", version, RegistryValueKind.String);
+                if (String.IsNullOrWhiteSpace(version)) key.DeleteValue("DisplayVersion", false);
+                else key.SetValue("DisplayVersion", version, RegistryValueKind.String);
+                int major, minor;
+                if (TryReadMajorMinor(version, out major, out minor))
+                {
+                    key.SetValue("VersionMajor", major, RegistryValueKind.DWord);
+                    key.SetValue("VersionMinor", minor, RegistryValueKind.DWord);
+                }
+                else
+                {
+                    key.DeleteValue("VersionMajor", false);
+                    key.DeleteValue("VersionMinor", false);
+                }
+                return true;
             }
         }
 
@@ -5784,6 +6287,13 @@ namespace Mo2RevampedSetup
 
         private static string RemoveUninstallEntry(string target)
         {
+            bool removed;
+            return RemoveUninstallEntry(target, out removed);
+        }
+
+        private static string RemoveUninstallEntry(string target, out bool removed)
+        {
+            removed = false;
             string[] subKeys = new string[] { UninstallSubKey(target), LegacyUninstallSubKey(target) };
             try
             {
@@ -5798,7 +6308,7 @@ namespace Mo2RevampedSetup
                             if (!PathsEqual(registeredPath, target))
                                 return InstallerText.T("La entrada de desinstalación no coincidía con esta carpeta.");
                         }
-                        try { DeleteRegistryTree(root, subKey); }
+                        try { DeleteRegistryTree(root, subKey); removed = true; }
                         catch (ArgumentException) { } // cov-exclude: only when the key goes away between being opened just above and deleted
                     }
                 }
@@ -5927,6 +6437,15 @@ namespace Mo2RevampedSetup
                     String.Equals((file.Path ?? "").Replace('/', '\\'), UninstallerFileName, StringComparison.OrdinalIgnoreCase));
                 if (shipped == null || String.IsNullOrEmpty(shipped.Sha256))
                     throw new InvalidOperationException(UninstallerFileName + " is not in the package");
+                // Wine prefixes are per user and Program Files has no Windows
+                // administrator ACL. Only register this local copy in HKCU.
+                if (WineHost.NativeWine)
+                {
+                    string local = SafeCombine(target, UninstallerFileName);
+                    if (!HashEquals(HashFile(local), shipped.Sha256))
+                        throw new InvalidOperationException(local + " is not the package's");
+                    return local;
+                }
                 string executable = ProtectedUninstallerPath(target);
                 if (executable == null) throw new InvalidOperationException("Program Files is unknown");
                 string problem = PrepareProtectedFolder(Path.GetDirectoryName(executable));
@@ -5953,7 +6472,7 @@ namespace Mo2RevampedSetup
             }
             catch (Exception error)
             {
-                throw new InvalidOperationException(String.Format(InstallerText.T("no se pudo guardar una copia protegida del desinstalador en Archivos de programa ({0})"), error.Message), error);
+                throw new InvalidOperationException(String.Format(InstallerText.T("no se pudo guardar una copia protegida del desinstalador en Program Files ({0})"), error.Message), error);
             }
         }
 
@@ -6054,6 +6573,7 @@ namespace Mo2RevampedSetup
         {
             try
             {
+                if (WineHost.NativeWine) return;
                 string executable = ProtectedUninstallerPath(target);
                 if (executable == null) return;
                 string folder = Path.GetDirectoryName(executable);
@@ -6063,8 +6583,33 @@ namespace Mo2RevampedSetup
             catch (Exception ex) { SetupDiagnostics.Error("Could not remove the protected uninstaller of '" + target + "'.", ex); }
         }
 
-        // a protected uninstaller's folder; the one this uninstall runs from (a
-        // silent run of Windows' entry) goes once this process ends
+        // A running image can be renamed on its own volume. Retire only our
+        // own unregistered copy into a unique, administrator-only work folder.
+        // The helper must never target the reusable installation path.
+        private static bool RetireProtectedImage(string running, string folder)
+        {
+            if (WineHost.NativeWine || !InstallerBackend.IsElevated() ||
+                !PathsEqual(running, Application.ExecutablePath) ||
+                !PathsEqual(running, Path.Combine(folder, UninstallerFileName)) ||
+                !PathsEqual(Path.GetDirectoryName(folder), ProtectedUninstallersRoot()) ||
+                HasOwnUninstallEntry(Path.GetFileName(folder))) return false;
+            SafeFiles.CheckPath(running);
+            if (ChangeableByOthers(folder) != null || ChangeableByOthers(running) != null) return false;
+            string work = InstallerBackend.CreateWorkFolder();
+            string retired = Path.Combine(work, "retired-uninstaller.exe");
+            if (!InstallerBackend.ScheduleExtractionCleanup(work, Process.GetCurrentProcess().Id))
+            {
+                Directory.Delete(work, false);
+                return false;
+            }
+            Changing("delete", running);
+            Changing("write", retired);
+            File.Move(running, retired);
+            SetupDiagnostics.Info("Retired the protected uninstaller into " + work);
+            Directory.Delete(folder, false);
+            return true;
+        }
+
         private static void RemoveProtectedUninstallerFolder(string folder)
         {
             string root = ProtectedUninstallersRoot();
@@ -6077,6 +6622,7 @@ namespace Mo2RevampedSetup
             string running = RunningUninstaller();
             if (IsPathWithinDirectory(running, folder) && File.Exists(running))
             {
+                if (RetireProtectedImage(running, folder)) return;
                 if (ScheduleRunningUninstaller(running, null, folder, root))
                     SetupDiagnostics.Info("The protected uninstaller '" + running + "' runs this uninstall; it goes once it ends.");
                 else
@@ -6173,6 +6719,16 @@ namespace Mo2RevampedSetup
             "ICSharpCode.SharpZipLib.dll", "System.Drawing.Common.dll"
         };
 
+        // Original FOMOD builds and pre-isolation Revamped builds. Never
+        // infer ownership from a plugin's filename, version or Qt ID alone.
+        private static readonly HashSet<string> LegacyFomodHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "AA47047B9BA16A8F2F8844F297AF449A0ABA20DF790631FF4588A57AAB2E967D",
+            "EAEACD78C9853DAB4656CB7F1869F0072068820E4FAF10E25A6B01B765526E2E",
+            "FED89CAF613DB4071FD9AA973360199C9797F9681A850F36C816A74100424D1C",
+            "E2AC46D1FB13962FE6F2BEBF3E2628CA06BE483A3B5496B83D5D83C91459C58A"
+        };
+
         private static List<string> ObsoleteProgramFiles(string target)
         {
             List<string> found = new List<string>();
@@ -6207,7 +6763,7 @@ namespace Mo2RevampedSetup
             string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             string full = Path.GetFullPath(Path.Combine(fullRoot, relative.Replace('/', '\\')));
             if (!full.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException(InstallerText.T("La ruta de archivo sale de su carpeta: ") + relative);
+                throw new InvalidOperationException(InstallerText.T("La ruta de archivo sale de su carpeta: ") + relative); // cov-exclude: every part made of dots or spaces is refused before, so a relative path can't climb out of the folder
             // a junction or link inside the folder would carry the write or the
             // deletion somewhere else
             for (string directory = Path.GetDirectoryName(full);
@@ -6279,6 +6835,7 @@ namespace Mo2RevampedSetup
 
         private sealed class CopyEntry
         {
+            public string Expected;
             public string SourcePath;
             public string RelativePath;
             public byte[] Data;

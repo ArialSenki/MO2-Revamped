@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QApplication, QCheckBox, QDialog, QMessageBox, QWidget
+from PyQt6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QMessageBox, QWidget
 
 from eldenring_mo2_tools import save_isolation
 
@@ -99,8 +99,9 @@ class Card(ToolCase):
     def test_the_options_card_and_a_mode_it_does_not_know(self):
         parent = QWidget()
         self.addCleanup(parent.deleteLater)
-        card, combo, detail, status, _extra = Tool._dialog_mode_card(parent, "testCard")
-        self.assertEqual(combo.count(), 3)
+        combo = QComboBox(parent)
+        for mode in (Tool.ProfileIsolated, Tool.InstanceShared, Tool.GlobalShared):
+            combo.addItem(mode, mode)
         Tool._select_dialog_mode(combo, Tool.GlobalShared)
         self.assertEqual(combo.currentData(), Tool.GlobalShared)
         Tool._select_dialog_mode(combo, "unknown")

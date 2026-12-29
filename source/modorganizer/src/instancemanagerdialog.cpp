@@ -802,7 +802,7 @@ QWidget* InstanceManagerDialog::createDetails()
   scroll->setObjectName(QStringLiteral("instanceDetailsScroll"));
   scroll->setFrameShape(QFrame::NoFrame);
   scroll->setWidgetResizable(true);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   auto* rows = new QWidget(scroll);
   rows->setObjectName(QStringLiteral("instanceDetailRows"));
   auto* rowsLayout = new QVBoxLayout(rows);
@@ -1285,9 +1285,15 @@ void InstanceManagerDialog::undoNolvusTransfer()
   }
   stopSizeScan();
   QString error;
-  if (!Nolvus::undoTransfer(i->directory(), &error, this)) {
+  QStringList left;
+  if (!Nolvus::undoTransfer(i->directory(), &error, this, &left)) {
     QMessageBox::warning(this, tr("Undo the Nolvus transfer"),
                          tr("Some things couldn't be put back:\n%1").arg(error));
+  } else if (!left.isEmpty()) {
+    QMessageBox::information(
+        this, tr("Undo the Nolvus transfer"),
+        tr("The folders the transfer copied are still there, and no instance uses them:\n%1")
+            .arg(left.join(QLatin1Char('\n'))));
   }
   updateInstances();
   updateList();
@@ -1995,7 +2001,7 @@ void InstanceManagerDialog::deleteInstance()
   scroll->setObjectName(QStringLiteral("deleteInstanceScroll"));
   scroll->setWidget(list);
   scroll->setWidgetResizable(true);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   // as tall as its rows, so one folder leaves no empty well below it
   scroll->setFixedHeight(qMin(list->sizeHint().height() + 2, 260));
   dlg.body()->addWidget(scroll, 1);

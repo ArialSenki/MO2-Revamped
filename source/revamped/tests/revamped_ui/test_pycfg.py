@@ -89,6 +89,19 @@ class Ini(Case):
         ini.save()
         self.assertEqual(path.read_bytes(), raw.replace(b"k=1", b"k=2"))
 
+    def test_a_key_without_a_value(self):
+        # its line end isn't part of the "=": the value went to the next line
+        path = self.root / "empty.ini"
+        for raw, after in ((b"[S]\r\nk=\r\nx=1\r\n", b"[S]\r\nk=2\r\nx=1\r\n"),
+                           (b"[S]\nk = \nx=1\n", b"[S]\nk = 2\nx=1\n"), (b"[S]\nk=", b"[S]\nk=2\n")):
+            with self.subTest(raw=raw):
+                path.write_bytes(raw)
+                ini = IniFile(str(path))
+                self.assertEqual(ini.items()[0], ("S", "k", ""))
+                ini.set("S", "k", "2", False)
+                ini.save()
+                self.assertEqual(path.read_bytes(), after)
+
     def test_a_value_the_code_page_cannot_hold(self):
         path = self.write("c.ini", "[S]\r\nk=1\r\n")
         ini = IniFile(path)

@@ -338,12 +338,20 @@ void folderArchive()
                               0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   byPath["a.txt"]->addOutputFilePath(L"Data\\held.txt");
   errorText.clear();
-  CHECK(!archive.extract(out.toStdWString(), {}, {}, [&](std::wstring const& m) { errorText = QString::fromStdWString(m); }));
+  // MO2 cancels an extraction that gives an error
+  CHECK(!archive.extract(out.toStdWString(), {}, {}, [&](std::wstring const& m) {
+    archive.cancel();
+    errorText = QString::fromStdWString(m);
+  }));
   CHECK(errorText.contains("could not copy"));
   if (hold != INVALID_HANDLE_VALUE) {
     ::CloseHandle(hold);
   }
   byPath["a.txt"]->clearOutputFilePaths();
+  // the next one, the install itself, goes on
+  byPath["a.txt"]->addOutputFilePath(L"Data\\after.txt");
+  CHECK(archive.extract(out.toStdWString(), {}, {}, {}));
+  CHECK(QString::fromUtf8(kit::read(out + "/Data/after.txt")) == "alpha");
 
   // a folder that can't be made (a file is in the way)
   kit::write(out + "/blocked", "x");
@@ -359,6 +367,9 @@ void folderArchive()
   CHECK(!archive.extract(out.toStdWString(), {}, {}, {}));
   CHECK(archive.getLastError() == Archive::Error::ERROR_EXTRACT_CANCELLED);
   CHECK(!QFileInfo::exists(out + "/Data/never.txt"));
+  // a cancel is of one extraction
+  CHECK(archive.extract(out.toStdWString(), {}, {}, {}));
+  CHECK(QFileInfo(out + "/Data/never.txt").isFile());
   // opened again, it works again
   CHECK(archive.open(QDir::toNativeSeparators(src).toStdWString(), {}));
   archive.close();

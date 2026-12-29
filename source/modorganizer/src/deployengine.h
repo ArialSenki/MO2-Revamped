@@ -14,7 +14,8 @@
 //    hard links to the mods' files (copies on a volume without them)
 //  - Link: each file goes into the real folder as a hard link (a copy on a
 //    volume without them); a user's file in the way is renamed aside
-//  - Copy: the same with copies, for files the program writes
+//  - Copy: the same with copies, for files the program writes (Item::link for
+//    those it only reads)
 // An in-place target may hold junction targets inside it (a profile folder
 // and its saves); its snapshot and sweep pass over them.
 // Every step is written to a journal and flushed to disk before it is taken,
@@ -61,6 +62,9 @@ struct Item
   QString relativePath;
   // absolute; must be inside one of the plan's source roots
   QString source;
+  // a hard link in a Copy target too: a file programs only read (a big
+  // archive), which a copy would only make slower
+  bool link = false;
 };
 
 struct Target
@@ -159,6 +163,10 @@ QStringList pendingStates(const QString& base);
 
 // a program started while deployed: restore() waits for it to end
 bool addProcess(const QString& stateDir, unsigned long pid);
+// Creation time of an open Windows process (FILETIME ticks), or zero if unknown.
+// Record that same identity without looking up a possibly reused PID again.
+qint64 processCreated(void* process);
+bool addProcess(const QString& stateDir, unsigned long pid, qint64 createdAt);
 
 // whether a program the journal recorded (or the MO2 that deployed, if it
 // isn't this one) still runs

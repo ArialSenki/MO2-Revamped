@@ -110,6 +110,26 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         except (AttributeError, TypeError) as e:
             log_info(f"couldn't keep when the game's paks are looked for: {e}")
 
+    @property
+    def run_profile(self) -> Path:
+        """The folder of the profile the last start was for: what the game
+        wrote is that one's, whichever is selected when it closes."""
+        try:
+            value = self._organizer.persistent(self.name(), "run_profile", None)
+            if value and Path(str(value)).is_dir():
+                return Path(str(value))
+        except (AttributeError, TypeError, OSError):
+            pass
+        return self.modsettings_path.parent
+
+    def keep_run_profile(self) -> None:
+        try:
+            self._organizer.setPersistent(
+                self.name(), "run_profile", str(self.modsettings_path.parent), True
+            )
+        except (AttributeError, TypeError) as e:
+            log_info(f"couldn't keep the profile of the start: {e}")
+
     # ------------------------------------------------------------- IPlugin
 
     def init(self, organizer: mobase.IOrganizer) -> bool:
@@ -164,7 +184,11 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         self.main_window = window
         if self._organizer.managedGame() is self:
             self.removal_watch().remember()
-        self._import_pending()
+        from PyQt6.QtCore import QTimer
+
+        # it asks, and this runs while MO2's window is being shown: the question
+        # came before it, alone on the screen
+        QTimer.singleShot(500, self._import_pending)
         self._check_modio_updates()
 
     def _check_modio_updates(self) -> None:
@@ -423,9 +447,14 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         """What MO2 Revamped puts in place for the game when the instance
         uses a real deployment (deployment=real; see baldursgate3/deploy.py).
         The core asks only then, and never with Root Builder on: the VFS, the
-        file mapper and the forced DLL loads stay for every other start."""
-        from .baldursgate3.deploy import targets
+        file mapper and the forced DLL loads stay for every other start.
 
+        Without a profile it is only asked whether the game supports one
+        (MO2's Settings): nothing is looked at or changed."""
+        from .baldursgate3.deploy import EXECUTABLES, targets
+
+        if not profile_path:
+            return {"executables": list(EXECUTABLES)}
         try:
             answer = targets(self, profile_path)
         except Exception as e:  # noqa: BLE001 - the core then refuses the start
@@ -631,14 +660,14 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
             self._removal_watch.remember()
 
     def _on_mod_installed(self, mod: mobase.IModInterface) -> None:
+        """The new mod's paks are read now (cheap), so the problem list and the
+        next start know them; a pak that can't be read doesn't make the
+        installation look failed."""
         if self._removal_watch is not None:
             try:
                 self._removal_watch.installed(mod)
             except Exception:  # noqa: BLE001
                 pass
-        """The new mod's paks are read now (cheap), so the problem list and the
-        next start know them; a pak that can't be read doesn't make the
-        installation look failed."""
         try:
             from .baldursgate3.paks import scan_mod_paks
 

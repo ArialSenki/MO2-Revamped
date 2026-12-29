@@ -66,6 +66,8 @@ QString InstanceManager::globalInstancesRootPath() const
   return {};
 }
 
+#include "no_current_instance.inc"
+
 UpdateChannel SelfUpdater::buildChannel()
 {
   return UpdateChannel::Stable;
@@ -461,7 +463,7 @@ void showing()
 {
   Rig r;
   r.open();
-  CHECK(r.shape() == "Armour(Boots) Weapons Mine");
+  CHECK(r.shape() == "Armour(Boots) Mine Weapons");
   CHECK(r.current() == "Armour");
   CHECK(r.caption("Armour") == "1 mod · 1 Nexus category");
   CHECK(r.caption("Boots") == "2 mods");
@@ -497,7 +499,7 @@ void showing()
   r.settle();
   CHECK(r.shape() == "Armour(Boots)");
   search->clear();
-  CHECK(r.shape() == "Armour(Boots) Weapons Mine");
+  CHECK(r.shape() == "Armour(Boots) Mine Weapons");
 
   // help
   for (auto* b : r.dialog->findChildren<QToolButton*>()) {
@@ -553,12 +555,12 @@ void editing()
   r.type("Hats");
   r.press("New subcategory");
   r.type("Helmets");
-  CHECK(r.shape() == "Armour(Footwear) Weapons Mine Hats(Helmets)");
+  CHECK(r.shape() == "Armour(Footwear) Hats(Helmets) Mine Weapons");
   r.choose("Mine");
   r.pick(r.parentBox(), "Weapons");
-  CHECK(r.shape() == "Armour(Footwear) Weapons(Mine) Hats(Helmets)");
+  CHECK(r.shape() == "Armour(Footwear) Hats(Helmets) Weapons(Mine)");
   r.pick(r.parentBox(), "Nothing (top level)");
-  CHECK(r.shape() == "Armour(Footwear) Weapons Mine Hats(Helmets)");
+  CHECK(r.shape() == "Armour(Footwear) Hats(Helmets) Mine Weapons");
 
   // a name left empty is not saved empty
   r.choose("Mine");
@@ -579,7 +581,7 @@ void removing()
   // what was inside moves up; the mods lose only the removed one, at OK
   r.choose("Armour");
   r.press("Remove");
-  CHECK(r.shape() == "Boots Weapons Mine");
+  CHECK(r.shape() == "Boots Mine Weapons");
   CHECK(r.categoriesOf("A") == std::set<int>({1, 2}));
   // the Delete key
   r.choose("Weapons");
@@ -615,19 +617,10 @@ void menus()
   Rig r;
   r.open();
   r.menuAt("");
-  CHECK(r.driver.menuEntries == QStringList({"New category", "Sort A to Z"}));
-  r.menuAt("Armour");
-  CHECK(r.driver.disabled == QStringList({"Move up"}));
+  CHECK(r.driver.menuEntries == QStringList({"New category"}));
   r.menuAt("Mine");
-  CHECK(r.driver.disabled.contains("Move down"));
   CHECK(r.driver.disabled.contains("Remove Nexus mappings"));
-  r.menuAt("Mine", "Move up");
-  CHECK(r.shape() == "Armour(Boots) Mine Weapons" && r.current() == "Mine");
-  r.menuAt("Mine", "Move down");
-  r.menuAt("Armour", "Move down");
-  CHECK(r.shape() == "Weapons Armour(Boots) Mine");
-  r.menuAt("", "Sort A to Z");
-  CHECK(r.shape() == "Armour(Boots) Mine Weapons");
+  CHECK(!r.driver.menuEntries.contains("Move up"));
   r.menuAt("Mine", "New subcategory");
   r.type("Inside mine");
   CHECK(r.shape() == "Armour(Boots) Mine(Inside mine) Weapons");
@@ -642,9 +635,9 @@ void menus()
   r.menuAt("", "New category");
   CHECK(r.current() == "New category");
 
-  // the order shown is the order saved
+  // the file keeps its own order, the new ones last
   r.ok();
-  CHECK(lines(datPath()) == QStringList({"1|Armour|0", "4|Mine|0", "3|Weapons|0",
+  CHECK(lines(datPath()) == QStringList({"1|Armour|0", "3|Weapons|0", "4|Mine|0",
                                          "5|Inside mine|4", "6|New category|0"}));
   // an unmapped Nexus category stays in the list, with no category
   QStringList map = lines(mapPath());
@@ -685,7 +678,7 @@ void tableCommands()
   menuOn(2, "Remove category");
   CHECK(r.shape() == "Armour(Boots) Mine");
   menuOn(0, "Add category");
-  CHECK(r.shape().startsWith("new Armour"));
+  CHECK(r.shape() == "Armour(Boots) Mine new");
   auto* add    = r.dialog->findChild<QPushButton*>("addCategoryButton");
   auto* remove = r.dialog->findChild<QPushButton*>("removeCategoryButton");
   add->click();
@@ -880,13 +873,13 @@ void importing()
   reply(r);
   r.driver.imports = {"cancel"};
   r.press("Import…");
-  CHECK(r.shape() == "Armour(Boots) Weapons Mine");
+  CHECK(r.shape() == "Armour(Boots) Mine Weapons");
 
   // add what is missing: "Swords" is already mapped to Weapons, so it isn't made again
   r.driver.imports = {"merge"};
   r.press("Import…");
   CHECK(r.driver.remapWasEnabled);
-  CHECK(r.shape() == "Armour(Boots) Weapons Mine Potions");
+  CHECK(r.shape() == "Armour(Boots) Mine Potions Weapons");
   CHECK(r.mappingsOf("Potions") == QStringList({"90"}));
   CHECK(r.mappingsOf("Armour") == QStringList({"54"}));
   QStringList weapons = r.mappingsOf("Weapons");
@@ -903,7 +896,7 @@ void importing()
   m.driver.imports = {"merge remap"};
   m.press("Import…");
   CHECK(m.mappingsOf("Weapons") == QStringList({"40"}));
-  CHECK(m.shape() == "Armour(Boots) Weapons Mine Potions Swords");
+  CHECK(m.shape() == "Armour(Boots) Mine Potions Swords Weapons");
   CHECK(m.mappingsOf("Swords") == QStringList({"36"}));
 
   // without linking: only the categories
@@ -913,7 +906,7 @@ void importing()
   n.driver.imports = {"merge noassign"};
   n.press("Import…");
   CHECK(!n.driver.remapWasEnabled);
-  CHECK(n.shape() == "Armour(Boots) Weapons Mine Potions Swords");
+  CHECK(n.shape() == "Armour(Boots) Mine Potions Swords Weapons");
   CHECK(n.mappingsOf("Potions").isEmpty());
 
   // replacing the list asks when mods use it
@@ -925,11 +918,11 @@ void importing()
   x.press("Import…");
   CHECK(x.driver.texts.size() == 1 &&
         x.driver.texts.value(0).contains("Mods using a category from the current list: 3"));
-  CHECK(x.shape() == "Armour(Boots) Weapons Mine");
+  CHECK(x.shape() == "Armour(Boots) Mine Weapons");
   x.driver.imports = {"replace"};
   x.driver.answers = {QMessageBox::Yes};
   x.press("Import…");
-  CHECK(x.shape() == "Armour Weapons Potions Swords");
+  CHECK(x.shape() == "Armour Potions Swords Weapons");
   x.ok();
   // new numbers, so no mod gets another category by accident
   CHECK(lines(datPath()) == QStringList({"5|Armour|0", "6|Weapons|0", "7|Potions|0",
@@ -944,7 +937,7 @@ void importing()
   reply(q);
   q.driver.imports = {"replace"};
   q.press("Import…");
-  CHECK(q.driver.texts.isEmpty() && q.shape() == "Armour Weapons Potions Swords");
+  CHECK(q.driver.texts.isEmpty() && q.shape() == "Armour Potions Swords Weapons");
 }
 
 // ---- saved data and a table that aren't as the window writes them
@@ -1143,11 +1136,11 @@ void oddImport()
   CHECK(r.mappingsOf("Weapons") == QStringList({"40"}));
   CHECK(r.mappingsOf("Boots") == QStringList({"55"}));
   // 90 already belongs to a category: no second one is made for it
-  CHECK(r.shape() == "Armour(Boots) Weapons Mine");
+  CHECK(r.shape() == "Armour(Boots) Mine Weapons");
   setMappings(table, rowOf(table, "Armour"), {mapping({"only"})});
   r.driver.imports = {"merge"};
   r.press("Import…");
-  CHECK(r.shape() == "Armour(Boots) Weapons Mine Potions");
+  CHECK(r.shape() == "Armour(Boots) Mine Potions Weapons");
   CHECK(r.mappingsOf("Potions") == QStringList({"90"}));
 }
 

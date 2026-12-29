@@ -1,4 +1,6 @@
+#include "../../revamped/safeinput.h"
 #include "commandline.h"
+#include "../../revamped/wine/protonprefix.h"
 #include "deployengine.h"
 #include "env.h"
 #include "instancemanager.h"
@@ -190,6 +192,7 @@ std::optional<int> CommandLine::process(const std::wstring& line)
       if (!m_shortcut.isValid()) {
         // not a shortcut, try a link
         if (isNxmLink(qs)) {
+          if (!Revamped::downloadLink(qs)) return 1;
           m_nxmLink = qs;
         } else if (Wabbajack::isListFile(qs)) {
           m_wabbajackList = QFileInfo(qs).absoluteFilePath();
@@ -207,6 +210,20 @@ std::optional<int> CommandLine::process(const std::wstring& line)
       }
     }
 
+    if (mo2r::wine::nativeWine() && !qEnvironmentVariableIsEmpty("MO2R_NXM_URL")) {
+      const auto url = qEnvironmentVariable("MO2R_NXM_URL");
+      const auto root = qEnvironmentVariable("MO2R_NXM_ROOT");
+      qunsetenv("MO2R_NXM_URL");
+      qunsetenv("MO2R_NXM_ROOT");
+      if (!Revamped::downloadLink(url) || m_executable || m_nxmLink || m_wabbajackList ||
+          m_shortcut.isValid() || !instance()) return 1;
+      if (!root.isEmpty()) {
+        if (!root.startsWith("Z:/") || !QFileInfo(root).isDir()) return 1;
+        mo2r::wine::globalRoot() = root;
+      }
+      m_nxmLink = url;
+    }
+
     // the global options (--logs) also without a command
     return runEarly();
   } catch (po::error& e) {
@@ -220,18 +237,14 @@ std::optional<int> CommandLine::process(const std::wstring& line)
 
 bool CommandLine::forwardToPrimary(MOMultiProcess& multiProcess)
 {
-  if (m_shortcut.isValid()) {
-    multiProcess.sendMessage(m_shortcut.toString());
-  } else if (m_nxmLink) {
+  if (m_nxmLink && Revamped::downloadLink(*m_nxmLink)) {
     multiProcess.sendMessage(*m_nxmLink);
-  } else if (m_wabbajackList) {
-    multiProcess.sendMessage(*m_wabbajackList);
-  } else if (m_command && m_command->canForwardToPrimary()) {
-    multiProcess.sendMessage(QString::fromWCharArray(GetCommandLineW()));
+  } else if (m_command && m_command->canForwardToPrimary() &&
+             m_command->name() == "refresh" && !instance() && !profile()) {
+    multiProcess.sendMessage(QStringLiteral("refresh"));
   } else {
     return false;
   }
-
   return true;
 }
 
@@ -347,8 +360,7 @@ std::optional<int> CommandLine::runPostOrganizer(OrganizerCore& core)
       }
     }
   } else if (m_nxmLink) {
-    log::debug("starting download from command line: {}",
-               m_nxmLink->section(QLatin1Char('?'), 0, 0));
+    log::debug("starting NXM download from command line");
     core.downloadRequestedNXM(*m_nxmLink);
   } else if (m_wabbajackList) {
     core.requestWabbajackList(*m_wabbajackList);
@@ -808,7 +820,7 @@ po::positional_options_description RunCommand::getPositional() const
 
 bool RunCommand::canForwardToPrimary() const
 {
-  return true;
+  return false;
 }
 
 std::optional<int> RunCommand::runPostOrganizer(OrganizerCore& core)
@@ -905,7 +917,7 @@ po::positional_options_description ReloadPluginCommand::getPositional() const
 
 bool ReloadPluginCommand::canForwardToPrimary() const
 {
-  return true;
+  return false;
 }
 
 std::optional<int> ReloadPluginCommand::runPostOrganizer(OrganizerCore& core)
@@ -947,7 +959,7 @@ po::positional_options_description DownloadFileCommand::getPositional() const
 
 bool DownloadFileCommand::canForwardToPrimary() const
 {
-  return true;
+  return false;
 }
 
 std::optional<int> DownloadFileCommand::runPostOrganizer(OrganizerCore& core)
@@ -959,7 +971,7 @@ std::optional<int> DownloadFileCommand::runPostOrganizer(OrganizerCore& core)
     return 1;
   }
 
-  log::debug("starting direct download from command line: {}", url.toStdString());
+  log::debug("starting direct download from command line");
   // MO2 Revamped: only once the download is really in the list
   if (core.downloadManager()->startDownloadURLs(QStringList() << url) >= 0) {
     MessageDialog::showMessage(QObject::tr("Download started"), qApp->activeWindow(),

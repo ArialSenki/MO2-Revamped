@@ -111,6 +111,50 @@
       <source>MO2 Revamped third-party notices</source>
       <translation>Avisos de terceros de MO2 Revamped</translation>
     </message>
+    <message>
+      <source>Cyb3r (Dutch)</source>
+      <translation>Cyb3r (holandés)</translation>
+    </message>
+    <message>
+      <source>fruttyx (French)</source>
+      <translation>fruttyx (francés)</translation>
+    </message>
+    <message>
+      <source>Yoplala (French)</source>
+      <translation>Yoplala (francés)</translation>
+    </message>
+    <message>
+      <source>Faron (German)</source>
+      <translation>Faron (alemán)</translation>
+    </message>
+    <message>
+      <source>yohru (Japanese)</source>
+      <translation>yohru (japonés)</translation>
+    </message>
+    <message>
+      <source>Mordan (Greek)</source>
+      <translation>Mordan (griego)</translation>
+    </message>
+    <message>
+      <source>Yoosk (Polish)</source>
+      <translation>Yoosk (polaco)</translation>
+    </message>
+    <message>
+      <source>Brgodfx (Portuguese)</source>
+      <translation>Brgodfx (portugués)</translation>
+    </message>
+    <message>
+      <source>zDas (Portuguese)</source>
+      <translation>zDas (portugués)</translation>
+    </message>
+    <message>
+      <source>Jax (Swedish)</source>
+      <translation>Jax (sueco)</translation>
+    </message>
+    <message>
+      <source>Nubbie (Swedish)</source>
+      <translation>Nubbie (sueco)</translation>
+    </message>
   </context>
   <context>
     <name>ActivateModsDialog</name>
@@ -283,7 +327,7 @@
     </message>
     <message>
       <source>Remove category</source>
-      <translation>Eliminar categoría</translation>
+      <translation>Quitar categoría</translation>
     </message>
     <message>
       <source>%1 (now in %2)</source>
@@ -398,14 +442,6 @@ Los cambios se guardan al elegir Aceptar.</translation>
       <translation>Los mods de Nexus de esa categoría reciben esta al instalarse</translation>
     </message>
     <message>
-      <source>Move down</source>
-      <translation>Bajar</translation>
-    </message>
-    <message>
-      <source>Move up</source>
-      <translation>Subir</translation>
-    </message>
-    <message>
       <source>Name</source>
       <translation>Nombre</translation>
     </message>
@@ -462,10 +498,6 @@ Los cambios se guardan al elegir Aceptar.</translation>
       <translation>Se muestra en la lista de mods, en sus filtros y en el menú del mod</translation>
     </message>
     <message>
-      <source>Sort A to Z</source>
-      <translation>Ordenar de la A a la Z</translation>
-    </message>
-    <message>
       <source>Take this Nexus category off</source>
       <translation>Quitar esta categoría de Nexus</translation>
     </message>
@@ -491,11 +523,15 @@ Los cambios se guardan al elegir Aceptar.</translation>
     </message>
     <message>
       <source>Manage categories - %1</source>
-      <translation>Administrar categorías - %1</translation>
+      <translation>Gestionar categorías - %1</translation>
     </message>
     <message>
       <source>Close</source>
       <translation>Cerrar</translation>
+    </message>
+    <message>
+      <source>Parent ID</source>
+      <translation>ID superior</translation>
     </message>
   </context>
   <context>
@@ -609,7 +645,7 @@ Los cambios se guardan al elegir Aceptar.</translation>
     </message>
     <message>
       <source>This includes downloads, mods, profiles and overwrite for your &lt;b&gt;%1&lt;/b&gt; instance. If there is enough space on this drive, you should use the default folder.</source>
-      <translation>Incluye las descargas, los mods, los perfiles y overwrite de tu instancia de &lt;b&gt;%1&lt;/b&gt;. Si hay espacio suficiente en esta unidad, usa la carpeta predeterminada.</translation>
+      <translation>Incluye las descargas, los mods, los perfiles y Overwrite de tu instancia de &lt;b&gt;%1&lt;/b&gt;. Si hay espacio suficiente en esta unidad, usa la carpeta predeterminada.</translation>
     </message>
     <message>
       <source>The isolated MO2 folder already exists: %1</source>
@@ -956,6 +992,10 @@ Los cambios se guardan al elegir Aceptar.</translation>
       <source>Keep plugin enabled</source>
       <translation>Mantener el plugin activo</translation>
     </message>
+    <message>
+      <source>Disabling the &apos;%1&apos; plugin will prevent the following plugins from working:</source>
+      <translation>Si desactivas el plugin «%1», dejarán de funcionar los siguientes plugins:</translation>
+    </message>
   </context>
   <context>
     <name>DownloadList</name>
@@ -969,11 +1009,11 @@ Los cambios se guardan al elegir Aceptar.</translation>
     </message>
     <message>
       <source>Your category. Drag downloads here, or use "Move to category" in their menu.</source>
-      <translation>Tu categoría. Arrastra descargas aquí o usa "Mover a categoría" en su menú.</translation>
+      <translation>Tu categoría. Arrastra descargas aquí o usa «Mover a categoría» en su menú.</translation>
     </message>
     <message>
       <source>Downloaded for the collection or list "%1".</source>
-      <translation>Descargado para la colección o lista "%1".</translation>
+      <translation>Descargado para la colección o lista «%1».</translation>
     </message>
     <message>
       <source>Downloaded from Nexus Mods.</source>
@@ -1002,6 +1042,18 @@ Los cambios se guardan al elegir Aceptar.</translation>
     <message>
       <source>Retrying…</source>
       <translation>Reintentando…</translation>
+    </message>
+    <message>
+      <source>Mod name</source>
+      <translation>Nombre del mod</translation>
+    </message>
+    <message>
+      <source>Nexus ID</source>
+      <translation>ID de Nexus</translation>
+    </message>
+    <message>
+      <source>Information missing, please select &quot;Query Info&quot; from the context menu to re-retrieve.</source>
+      <translation>Falta información; selecciona «Consultar información» en el menú contextual para volver a obtenerla.</translation>
     </message>
   </context>
   <context>
@@ -1060,7 +1112,7 @@ Los cambios se guardan al elegir Aceptar.</translation>
     </message>
     <message>
       <source>There already is a category named "%1".</source>
-      <translation>Ya hay una categoría llamada "%1".</translation>
+      <translation>Ya hay una categoría llamada «%1».</translation>
     </message>
     <message>
       <source>Rename category</source>
@@ -1249,6 +1301,14 @@ Are you absolutely sure you want to proceed?</source>
       <source>Delete uninstalled downloads?</source>
       <translation>¿Eliminar las descargas desinstaladas?</translation>
     </message>
+    <message>
+      <source>Pause</source>
+      <translation>Pausar</translation>
+    </message>
+    <message>
+      <source>Move to the Recycle Bin</source>
+      <translation>Mover a la Papelera de reciclaje</translation>
+    </message>
   </context>
   <context>
     <name>ESPsTab</name>
@@ -1385,11 +1445,11 @@ Are you absolutely sure you want to proceed?</source>
     </message>
     <message>
       <source>Output-mod routing is enabled for "%1", but no mod is selected.</source>
-      <translation>La redirección al mod de salida está activada para "%1", pero no hay ningún mod seleccionado.</translation>
+      <translation>La redirección al mod de salida está activada para «%1», pero no hay ningún mod seleccionado.</translation>
     </message>
     <message>
       <source>The mod "%1" assigned to "%2" does not exist.</source>
-      <translation>El mod "%1" asignado a "%2" no existe.</translation>
+      <translation>El mod «%1» asignado a «%2» no existe.</translation>
     </message>
     <message>
       <source>Restore the game-provided executables?</source>
@@ -1489,7 +1549,7 @@ Are you absolutely sure you want to proceed?</source>
     </message>
     <message>
       <source>The mod "%1" assigned to "%2" no longer exists, so new files go to Overwrite again.</source>
-      <translation>El mod "%1" asignado a "%2" ya no existe, así que los archivos nuevos vuelven a Overwrite.</translation>
+      <translation>El mod «%1» asignado a «%2» ya no existe, así que los archivos nuevos vuelven a Overwrite.</translation>
     </message>
     <message>
       <source>Hide from the Program list</source>
@@ -1627,6 +1687,38 @@ Los programas que no están ocultos aparecen en la lista Programa de la ventana 
       <source>Starts it with the VFS, not on the profile's files put in the game's folders</source>
       <translation>Lo inicia con el VFS, no sobre los archivos del perfil puestos en las carpetas del juego</translation>
     </message>
+    <message>
+      <source>Name of the executable. This is only for display purposes.</source>
+      <translation>Nombre del ejecutable. Solo se usa para mostrarlo.</translation>
+    </message>
+    <message>
+      <source>Browse filesystem</source>
+      <translation>Examinar el sistema de archivos</translation>
+    </message>
+    <message>
+      <source>Browse filesystem for the executable to run.</source>
+      <translation>Busca en el sistema de archivos el ejecutable que se iniciará.</translation>
+    </message>
+    <message>
+      <source>Start in</source>
+      <translation>Iniciar en</translation>
+    </message>
+    <message>
+      <source>Overwrite Steam AppID</source>
+      <translation>Sobrescribir el AppID de Steam</translation>
+    </message>
+    <message>
+      <source>Create files in mod instead of overwrite (*)</source>
+      <translation>Crear archivos en el mod en lugar de en Overwrite (*)</translation>
+    </message>
+    <message>
+      <source>Force load libraries (*)</source>
+      <translation>Forzar carga de bibliotecas (*)</translation>
+    </message>
+    <message>
+      <source>Add from file...</source>
+      <translation>Añadir desde archivo…</translation>
+    </message>
   </context>
   <context>
     <name>EldenRingArchiveInstaller</name>
@@ -1664,11 +1756,11 @@ Reinstala el mod para cambiarlo.</translation>
     </message>
     <message>
       <source>Maps install-source folders such as 'Drag Files Into Here' to the game root, then keeps every file's internal path, including DLL locations.</source>
-      <translation>Asigna carpetas de origen de instalación como 'Drag Files Into Here' a la raíz del juego y conserva la ruta interna de cada archivo, incluidas las ubicaciones de las DLL.</translation>
+      <translation>Asigna carpetas de origen de instalación como «Drag Files Into Here» a la raíz del juego y conserva la ruta interna de cada archivo, incluidas las ubicaciones de las DLL.</translation>
     </message>
     <message>
       <source>For FRZN Merge, the contents of 'Drag Files Into Here' land at the game root as intended; its natives/ tree stays unchanged. Keeps .txt and .md files and does not move DLLs into MO2's DLLs folder.</source>
-      <translation>En FRZN Merge, el contenido de 'Drag Files Into Here' llega a la raíz del juego como se espera; su árbol natives/ no cambia. Conserva los archivos .txt y .md y no mueve las DLL a la carpeta DLLs de MO2.</translation>
+      <translation>En FRZN Merge, el contenido de «Drag Files Into Here» llega a la raíz del juego como se espera; su árbol natives/ no cambia. Conserva los archivos .txt y .md y no mueve las DLL a la carpeta DLLs de MO2.</translation>
     </message>
     <message>
       <source>Use standard MO2 layout</source>
@@ -1836,7 +1928,7 @@ Reinstala el mod para cambiarlo.</translation>
     </message>
     <message>
       <source>The contents of 'Drag Files Into Here' go to the game root, and its natives keep their paths.</source>
-      <translation>El contenido de 'Drag Files Into Here' va a la raíz del juego y sus DLL conservan sus rutas.</translation>
+      <translation>El contenido de «Drag Files Into Here» va a la raíz del juego y sus DLL conservan sus rutas.</translation>
     </message>
     <message>
       <source>Detected: {0}</source>
@@ -2072,7 +2164,7 @@ Reinstala el mod para cambiarlo.</translation>
     </message>
     <message>
       <source>Drag what you tick out of "{0}" to where it belongs.</source>
-      <translation>Arrastra lo que marques fuera de "{0}" a su sitio.</translation>
+      <translation>Arrastra lo que marques fuera de «{0}» a su sitio.</translation>
     </message>
     <message>
       <source>Optional extras left out</source>
@@ -2367,7 +2459,7 @@ El juego no se inició.</translation>
     </message>
     <message>
       <source>Every native entry needs a mod mapping, either in 'mod' or in its indexed 'mod_N' value.</source>
-      <translation>Cada entrada nativa necesita una asignación de mod, ya sea en 'mod' o en su valor indexado 'mod_N'.</translation>
+      <translation>Cada entrada nativa necesita una asignación de mod, ya sea en «mod» o en su valor indexado «mod_N».</translation>
     </message>
     <message>
       <source>An enabled Revamped native entry is missing its path.</source>
@@ -2390,36 +2482,32 @@ El juego no se inició.</translation>
       <translation>No se pudo mover {0} junto a su DLL nativa.</translation>
     </message>
     <message>
-      <source>NightreignMovement.dll needs its adjacent 'assets' folder. Keep original structure retains it; MO2 layout must keep it beside the DLL under DLLs/.</source>
-      <translation>NightreignMovement.dll necesita su carpeta 'assets' adyacente. Conservar la estructura original la mantiene; la estructura de MO2 debe dejarla junto a la DLL en DLLs/.</translation>
-    </message>
-    <message>
       <source>Unsupported Revamped native profile setting '{0}'.</source>
-      <translation>Ajuste del perfil nativo de Revamped no compatible '{0}'.</translation>
+      <translation>Ajuste del perfil nativo de Revamped no compatible «{0}».</translation>
     </message>
     <message>
       <source>The mapped MO2 mod '{0}' is not enabled in this profile.</source>
-      <translation>El mod de MO2 asignado '{0}' no está activo en este perfil.</translation>
+      <translation>El mod de MO2 asignado «{0}» no está activo en este perfil.</translation>
     </message>
     <message>
       <source>The mapped MO2 mod '{0}' is unavailable.</source>
-      <translation>El mod de MO2 asignado '{0}' no está disponible.</translation>
+      <translation>El mod de MO2 asignado «{0}» no está disponible.</translation>
     </message>
     <message>
       <source>The mapped MO2 mod folder '{0}' is unavailable.</source>
-      <translation>La carpeta del mod de MO2 asignado '{0}' no está disponible.</translation>
+      <translation>La carpeta del mod de MO2 asignado «{0}» no está disponible.</translation>
     </message>
     <message>
       <source>Unsupported Revamped native path '{0}'. Use a relative DLL path.</source>
-      <translation>Ruta nativa de Revamped no compatible '{0}'. Usa una ruta de DLL relativa.</translation>
+      <translation>Ruta nativa de Revamped no compatible «{0}». Usa una ruta de DLL relativa.</translation>
     </message>
     <message>
       <source>The Revamped native profile lists '{0}' more than once.</source>
-      <translation>El perfil nativo de Revamped incluye '{0}' más de una vez.</translation>
+      <translation>El perfil nativo de Revamped incluye «{0}» más de una vez.</translation>
     </message>
     <message>
       <source>Revamped native '{0}' was not found in the mapped MO2 mod '{1}'. Keep original structure may retain natives/...; MO2 layout must place it under DLLs/.</source>
-      <translation>No se encontró el nativo de Revamped '{0}' en el mod de MO2 asignado '{1}'. Conservar la estructura original puede mantener natives/…; la estructura de MO2 debe colocarlo en DLLs/.</translation>
+      <translation>No se encontró el nativo de Revamped «{0}» en el mod de MO2 asignado «{1}». Conservar la estructura original puede mantener natives/…; la estructura de MO2 debe colocarlo en DLLs/.</translation>
     </message>
     <message>
       <source>MO2 has no active file origin for Revamped native '{0}'.</source>
@@ -2427,23 +2515,23 @@ El juego no se inició.</translation>
     </message>
     <message>
       <source>MO2's winning mod '{0}' for '{1}' is unavailable.</source>
-      <translation>El mod ganador de MO2 '{0}' para '{1}' no está disponible.</translation>
+      <translation>El mod ganador de MO2 «{0}» para «{1}» no está disponible.</translation>
     </message>
     <message>
       <source>The winning file for '{0}' is not a DLL.</source>
-      <translation>El archivo ganador de '{0}' no es una DLL.</translation>
+      <translation>El archivo ganador de «{0}» no es una DLL.</translation>
     </message>
     <message>
       <source>Revamped native '{0}' has an unsupported initializer condition.</source>
-      <translation>El nativo de Revamped '{0}' tiene una condición de inicializador no compatible.</translation>
+      <translation>El nativo de Revamped «{0}» tiene una condición de inicializador no compatible.</translation>
     </message>
     <message>
       <source>Revamped native '{0}' uses an initializer condition this plugin does not support yet.</source>
-      <translation>El nativo de Revamped '{0}' usa una condición de inicializador que este plugin aún no admite.</translation>
+      <translation>El nativo de Revamped «{0}» usa una condición de inicializador que este plugin aún no admite.</translation>
     </message>
     <message>
       <source>Revamped native '{0}' has an unsupported initializer name.</source>
-      <translation>El nativo de Revamped '{0}' tiene un nombre de inicializador no compatible.</translation>
+      <translation>El nativo de Revamped «{0}» tiene un nombre de inicializador no compatible.</translation>
     </message>
     <message>
       <source>Native entry {0} is declared more than once.</source>
@@ -2451,23 +2539,23 @@ El juego no se inició.</translation>
     </message>
     <message>
       <source>The installed route index contains multiple matches for '{0}'. Keep the DLL at a distinct relative path or remove the duplicate.</source>
-      <translation>El índice de rutas instaladas contiene varias coincidencias para '{0}'. Mantén la DLL en una ruta relativa distinta o quita la duplicada.</translation>
+      <translation>El índice de rutas instaladas contiene varias coincidencias para «{0}». Mantén la DLL en una ruta relativa distinta o quita la duplicada.</translation>
     </message>
     <message>
       <source>MO2 could not resolve the winning origin for '{0}': {1}</source>
-      <translation>MO2 no pudo resolver el origen ganador de '{0}': {1}</translation>
+      <translation>MO2 no pudo resolver el origen ganador de «{0}»: {1}</translation>
     </message>
     <message>
       <source>The winning path for '{0}' leaves its MO2 mod.</source>
-      <translation>La ruta ganadora de '{0}' sale de su mod de MO2.</translation>
+      <translation>La ruta ganadora de «{0}» sale de su mod de MO2.</translation>
     </message>
     <message>
       <source>'{0}' must be set to true or false.</source>
-      <translation>'{0}' debe ser true o false.</translation>
+      <translation>«{0}» debe ser true o false.</translation>
     </message>
     <message>
       <source>MO2 layout contains multiple DLLs named '{0}'. Keep the DLL at its declared folder or remove the duplicate.</source>
-      <translation>La estructura de MO2 contiene varias DLL llamadas '{0}'. Mantén la DLL en su carpeta declarada o quita la duplicada.</translation>
+      <translation>La estructura de MO2 contiene varias DLL llamadas «{0}». Mantén la DLL en su carpeta declarada o quita la duplicada.</translation>
     </message>
     <message>
       <source>Native entry {0} has more than one mod mapping.</source>
@@ -2479,7 +2567,7 @@ El juego no se inició.</translation>
     </message>
     <message>
       <source>Could not search MO2 layout DLLs for '{0}': {1}</source>
-      <translation>No se pudieron buscar las DLL de la estructura de MO2 para '{0}': {1}</translation>
+      <translation>No se pudieron buscar las DLL de la estructura de MO2 para «{0}»: {1}</translation>
     </message>
     <message>
       <source>How many automatic backups of the active Elden Ring save route to keep. A copy is made before each launch when the saves changed since the last one; 0 turns the backups off.</source>
@@ -2747,7 +2835,7 @@ Si alguna tiene un progreso que quieres, cierra el juego y vuelve a copiarla.</t
     </message>
     <message>
       <source>{0} has a higher priority than {1} and brings its own menu\hi\00_Solo (UI images). The game reads only that one, so Reforged's tutorials show "You are missing Reforged UI images" and its item pictures are missing. Give {1} the higher priority, or turn off the mods you don't need.</source>
-      <translation>{0} tiene más prioridad que {1} y trae su propio menu\hi\00_Solo (imágenes de interfaz). El juego solo lee ese, así que los tutoriales de Reforged muestran "You are missing Reforged UI images" y faltan sus imágenes de objetos. Da a {1} la prioridad más alta o desactiva los mods que no necesites.</translation>
+      <translation>{0} tiene más prioridad que {1} y trae su propio menu\hi\00_Solo (imágenes de interfaz). El juego solo lee ese, así que los tutoriales de Reforged muestran «You are missing Reforged UI images» y faltan sus imágenes de objetos. Da a {1} la prioridad más alta o desactiva los mods que no necesites.</translation>
     </message>
     <message>
       <source>Several active mods bring their own UI images (00_Solo)</source>
@@ -2767,7 +2855,7 @@ Si alguna tiene un progreso que quieres, cierra el juego y vuelve a copiarla.</t
     </message>
     <message>
       <source>Without them its tutorials show "You are missing Reforged UI images" and its item pictures are missing.</source>
-      <translation>Sin ellas, sus tutoriales muestran "You are missing Reforged UI images" y faltan sus imágenes de objetos.</translation>
+      <translation>Sin ellas, sus tutoriales muestran «You are missing Reforged UI images» y faltan sus imágenes de objetos.</translation>
     </message>
     <message>
       <source>MO2 makes them with Reforged's own tool, Gideon, from your game files: about 2 GB, in under a minute.</source>
@@ -2799,7 +2887,7 @@ Si alguna tiene un progreso que quieres, cierra el juego y vuelve a copiarla.</t
     </message>
     <message>
       <source>{0} doesn't have its UI images yet: its tutorials show "You are missing Reforged UI images" and its item pictures are missing.</source>
-      <translation>{0} aún no tiene sus imágenes de interfaz: sus tutoriales muestran "You are missing Reforged UI images" y faltan sus imágenes de objetos.</translation>
+      <translation>{0} aún no tiene sus imágenes de interfaz: sus tutoriales muestran «You are missing Reforged UI images» y faltan sus imágenes de objetos.</translation>
     </message>
     <message>
       <source>{0}'s UI images were made for an older version of Reforged.</source>
@@ -2873,7 +2961,11 @@ MO2 pregunta una vez por cada versión del archivo. Si eliges Ahora no, el mod q
       <source>Not now</source>
       <translation>Ahora no</translation>
     </message>
-</context>
+    <message>
+      <source>NightreignMovement.dll needs its adjacent &apos;assets&apos; folder. Install as it comes in the archive keeps it; Organize for MO2 must leave it beside the DLL, in DLLs.</source>
+      <translation>NightreignMovement.dll necesita su carpeta «assets» al lado. «Instalar tal como viene en el archivo» la conserva; «Organizar para MO2» debe dejarla junto a la DLL, en DLLs.</translation>
+    </message>
+  </context>
   <context>
     <name>EldenRingNativeProfile</name>
     <message>
@@ -3138,11 +3230,11 @@ Las DLL detectadas de los mods activos aparecerán en el panel izquierdo.</trans
     </message>
     <message>
       <source>Saved {count} ordered DLL entry for the MO2 profile file '{file}'.</source>
-      <translation>Se guardó {count} entrada de DLL ordenada en el archivo de perfil de MO2 '{file}'.</translation>
+      <translation>Se guardó {count} entrada de DLL ordenada en el archivo de perfil de MO2 «{file}».</translation>
     </message>
     <message>
       <source>Saved {count} ordered DLL entries for the MO2 profile file '{file}'.</source>
-      <translation>Se guardaron {count} entradas de DLL ordenadas en el archivo de perfil de MO2 '{file}'.</translation>
+      <translation>Se guardaron {count} entradas de DLL ordenadas en el archivo de perfil de MO2 «{file}».</translation>
     </message>
     <message>
       <source>MO2 could not inspect the active profile or installed mods.
@@ -3154,7 +3246,7 @@ Las DLL detectadas de los mods activos aparecerán en el panel izquierdo.</trans
     </message>
     <message>
       <source>Unsupported native profile setting '{key}'.</source>
-      <translation>Ajuste del perfil nativo no compatible '{key}'.</translation>
+      <translation>Ajuste del perfil nativo no compatible «{key}».</translation>
     </message>
     <message>
       <source>Native DLL entry {index} needs both a mod and a DLL path.</source>
@@ -3190,15 +3282,15 @@ Las DLL detectadas de los mods activos aparecerán en el panel izquierdo.</trans
     </message>
     <message>
       <source>'{path}' is not a supported relative Elden Ring DLL path.</source>
-      <translation>'{path}' no es una ruta de DLL relativa de Elden Ring compatible.</translation>
+      <translation>«{path}» no es una ruta de DLL relativa de Elden Ring compatible.</translation>
     </message>
     <message>
       <source>'{path}' from '{mod}' appears more than once.</source>
-      <translation>'{path}' de '{mod}' aparece más de una vez.</translation>
+      <translation>«{path}» de «{mod}» aparece más de una vez.</translation>
     </message>
     <message>
       <source>'{name}' is not a valid exported function name.</source>
-      <translation>'{name}' no es un nombre de función exportada válido.</translation>
+      <translation>«{name}» no es un nombre de función exportada válido.</translation>
     </message>
     <message>
       <source>Initializer export not found</source>
@@ -3218,17 +3310,17 @@ Las DLL detectadas de los mods activos aparecerán en el panel izquierdo.</trans
     </message>
     <message>
       <source>'{name}' is not a named export of '{route}'. Choose one of the detected exports or clear the initializer.</source>
-      <translation>'{name}' no es una exportación con nombre de '{route}'. Elige una de las exportaciones detectadas o borra el inicializador.</translation>
+      <translation>«{name}» no es una exportación con nombre de «{route}». Elige una de las exportaciones detectadas o borra el inicializador.</translation>
     </message>
     <message>
       <source>'{key}' must be true or false.</source>
-      <translation>'{key}' debe ser true o false.</translation>
+      <translation>«{key}» debe ser true o false.</translation>
     </message>
     <message>
       <source>The export table for '{route}' could not be read.
 
 {error}</source>
-      <translation>No se pudo leer la tabla de exportaciones de '{route}'.
+      <translation>No se pudo leer la tabla de exportaciones de «{route}».
 
 {error}</translation>
     </message>
@@ -3889,7 +3981,7 @@ Cierra Elden Ring antes de copiar. Esta operación solo copia el archivo .sl2 se
     </message>
     <message>
       <source>Save copy failed</source>
-      <translation>Error al copiar la partida</translation>
+      <translation>No se pudo copiar la partida</translation>
     </message>
     <message>
       <source>
@@ -4177,7 +4269,7 @@ La partida se copió, pero su .bak no se pudo actualizar: {error}</translation>
     </message>
     <message>
       <source>Before each launch MO2 copies the saves of the route the game will use, when they changed since the last copy. Choose a route and a copy to bring back; the saves it replaces are kept in the backups' "replaced" folder.</source>
-      <translation>Antes de cada inicio MO2 copia las partidas de la ruta que usará el juego, si cambiaron desde la última copia. Elige una ruta y una copia para recuperarla; las partidas que sustituya se guardan en la carpeta "replaced" de las copias.</translation>
+      <translation>Antes de cada inicio MO2 copia las partidas de la ruta que usará el juego, si cambiaron desde la última copia. Elige una ruta y una copia para recuperarla; las partidas que sustituya se guardan en la carpeta «replaced» de las copias.</translation>
     </message>
     <message>
       <source>Open backups folder</source>
@@ -4266,7 +4358,7 @@ Route:
 {route}</source>
       <translation>{backup}
 
-Las partidas actuales de esta ruta se mueven primero a la carpeta "replaced" de las copias, así no se pierde nada.
+Las partidas actuales de esta ruta se mueven primero a la carpeta «replaced» de las copias, así no se pierde nada.
 
 Ruta:
 {route}</translation>
@@ -5198,7 +5290,7 @@ Las partidas que estaba reemplazando se guardan en:
     </message>
     <message>
       <source>The options were saved for profile '{profile}'.</source>
-      <translation>Las opciones se guardaron para el perfil '{profile}'.</translation>
+      <translation>Las opciones se guardaron para el perfil «{profile}».</translation>
     </message>
     <message>
       <source>Could not open bridge log</source>
@@ -5793,7 +5885,7 @@ Las partidas que estaba reemplazando se guardan en:
 Most mods do not need it: script extenders and DLL loaders already load their plugins.</source>
       <translation>Algunos mods vienen como una DLL que el juego no carga por sí solo, y algunas herramientas necesitan una biblioteca cargada antes de iniciarse. Una regla aquí hace que Mod Organizer cargue esa DLL en el programa indicado cada vez que se inicia desde esta entrada.
 
-La mayoría de los mods no lo necesitan: los extensores de scripts y los cargadores de DLL ya cargan sus plugins.</translation>
+La mayoría de los mods no lo necesitan: los script extenders y los cargadores de DLL ya cargan sus plugins.</translation>
     </message>
     <message>
       <source>The DLL Mod Organizer loads into the program</source>
@@ -5879,7 +5971,7 @@ La mayoría de los mods no lo necesitan: los extensores de scripts y los cargado
     <name>ImagesTab</name>
     <message>
       <source>This image format is not supported by Qt, but the preview plugin may be able to display it. Use the button above.</source>
-      <translation>Qt no admite este formato de imagen, pero el complemento de vista previa puede mostrarlo. Usa el botón de arriba.</translation>
+      <translation>Qt no admite este formato de imagen, pero el plugin de vista previa puede mostrarlo. Usa el botón de arriba.</translation>
     </message>
     <message>
       <source>No matching images</source>
@@ -5914,7 +6006,7 @@ Si las borras, también se borran los archivos de esas instancias. ¿Borrar de t
     </message>
     <message>
       <source>Failed to rename &quot;%1&quot; to &quot;%2&quot;: %3</source>
-      <translation>No se pudo cambiar el nombre de &quot;%1&quot; a &quot;%2&quot;: %3</translation>
+      <translation>No se pudo cambiar el nombre de «%1» a «%2»: %3</translation>
     </message>
     <message>
       <source>Instance folder</source>
@@ -6573,11 +6665,17 @@ Seguirán buscando en la carpeta antigua y no encontrarán nada hasta que cambie
     </message>
     <message>
       <source>&lt;b&gt;This instance holds the list moved out of Nolvus.&lt;/b&gt; Deleting its folder deletes those mods and the stock game. To give them back to Nolvus, use &quot;Undo the Nolvus transfer&quot; first.</source>
-      <translation>&lt;b&gt;Esta instancia contiene la lista que se sacó de Nolvus.&lt;/b&gt; Borrar su carpeta borra esos mods y el juego base. Para devolvérselos a Nolvus, usa antes &quot;Deshacer el traslado de Nolvus&quot;.</translation>
+      <translation>&lt;b&gt;Esta instancia contiene la lista que se sacó de Nolvus.&lt;/b&gt; Borrar su carpeta borra esos mods y el juego base. Para devolvérselos a Nolvus, usa antes «Deshacer el traslado de Nolvus».</translation>
     </message>
     <message>
       <source>The profiles of %1 are replaced with a new copy of Nolvus&apos; profiles (after a Nolvus update, for instance). The saves made here stay in use; the rest of the current copy is kept beside them, in a profiles-backup folder.</source>
       <translation>Los perfiles de %1 se sustituyen por una copia nueva de los perfiles de Nolvus (tras una actualización de Nolvus, por ejemplo). Las partidas hechas aquí se siguen usando; el resto de la copia actual se guarda al lado, en una carpeta profiles-backup.</translation>
+    </message>
+    <message>
+      <source>The folders the transfer copied are still there, and no instance uses them:
+%1</source>
+      <translation>Las carpetas que copió el traslado siguen ahí y ninguna instancia las usa:
+%1</translation>
     </message>
   </context>
   <context>
@@ -6596,7 +6694,7 @@ Seguirán buscando en la carpeta antigua y no encontrarán nada hasta que cambie
     </message>
     <message>
       <source>Filter choices</source>
-      <translation>Opciones de filtro</translation>
+      <translation>Filtrar opciones</translation>
     </message>
     <message>
       <source>Available choices</source>
@@ -6628,6 +6726,18 @@ Seguirán buscando en la carpeta antigua y no encontrarán nada hasta que cambie
     <message>
       <source>LOOT diagnostic output appears here.</source>
       <translation>Aquí aparece la salida de diagnóstico de LOOT.</translation>
+    </message>
+    <message>
+      <source>about:blank</source>
+      <translation>about:blank</translation>
+    </message>
+    <message>
+      <source>Stopping LOOT...</source>
+      <translation>Deteniendo LOOT…</translation>
+    </message>
+    <message>
+      <source>Running LOOT...</source>
+      <translation>Ejecutando LOOT…</translation>
     </message>
   </context>
   <context>
@@ -6672,7 +6782,19 @@ Seguirán buscando en la carpeta antigua y no encontrarán nada hasta que cambie
       <source>You can change it later in Settings &gt; Appearance.</source>
       <translation>Puedes cambiarlo más tarde en Ajustes &gt; Apariencia.</translation>
     </message>
-</context>
+    <message>
+      <source>Failed to set up data paths.</source>
+      <translation>No se pudieron configurar las rutas de datos.</translation>
+    </message>
+    <message>
+      <source>This shortcut or command line is for instance &apos;%1&apos;, but the current instance is &apos;%2&apos;.</source>
+      <translation>Este acceso directo o línea de comandos es para la instancia «%1», pero la instancia actual es «%2».</translation>
+    </message>
+    <message>
+      <source>This shortcut or command line is for profile &apos;%1&apos;, but the current profile is &apos;%2&apos;.</source>
+      <translation>Este acceso directo o línea de comandos es para el perfil «%1», pero el perfil actual es «%2».</translation>
+    </message>
+  </context>
   <context>
     <name>MainWindow</name>
     <message>
@@ -6705,11 +6827,11 @@ Seguirán buscando en la carpeta antigua y no encontrarán nada hasta que cambie
     </message>
     <message>
       <source>Running a program</source>
-      <translation>Ejecutar un programa</translation>
+      <translation>Ejecución de un programa</translation>
     </message>
     <message>
       <source>Switching profiles</source>
-      <translation>Cambiar de perfil</translation>
+      <translation>Cambio de perfil</translation>
     </message>
     <message>
       <source>A mod is being installed. Switch profiles once it has finished.</source>
@@ -6745,7 +6867,7 @@ Seguirán buscando en la carpeta antigua y no encontrarán nada hasta que cambie
     </message>
     <message>
       <source>Shows the game's folder as the game sees it, with the active mods applied. The Origin column says which mod supplies each file.</source>
-      <translation>Muestra la carpeta del juego tal como la ve el juego, con los mods activos aplicados. La columna Origin indica qué mod aporta cada archivo.</translation>
+      <translation>Muestra la carpeta del juego tal como la ve el juego, con los mods activos aplicados. La columna Origen indica qué mod aporta cada archivo.</translation>
     </message>
     <message>
       <source>Open the saves folder this profile uses.</source>
@@ -6890,7 +7012,7 @@ Ocultar siempre: nunca muestra los separadores</translation>
     </message>
     <message>
       <source>Search mods...</source>
-      <translation>Buscar mods…</translation>
+      <translation>Buscar mods</translation>
     </message>
     <message>
       <source>Filter plugins by name. Separate alternatives with a semicolon, |, or OR surrounded by spaces.</source>
@@ -7723,6 +7845,10 @@ Las instantáneas de recuperación se conservaron en: %2</translation>
                                 </translation>
     </message>
     <message>
+      <source>Install &amp;Mod...</source>
+      <translation>Instalar &amp;mod…</translation>
+    </message>
+    <message>
       <source>Install</source>
       <translation>Instalar</translation>
     </message>
@@ -8038,7 +8164,7 @@ Error: %1</translation>
     </message>
     <message>
       <source>List of available BS Archives. Archives not checked here are not managed by MO2 and ignore installation order.</source>
-      <translation>Lista de archivos BS disponibles. Los que no están marcados aquí no los gestiona MO2 e ignoran el orden de instalación.</translation>
+      <translation>Lista de archivos BSA disponibles. Los que no están marcados aquí no los gestiona MO2 e ignoran el orden de instalación.</translation>
     </message>
     <message>
       <source>This button will be highlighted on the toolbar if MO2 discovered potential problems in your setup and provide tips on how to fix them.</source>
@@ -8178,11 +8304,11 @@ Error: %1</translation>
     </message>
     <message>
       <source>The collection &quot;%1&quot; wasn&apos;t finished the last time. Continue installing it?</source>
-      <translation>La colección &quot;%1&quot; no se terminó la última vez. ¿Seguir instalándola?</translation>
+      <translation>La colección «%1» no se terminó la última vez. ¿Seguir instalándola?</translation>
     </message>
     <message>
       <source>The collection &quot;%1&quot; wasn&apos;t finished the last time (%2 of %3 mods done). Continue installing it?</source>
-      <translation>La colección &quot;%1&quot; no se terminó la última vez (%2 de %3 mods hechos). ¿Seguir instalándola?</translation>
+      <translation>La colección «%1» no se terminó la última vez (%2 de %3 mods hechos). ¿Seguir instalándola?</translation>
     </message>
     <message>
       <source>Continue</source>
@@ -8194,7 +8320,7 @@ Error: %1</translation>
     </message>
     <message>
       <source>Mod Organizer crashed</source>
-      <translation>Mod Organizer se cerró de golpe</translation>
+      <translation>Mod Organizer falló</translation>
     </message>
     <message>
       <source>Mod Organizer closed unexpectedly on %1 and saved a crash report:
@@ -8211,8 +8337,8 @@ Si vuelve a pasar, adjunta este archivo (y el mo_interface.log de la carpeta log
       <translation>Abrir la carpeta</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Muestra un informe con los registros y las versiones, sin tus datos privados, y luego guárdalo o cópialo.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Consulta los registros y las versiones, guarda el ZIP o copia el resumen. Antes de compartir el informe, revisa si hay datos privados en cada archivo.</translation>
     </message>
     <message>
       <source>MO2 Revamped guide</source>
@@ -8232,7 +8358,7 @@ Si vuelve a pasar, adjunta este archivo (y el mo_interface.log de la carpeta log
     </message>
     <message>
       <source>Endorsing tells Nexus Mods that MO2 Revamped is worth trying. Choose "Won't Endorse" under More to hide this button without endorsing.</source>
-      <translation>Respaldarlo le dice a Nexus Mods que merece la pena probar MO2 Revamped. Elige "No respaldar" en Más para ocultar este botón sin respaldarlo.</translation>
+      <translation>Respaldarlo le dice a Nexus Mods que merece la pena probar MO2 Revamped. Elige «No respaldar» en Más para ocultar este botón sin respaldarlo.</translation>
     </message>
     <message>
       <source>You've already endorsed MO2 Revamped. Thank you!</source>
@@ -8398,7 +8524,155 @@ Si vuelve a pasar, crea un informe de errores y adjúntalo, junto con este archi
       <source>Nexus returned no valid categories. The current list and mappings were kept.</source>
       <translation>Nexus no devolvió categorías válidas. Se conservaron la lista y las asignaciones actuales.</translation>
     </message>
-</context>
+    <message>
+      <source>Check the game's files…</source>
+      <translation>Comprobar los archivos del juego…</translation>
+    </message>
+    <message>
+      <source>Which files of the game folder aren't the game's, were changed or are missing. It changes nothing.</source>
+      <translation>Qué archivos de la carpeta del juego no son del juego, han cambiado o faltan. No cambia nada.</translation>
+    </message>
+    <message>
+      <source>&amp;Refresh</source>
+      <translation>&amp;Actualizar</translation>
+    </message>
+    <message>
+      <source>This is a list of installed mods. Use the checkboxes to activate/deactivate mods and drag &amp; drop mods to change their &quot;installation&quot; orders.</source>
+      <translation>Esta es la lista de mods instalados. Usa las casillas para activar o desactivar mods y arrastra y suelta los mods para cambiar su orden de «instalación».</translation>
+    </message>
+    <message>
+      <source>Nexus IDs</source>
+      <translation>ID de Nexus</translation>
+    </message>
+    <message>
+      <source>Pick a program to run.</source>
+      <translation>Elige un programa para ejecutar.</translation>
+    </message>
+    <message>
+      <source>
+                                &lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
+                                &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
+                                p, li { white-space: pre-wrap; }
+                                &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;MS Shell Dlg 2&apos;; font-size:8.25pt; font-weight:400; font-style:normal;&quot;&gt;
+                                &lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;Choose the program to run. Once you start using ModOrganizer, you should always run your game and tools from here or through shortcuts created here, otherwise mods installed through MO will not be visible.&lt;/span&gt;&lt;/p&gt;
+                                &lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;You can add new Tools to this list, but I can&apos;t promise tools I haven&apos;t tested will work.&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+                              </source>
+      <translation>
+                                &lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
+                                &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
+                                p, li { white-space: pre-wrap; }
+                                &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;MS Shell Dlg 2&apos;; font-size:8.25pt; font-weight:400; font-style:normal;&quot;&gt;
+                                &lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;Elige el programa que quieres ejecutar. Una vez que empieces a usar ModOrganizer, debes ejecutar siempre tu juego y tus herramientas desde aquí o mediante los accesos directos creados aquí; de lo contrario, los mods instalados a través de MO no serán visibles.&lt;/span&gt;&lt;/p&gt;
+                                &lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;Puedes añadir nuevas herramientas a esta lista, pero no puedo prometer que funcionen las herramientas que no he probado.&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+                              </translation>
+    </message>
+    <message>
+      <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;This provides statistics about the plugin list. The total number of active plugins is normally displayed.  Other statistics may be accessed with the tooltip of this counter.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+      <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Esto muestra estadísticas de la lista de plugins. Normalmente se muestra el número total de plugins activos. Puedes ver otras estadísticas en la información emergente de este contador.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+    </message>
+    <message>
+      <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;BSAs / BA2s are bundles of game assets (textures, scripts, etc.). By default, the engine loads these bundles in a separate step from loose files. &lt;p&gt;Their load order is specified by the priority of the corresponding plugin (right pane, plugins tab).&lt;/p&gt;&lt;p&gt;If there is a matching plugin, the game will load them no matter what.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+      <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Los BSA / BA2 son paquetes de recursos del juego (texturas, scripts, etc.). De forma predeterminada, el motor carga estos paquetes en un paso aparte de los archivos sueltos. &lt;p&gt;Su orden de carga lo determina la prioridad del plugin correspondiente (panel derecho, pestaña Plugins).&lt;/p&gt;&lt;p&gt;Si hay un plugin coincidente, el juego los cargará pase lo que pase.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+    </message>
+    <message>
+      <source>
+                                  BSA files are archives (comparable to .zip files) that contain data assets (meshes, textures, ...) to be used by the game. As such they &quot;compete&quot; with loose files in your data directory over which is loaded.
+                                  By default, BSAs that share their base name with an enabled ESP (i.e. plugin.esp and plugin.bsa) are automatically loaded and will have precedence over all loose files, the installation order you set up to the left is then ignored!
+
+                                  BSAs checked here are loaded in such a way that your installation order is obeyed properly.
+                                </source>
+      <translation>
+                                  Los archivos BSA son archivos comprimidos (comparables a los .zip) que contienen recursos de datos (mallas, texturas, ...) que usará el juego. Por eso «compiten» con los archivos sueltos de tu directorio de datos sobre cuál se carga.
+                                  De forma predeterminada, los BSA que comparten su nombre base con un ESP activado (es decir, plugin.esp y plugin.bsa) se cargan automáticamente y tienen prioridad sobre todos los archivos sueltos; ¡entonces se ignora el orden de instalación que configuraste a la izquierda!
+
+                                  Los BSA marcados aquí se cargan de modo que se respete correctamente tu orden de instalación.
+                                </translation>
+    </message>
+    <message>
+      <source>Refresh</source>
+      <translation>Actualizar</translation>
+    </message>
+    <message>
+      <source>Refresh the downloads.</source>
+      <translation>Actualizar las descargas.</translation>
+    </message>
+    <message>
+      <source>Configure the executables that can be started through Mod Organizer</source>
+      <translation>Configura los ejecutables que se pueden iniciar a través de Mod Organizer</translation>
+    </message>
+    <message>
+      <source>Configure settings and workarounds</source>
+      <translation>Configura los ajustes y las soluciones alternativas</translation>
+    </message>
+    <message>
+      <source>Manage Instan&amp;ces...</source>
+      <translation>Gestionar instan&amp;cias...</translation>
+    </message>
+    <message>
+      <source>Open the instance manager window to manage a different instance</source>
+      <translation>Abre la ventana de gestión de instancias para gestionar otra instancia</translation>
+    </message>
+    <message>
+      <source>Crash on exit</source>
+      <translation>Fallo al salir</translation>
+    </message>
+    <message>
+      <source>Plugin &quot;%1&quot; failed: %2</source>
+      <translation>El plugin «%1» falló: %2</translation>
+    </message>
+    <message>
+      <source>Plugin &quot;%1&quot; failed</source>
+      <translation>El plugin «%1» falló</translation>
+    </message>
+    <message>
+      <source>Won&apos;t Endorse</source>
+      <translation>No respaldar</translation>
+    </message>
+    <message>
+      <source>About</source>
+      <translation>Acerca de</translation>
+    </message>
+    <message>
+      <source>About Qt</source>
+      <translation>Acerca de Qt</translation>
+    </message>
+    <message>
+      <source>Downloads in progress</source>
+      <translation>Descargas en curso</translation>
+    </message>
+    <message>
+      <source>This bsa is enabled in the ini file so it may be required!</source>
+      <translation>¡Este BSA está activado en el archivo INI, así que puede que sea necesario!</translation>
+    </message>
+    <message>
+      <source>failed to change origin name: %1</source>
+      <translation>no se pudo cambiar el nombre de origen: %1</translation>
+    </message>
+    <message>
+      <source>failed to move &quot;%1&quot; from mod &quot;%2&quot; to &quot;%3&quot;: %4</source>
+      <translation>no se pudo mover «%1» del mod «%2» a «%3»: %4</translation>
+    </message>
+    <message>
+      <source>Mod ID %1 no longer seems to be available on Nexus.</source>
+      <translation>El mod con ID %1 ya no parece estar disponible en Nexus.</translation>
+    </message>
+    <message>
+      <source>failed to read %1: %2</source>
+      <translation>no se pudo leer %1: %2</translation>
+    </message>
+    <message>
+      <source>Remove &apos;%1&apos; from the toolbar</source>
+      <translation>Quitar «%1» de la barra de herramientas</translation>
+    </message>
+    <message>
+      <source>Backup of mod list created</source>
+      <translation>Copia de la lista de mods creada</translation>
+    </message>
+    <message>
+      <source>Backup of load order created</source>
+      <translation>Copia del orden de carga creada</translation>
+    </message>
+  </context>
   <context>
     <name>Mo2RevampedInfo</name>
     <message>
@@ -8559,11 +8833,11 @@ Si vuelve a pasar, crea un informe de errores y adjúntalo, junto con este archi
     </message>
     <message>
       <source>MO2 help: guides and support links. Use "About MO2 Revamped" to see this edition, its components and credits.</source>
-      <translation>Ayuda de MO2: guías y enlaces de soporte. Usa "About MO2 Revamped" para ver esta edición, sus componentes y créditos.</translation>
+      <translation>Ayuda de MO2: guías y enlaces de soporte. Usa «Acerca de MO2 Revamped» para ver esta edición, sus componentes y créditos.</translation>
     </message>
     <message>
       <source>Opens the help options. "About MO2 Revamped" describes this edition, its features, components and licenses.</source>
-      <translation>Abre las opciones de ayuda. "About MO2 Revamped" describe esta edición, sus funciones, componentes y licencias.</translation>
+      <translation>Abre las opciones de ayuda. «Acerca de MO2 Revamped» describe esta edición, sus funciones, componentes y licencias.</translation>
     </message>
     <message>
       <source>About MO2 Revamped…</source>
@@ -8697,7 +8971,7 @@ OpenSSL · 3.5.9</translation>
     </message>
     <message>
       <source>If MO2 does not start</source>
-      <translation>Si MO2 no inicia</translation>
+      <translation>Si MO2 no se inicia</translation>
     </message>
     <message>
       <source>Attach the latest installer log shown in its error message. If MO2 closes unexpectedly, also keep the file from crashDumps.</source>
@@ -8739,7 +9013,7 @@ OpenSSL · 3.5.9</translation>
       <source>Game plugin · {plugin}
 Native bridge · {bridge}
 Archive installer · {installer}</source>
-      <translation>Complemento del juego · {plugin}
+      <translation>Plugin del juego · {plugin}
 Puente nativo · {bridge}
 Instalador de archivos · {installer}</translation>
     </message>
@@ -9143,14 +9417,14 @@ p, li { white-space: pre-wrap; }
 They usually contain optional functionality, see the readme.
 
 Most mods do not have optional esps, so chances are good you are looking at an empty list.</source>
-      <translation>Lista de esps, esms y esls de este plugin que el juego no puede cargar ahora. Ni siquiera aparecen en la lista de esps de la ventana principal de MO2.
+      <translation>Lista de ESP, ESM y ESL de este mod que el juego no puede cargar ahora. Ni siquiera aparecen en la lista de ESP de la ventana principal de MO2.
 Suelen contener funciones opcionales; consulta el léeme.
 
-La mayoría de los mods no tienen esps opcionales, así que es probable que veas una lista vacía.</translation>
+La mayoría de los mods no tienen ESP opcionales, así que es probable que veas una lista vacía.</translation>
     </message>
     <message>
       <source>This moves a esp to the esp directory so it can be enabled in the main window. Please note that the ESP merely becomes &quot;available&quot;, it will not necessarily be loaded! That is configured in the main window of MO2.</source>
-      <translation>Mueve un esp a la carpeta de esps para poder activarlo en la ventana principal. El ESP solo pasa a estar &quot;disponible&quot;, no se cargará necesariamente. Eso se configura en la ventana principal de MO2.</translation>
+      <translation>Mueve un ESP al directorio de datos para poder activarlo en la ventana principal. Ten en cuenta que el ESP solo pasa a estar «disponible»; no se cargará necesariamente. Eso se configura en la ventana principal de MO2.</translation>
     </message>
     <message>
       <source>Nexus info</source>
@@ -9180,7 +9454,83 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
       <source>Full notes</source>
       <translation>Notas completas</translation>
     </message>
-</context>
+    <message>
+      <source>Refresh</source>
+      <translation>Actualizar</translation>
+    </message>
+    <message>
+      <source>A list of text-files in the mod directory.</source>
+      <translation>Lista de archivos de texto de la carpeta del mod.</translation>
+    </message>
+    <message>
+      <source>A list of text-files in the mod directory like readmes. </source>
+      <translation>Lista de archivos de texto de la carpeta del mod, como los léeme. </translation>
+    </message>
+    <message>
+      <source>List of esps, esms, and esls that can not be loaded by the game.</source>
+      <translation>Lista de ESP, ESM y ESL que el juego no puede cargar.</translation>
+    </message>
+    <message>
+      <source>The selected esp (in the right list) will be pushed into a subdirectory of the mod and will thus become &quot;invisible&quot; to the game. It can then no longer be activated.</source>
+      <translation>El ESP seleccionado (en la lista de la derecha) se moverá a un subdirectorio del mod y, por lo tanto, se volverá «invisible» para el juego. Entonces ya no se puede activar.</translation>
+    </message>
+    <message>
+      <source>ESPs in the data directory and thus visible to the game.</source>
+      <translation>ESP en el directorio de datos y visibles para el juego.</translation>
+    </message>
+    <message>
+      <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;These are the mod files that are in the (virtual) data directory of your game and will thus be selectable in the esp list in the main window.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+      <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Estos son los archivos del mod que están en el directorio de datos (virtual) de tu juego y, por tanto, se podrán seleccionar en la lista de ESP de la ventana principal.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+    </message>
+    <message>
+      <source>Shows all mods overwriting or being overwritten by this mod</source>
+      <translation>Muestra todos los mods que sobrescriben a este mod o a los que este mod sobrescribe</translation>
+    </message>
+    <message>
+      <source>Shows only the nearest conflicting mods, in order of priority</source>
+      <translation>Muestra solo los mods en conflicto más cercanos, en orden de prioridad</translation>
+    </message>
+    <message>
+      <source>Mod ID for this mod on Nexus.</source>
+      <translation>ID del mod en Nexus.</translation>
+    </message>
+    <message>
+      <source>Source Game</source>
+      <translation>Juego de origen</translation>
+    </message>
+    <message>
+      <source>Source game for this mod.</source>
+      <translation>Juego de origen de este mod.</translation>
+    </message>
+    <message>
+      <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Source game for this mod. This determines where the mod was downloaded from and decides where to fetch info, version updates, and send endorsements. Changing this will likely require you to enter a new Mod ID.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+      <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Juego de origen de este mod. Determina de dónde se descargó el mod y dónde buscar información, actualizaciones de versión y enviar respaldos. Cambiarlo probablemente requerirá que escribas un nuevo ID de mod.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+    </message>
+    <message>
+      <source>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
+&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
+p, li { white-space: pre-wrap; }
+&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;MS Shell Dlg 2&apos;; font-size:8.25pt; font-weight:400; font-style:normal;&quot;&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;Installed Version of the Mod. The tooltip will contain the current version available on nexus. The installed version is only set if you installed the mod through MO.&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+      <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
+&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
+p, li { white-space: pre-wrap; }
+&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;MS Shell Dlg 2&apos;; font-size:8.25pt; font-weight:400; font-style:normal;&quot;&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;Versión instalada del mod. La información emergente contiene la versión actual disponible en Nexus. La versión instalada solo se establece si instalaste el mod a través de MO.&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+    </message>
+    <message>
+      <source>Refresh all information from Nexus.</source>
+      <translation>Actualizar toda la información de Nexus.</translation>
+    </message>
+    <message>
+      <source>Endorse</source>
+      <translation>Respaldar</translation>
+    </message>
+    <message>
+      <source>Track</source>
+      <translation>Seguir</translation>
+    </message>
+  </context>
   <context>
     <name>ModList</name>
     <message>
@@ -9297,7 +9647,7 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
     </message>
     <message>
       <source>Remove "%1"? Its folder goes to the Recycle Bin.</source>
-      <translation>¿Quitar «%1»? Su carpeta va a la Papelera de reciclaje.</translation>
+      <translation>¿Eliminar «%1»? Su carpeta va a la Papelera de reciclaje.</translation>
     </message>
     <message>
       <source>"%1" couldn't be renamed. Close programs using its files and try again.</source>
@@ -9330,6 +9680,58 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
       <translation>No se pudieron quitar estos mods. Cierra los programas que usan sus archivos y vuelve a intentarlo.
 
 %1</translation>
+    </message>
+    <message>
+      <source>Nexus ID</source>
+      <translation>ID de Nexus</translation>
+    </message>
+    <message>
+      <source>Source Game</source>
+      <translation>Juego de origen</translation>
+    </message>
+    <message>
+      <source>Backup</source>
+      <translation>Copia de seguridad</translation>
+    </message>
+    <message>
+      <source>No valid game data</source>
+      <translation>Sin datos de juego válidos</translation>
+    </message>
+    <message>
+      <source>Not endorsed yet</source>
+      <translation>Aún no respaldado</translation>
+    </message>
+    <message>
+      <source>Mod is being tracked on the website</source>
+      <translation>El mod está en seguimiento en el sitio web</translation>
+    </message>
+    <message>
+      <source>invalid</source>
+      <translation>no válido</translation>
+    </message>
+    <message>
+      <source>The newest version on Nexus seems to be older than the one you have installed. This could either mean the version you have has been withdrawn (i.e. due to a bug) or the author uses a non-standard versioning scheme and that newest version is actually newer. Either way you may want to &quot;upgrade&quot;.</source>
+      <translation>La versión más reciente en Nexus parece ser más antigua que la que tienes instalada. Esto puede significar que la versión que tienes se ha retirado (por ejemplo, por un error) o que el autor usa un esquema de versiones no estándar y esa versión más reciente en realidad es más nueva. En cualquier caso, quizá quieras «actualizar».</translation>
+    </message>
+    <message>
+      <source>This file has been marked as &quot;Old&quot;. There is most likely an updated version of this file available.</source>
+      <translation>Este archivo se ha marcado como «Antiguo». Es muy probable que haya disponible una versión más reciente.</translation>
+    </message>
+    <message>
+      <source>This mod will be available to check in %2.</source>
+      <translation>Este mod se podrá comprobar dentro de %2.</translation>
+    </message>
+    <message>
+      <source>The source game which was the origin of this mod.</source>
+      <translation>El juego de origen de este mod.</translation>
+    </message>
+    <message>
+      <source>Id of the mod as used on Nexus.</source>
+      <translation>ID del mod tal como se usa en Nexus.</translation>
+    </message>
+    <message>
+      <source>Time this mod was installed</source>
+      <translation>Cuándo se instaló este mod</translation>
     </message>
   </context>
   <context>
@@ -9508,7 +9910,7 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
     </message>
     <message>
       <source>Un-endorse</source>
-      <translation>Retirar apoyo</translation>
+      <translation>Retirar respaldo</translation>
     </message>
     <message>
       <source>Use the Nexus category</source>
@@ -9546,9 +9948,41 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
       <source>Add to list</source>
       <translation>Añadir a la lista</translation>
     </message>
+    <message>
+      <source>Endorse</source>
+      <translation>Respaldar</translation>
+    </message>
+    <message>
+      <source>Collapse all</source>
+      <translation>Contraer todo</translation>
+    </message>
+    <message>
+      <source>Collapse others</source>
+      <translation>Contraer los demás</translation>
+    </message>
+    <message>
+      <source>Visit on %1</source>
+      <translation>Visitar en %1</translation>
+    </message>
+    <message>
+      <source>Mark as converted/working</source>
+      <translation>Marcar como convertido/funcionando</translation>
+    </message>
+    <message>
+      <source>Won&apos;t endorse</source>
+      <translation>No respaldar</translation>
+    </message>
+    <message>
+      <source>Tracked state unknown</source>
+      <translation>Estado de seguimiento desconocido</translation>
+    </message>
   </context>
   <context>
     <name>ModListGlobalContextMenu</name>
+    <message>
+      <source>Reposition legacy mods…</source>
+      <translation>Recolocar mods antiguos…</translation>
+    </message>
     <message>
       <source>Add to list</source>
       <translation>Añadir a la lista</translation>
@@ -9590,10 +10024,6 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
       <translation>Borrar copia de la lista de mods…</translation>
     </message>
     <message>
-      <source>Choose and permanently delete a saved mod list backup.</source>
-      <translation>Elige y borra definitivamente una copia guardada de la lista de mods.</translation>
-    </message>
-    <message>
       <source>Plugin order backups</source>
       <translation>Copias del orden de plugins</translation>
     </message>
@@ -9618,8 +10048,8 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
       <translation>Borrar copia del orden de plugins…</translation>
     </message>
     <message>
-      <source>Choose and permanently delete a saved plugin load order.</source>
-      <translation>Elige y borra definitivamente un orden de carga de plugins guardado.</translation>
+      <source>Install mod...</source>
+      <translation>Instalar mod…</translation>
     </message>
     <message>
       <source>Install mod above…</source>
@@ -9653,9 +10083,217 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
       <source>Create empty mod inside</source>
       <translation>Crear mod vacío dentro</translation>
     </message>
+    <message>
+      <source>Create separator above</source>
+      <translation>Crear separador encima</translation>
+    </message>
+    <message>
+      <source>Refresh</source>
+      <translation>Actualizar</translation>
+    </message>
+    <message>
+      <source>Collapse all</source>
+      <translation>Contraer todo</translation>
+    </message>
+    <message>
+      <source>Enable all matching mods</source>
+      <translation>Activar todos los mods coincidentes</translation>
+    </message>
+    <message>
+      <source>Disable all matching mods</source>
+      <translation>Desactivar todos los mods coincidentes</translation>
+    </message>
+    <message>
+      <source>Choose a saved mod list backup and send it to the Recycle Bin.</source>
+      <translation>Elige una copia guardada de la lista de mods y envíala a la Papelera de reciclaje.</translation>
+    </message>
+    <message>
+      <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
+      <translation>Elige un orden de carga de plugins guardado y envíalo a la Papelera de reciclaje.</translation>
+    </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Ordena por prioridad y selecciona un mod o separador.</translation>
+    </message>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>La lista de mods ha cambiado. Vuelve a seleccionar el destino.</translation>
+    </message>
+    <message>
+      <source>Undo reset</source>
+      <translation>Deshacer restablecimiento</translation>
+    </message>
+    <message>
+      <source>Restore the destinations and check marks from before the last reset in this preview.</source>
+      <translation>Recupera los destinos y las marcas anteriores al último restablecimiento en esta vista previa.</translation>
+    </message>
+    <message>
+      <source>Restore the previous destinations and check marks in profile “%1”? This will replace newer choices for the same mods and the current check marks. No mods will move.</source>
+      <translation>¿Recuperar los destinos y las marcas anteriores del perfil «%1»? Se sustituirán los destinos posteriores de esos mismos mods y las marcas actuales. No se moverá ningún mod.</translation>
+    </message>
+    <message>
+      <source>Could not undo the reset. Destinations and check marks were left unchanged.</source>
+      <translation>No se pudo deshacer el restablecimiento. Se han conservado los destinos y las marcas.</translation>
+    </message>
+    <message>
+      <source>Reset checked</source>
+      <translation>Restablecer marcados</translation>
+    </message>
+    <message>
+      <source>Reset all suggestions</source>
+      <translation>Restablecer todas las sugerencias</translation>
+    </message>
+    <message>
+      <source>Profile “%1” · Checked: %2 · Hidden by filter: %3
+
+Only checked mods will return to automatic suggestions and be unchecked. Other destinations will be kept. No mods will move.</source>
+      <translation>Perfil «%1» · Marcados: %2 · Ocultos por el filtro: %3
+
+Solo se restablecerán las sugerencias automáticas de los mods marcados y se quitarán sus marcas. Los demás conservarán sus destinos. No se moverá ningún mod.</translation>
+    </message>
+    <message>
+      <source>Reset suggestions</source>
+      <translation>Restablecer sugerencias</translation>
+    </message>
+    <message>
+      <source>This immediately clears all manual destinations in profile “%1”, including hidden mods. It restores automatic suggestions and unchecks all mods without moving them.</source>
+      <translation>Se borrarán de inmediato todos los destinos manuales del perfil «%1», incluidos los de los mods ocultos. Se recuperarán las sugerencias automáticas y se desmarcarán todos los mods sin moverlos.</translation>
+    </message>
+    <message>
+      <source>Could not clear manual destinations. The saved choices were left unchanged.</source>
+      <translation>No se pudieron borrar los destinos manuales. Las elecciones guardadas siguen intactas.</translation>
+    </message>
+    <message>
+      <source>Closing the preview saves manual destinations for this profile, but clears the check marks.</source>
+      <translation>Al cerrar la vista previa se guardan los destinos manuales de este perfil y se desmarcan todos los mods.</translation>
+    </message>
+    <message>
+      <source>Could not save manual destinations for this profile. Check the file or reopen the preview.</source>
+      <translation>No se pudieron guardar los destinos manuales de este perfil. Comprueba el archivo o vuelve a abrir la vista previa.</translation>
+    </message>
+    <message>
+      <source>Uncheck all</source>
+      <translation>Desmarcar todos</translation>
+    </message>
+    <message>
+      <source>Uncheck all mods, including hidden rows. Keep all chosen destinations.</source>
+      <translation>Desmarca todos los mods, incluidos los ocultos. Conserva todos los destinos elegidos.</translation>
+    </message>
+    <message>
+      <source>Check suggested (%1)</source>
+      <translation>Marcar sugeridos (%1)</translation>
+    </message>
+    <message>
+      <source>Check all mods using a suggested destination, including hidden rows. Uncheck the rest without changing their destinations.</source>
+      <translation>Marca todos los mods que usan el destino sugerido, incluidos los ocultos. Desmarca los demás sin cambiar sus destinos.</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods</source>
+      <translation>Recolocar mods antiguos</translation>
+    </message>
+    <message>
+      <source>This profile's mod list is read-only or unavailable.</source>
+      <translation>La lista de mods de este perfil es de solo lectura o no está disponible.</translation>
+    </message>
+    <message>
+      <source>This profile has no separators.</source>
+      <translation>Este perfil no tiene separadores.</translation>
+    </message>
+    <message>
+      <source>No mods without a recorded section have higher priority than the last separator.</source>
+      <translation>No hay mods sin sección registrada con mayor prioridad que el último separador.</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>Cerrar</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods · %1</source>
+      <translation>Recolocar mods antiguos · %1</translation>
+    </message>
+    <message>
+      <source>These mods have higher priority than the last separator and no recorded section. Check the ones to move. Only this profile will change. Enabled states and the relative order of all other mods will stay the same.</source>
+      <translation>Estos mods tienen mayor prioridad que el último separador y no tienen una sección registrada. Marca los que quieras mover. Solo cambiará este perfil. Se conservarán los estados de activación y el orden relativo de los demás mods.</translation>
+    </message>
+    <message>
+      <source>Filter by mod name</source>
+      <translation>Filtrar por nombre del mod</translation>
+    </message>
+    <message>
+      <source>Show checked only</source>
+      <translation>Mostrar solo los marcados</translation>
+    </message>
+    <message>
+      <source>Mod</source>
+      <translation>Mod</translation>
+    </message>
+    <message>
+      <source>State</source>
+      <translation>Estado</translation>
+    </message>
+    <message>
+      <source>Destination</source>
+      <translation>Destino</translation>
+    </message>
+    <message>
+      <source>New priority</source>
+      <translation>Nueva prioridad</translation>
+    </message>
+    <message>
+      <source>Before the first separator</source>
+      <translation>Antes del primer separador</translation>
+    </message>
+    <message>
+      <source>Choose a destination…</source>
+      <translation>Elige un destino…</translation>
+    </message>
+    <message>
+      <source>%1 (suggested)</source>
+      <translation>%1 (sugerido)</translation>
+    </message>
+    <message>
+      <source>Enabled</source>
+      <translation>Activado</translation>
+    </message>
+    <message>
+      <source>Disabled</source>
+      <translation>Desactivado</translation>
+    </message>
+    <message>
+      <source>Select a row to change its destination. Suggestions require matching separators in other profiles.</source>
+      <translation>Selecciona una fila para cambiar el destino. Solo se sugieren secciones cuando coinciden los separadores en otros perfiles.</translation>
+    </message>
+    <message>
+      <source>Move checked mods</source>
+      <translation>Mover los mods marcados</translation>
+    </message>
+    <message>
+      <source>Checked: %1 of %2</source>
+      <translation>Marcados: %1 de %2</translation>
+    </message>
+    <message>
+      <source> · Missing a destination: %1</source>
+      <translation> · Sin destino: %1</translation>
+    </message>
+    <message>
+      <source> · Hidden by filter: %1</source>
+      <translation> · Ocultos por el filtro: %1</translation>
+    </message>
+    <message>
+      <source>Destination for %1</source>
+      <translation>Destino de %1</translation>
+    </message>
+    <message>
+      <source>The profile or mod lists changed or are unavailable. Reopen the preview before moving mods.</source>
+      <translation>El perfil o las listas de mods han cambiado o no están disponibles. Vuelve a abrir la vista previa antes de mover los mods.</translation>
+    </message>
+    <message>
+      <source>Could not save the new mod order: %1</source>
+      <translation>No se pudo guardar el nuevo orden de los mods: %1</translation>
+    </message>
     <message>
       <source>This will move all files from Overwrite into a new, regular mod.
 Please enter a name:</source>
@@ -9984,6 +10622,72 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
       <source>Only some files were moved from Overwrite into "%1"; the rest are still in Overwrite. The previous version of the mod goes to the Recycle Bin.</source>
       <translation>Solo se movieron algunos archivos de Overwrite a «%1»; el resto sigue en Overwrite. La versión anterior del mod va a la Papelera de reciclaje.</translation>
     </message>
+    <message numerus="yes">
+      <source> and %n more</source>
+      <translation>
+        <numerusform> y %n más</numerusform>
+        <numerusform> y %n más</numerusform>
+      </translation>
+    </message>
+    <message numerus="yes">
+      <source>Categories assigned to %n mod(s).</source>
+      <translation>
+        <numerusform>Categorías asignadas a %n mod.</numerusform>
+        <numerusform>Categorías asignadas a %n mods.</numerusform>
+      </translation>
+    </message>
+    <message numerus="yes">
+      <source>%n mod(s) have a Nexus category that none of your categories is linked to (Nexus category %1): %2. Link it in the Categories window, in the &quot;Nexus categories&quot; column, then assign again.</source>
+      <translation>
+        <numerusform>%n mod tiene una categoría de Nexus que no está enlazada con ninguna de las tuyas (categoría de Nexus %1): %2. Enlázala en la ventana Categorías, en la columna «Categorías de Nexus», y vuelve a asignar.</numerusform>
+        <numerusform>%n mods tienen una categoría de Nexus que no está enlazada con ninguna de las tuyas (categoría de Nexus %1): %2. Enlázala en la ventana Categorías, en la columna «Categorías de Nexus», y vuelve a asignar.</numerusform>
+      </translation>
+    </message>
+    <message numerus="yes">
+      <source>%n mod(s) have no Nexus category saved: %1. Use &quot;Check for updates&quot; on them first, which reads it from Nexus.</source>
+      <translation>
+        <numerusform>%n mod no tiene guardada su categoría de Nexus: %1. Usa antes «Buscar actualizaciones» con él, que la lee de Nexus.</numerusform>
+        <numerusform>%n mods no tienen guardada su categoría de Nexus: %1. Usa antes «Buscar actualizaciones» con ellos, que la lee de Nexus.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>Choose Mod</source>
+      <translation>Seleccionar mod</translation>
+    </message>
+    <message>
+      <source>Mod Archive</source>
+      <translation>Archivo del mod</translation>
+    </message>
+    <message>
+      <source>export failed: %1</source>
+      <translation>Error al exportar: %1</translation>
+    </message>
+    <message>
+      <source>Failed to display overwrite dialog: %1</source>
+      <translation>No se pudo mostrar el cuadro de diálogo de Overwrite: %1</translation>
+    </message>
+    <message>
+      <source>failed to rename mod: %1</source>
+      <translation>no se pudo cambiar el nombre del mod: %1</translation>
+    </message>
+    <message>
+      <source>failed to remove mod: %1</source>
+      <translation>no se pudo eliminar el mod: %1</translation>
+    </message>
+    <message>
+      <source>The versioning scheme decides which version is considered newer than another.
+This function will guess the versioning scheme under the assumption that the installed version is outdated.</source>
+      <translation>El esquema de versiones decide qué versión se considera más nueva que otra.
+Esta función intentará deducir el esquema de versiones suponiendo que la versión instalada está desactualizada.</translation>
+    </message>
+    <message>
+      <source>Endorsing multiple mods will take a while. Please wait...</source>
+      <translation>Respaldar varios mods llevará un rato. Espera…</translation>
+    </message>
+    <message>
+      <source>This will replace the existing mod &quot;%1&quot;. Continue?</source>
+      <translation>Esto reemplazará el mod existente «%1». ¿Continuar?</translation>
+    </message>
   </context>
   <context>
     <name>NexusManualKeyDialog</name>
@@ -10036,7 +10740,7 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     </message>
     <message>
       <source>%1 starts the game without SKSE, and most of Nolvus needs it. Nolvus starts the game with its &quot;Nolvus&quot; or &quot;SKSE&quot; program.</source>
-      <translation>%1 inicia el juego sin SKSE, y casi todo Nolvus lo necesita. Nolvus inicia el juego con su programa &quot;Nolvus&quot; o &quot;SKSE&quot;.</translation>
+      <translation>%1 inicia el juego sin SKSE, y casi todo Nolvus lo necesita. Nolvus inicia el juego con su programa «Nolvus» o «SKSE».</translation>
     </message>
     <message>
       <source>&lt;p&gt;&lt;b&gt;What MO2 Revamped uses directly:&lt;/b&gt; the list&apos;s mods and overwrite folder (%1) and Nolvus&apos; stock game (%2). Installing, removing or editing a mod here changes those mods, as it would in Nolvus&apos; MO2.&lt;/p&gt;&lt;p&gt;&lt;b&gt;What it copies:&lt;/b&gt; Nolvus&apos; profiles (mod order, plugins, game INIs, saves), into %3. Saves made from now on stay in that copy.&lt;/p&gt;&lt;p&gt;&lt;b&gt;What it keeps apart:&lt;/b&gt; its own settings, downloads and web cache. The Nolvus archives (%4) show in the Downloads tab, read only; nothing is copied or written there.&lt;/p&gt;&lt;p&gt;&lt;b&gt;What it doesn&apos;t do:&lt;/b&gt; register itself for Nexus links (nxm://) when this instance starts, or update the list. Keep using the Nolvus Dashboard to update or repair Nolvus; after an update, MO2 Revamped tells you when Nolvus&apos; profiles changed, and can copy them again from Instances.&lt;/p&gt;</source>
@@ -10088,7 +10792,7 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     </message>
     <message>
       <source>Nolvus&apos; profiles changed on %1, after this instance copied them (a Nolvus update?). The mod order here may be older. To copy them again, open another instance, then right-click this one in Instances and choose &quot;Copy Nolvus&apos; profiles again&quot;.</source>
-      <translation>Los perfiles de Nolvus cambiaron el %1, después de que esta instancia los copiara (¿una actualización de Nolvus?). El orden de mods de aquí puede ser más antiguo. Para copiarlos de nuevo, abre otra instancia, haz clic derecho sobre esta en Instancias y elige &quot;Copiar de nuevo los perfiles de Nolvus&quot;.</translation>
+      <translation>Los perfiles de Nolvus cambiaron el %1, después de que esta instancia los copiara (¿una actualización de Nolvus?). El orden de mods de aquí puede ser más antiguo. Para copiarlos de nuevo, abre otra instancia, haz clic derecho sobre esta en Instancias y elige «Copiar de nuevo los perfiles de Nolvus».</translation>
     </message>
     <message>
       <source>Nolvus&apos; profiles folder isn&apos;t there: %1</source>
@@ -10148,7 +10852,7 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     </message>
     <message>
       <source>%1 already has a &quot;%2&quot; folder: choose an empty folder.</source>
-      <translation>%1 ya tiene una carpeta &quot;%2&quot;: elige una carpeta vacía.</translation>
+      <translation>%1 ya tiene una carpeta «%2»: elige una carpeta vacía.</translation>
     </message>
     <message>
       <source>%1 and %2 are on different drives: moving would copy everything. Choose a folder on the same drive, or copy.</source>
@@ -10172,7 +10876,7 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     </message>
     <message>
       <source>&lt;b&gt;%1 isn&apos;t on the same drive as Nolvus&lt;/b&gt;: a move must stay on one drive. Use a folder on Nolvus&apos; drive, or copy.</source>
-      <translation>&lt;b&gt;%1 no está en la misma unidad que Nolvus&lt;/b&gt;: un traslado moviendo debe quedarse en una unidad. Usa una carpeta en la unidad de Nolvus o copia.</translation>
+      <translation>&lt;b&gt;%1 no está en la misma unidad que Nolvus&lt;/b&gt;: mover debe hacerse dentro de una misma unidad. Usa una carpeta en la unidad de Nolvus o copia.</translation>
     </message>
     <message>
       <source>&lt;b&gt;After a copy, both exist:&lt;/b&gt; Nolvus updates only reach Nolvus&apos; own copy, not this instance.</source>
@@ -10403,7 +11107,7 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     </message>
     <message>
       <source>Some things couldn&apos;t be put back; the list is in %1. Instances offers to try again (&quot;Put everything back&quot;).</source>
-      <translation>Algunas cosas no se pudieron devolver; la lista está en %1. Instancias permite intentarlo de nuevo (&quot;Devolver todo&quot;).</translation>
+      <translation>Algunas cosas no se pudieron devolver; la lista está en %1. Instancias permite intentarlo de nuevo («Devolver todo»).</translation>
     </message>
     <message>
       <source>Can&apos;t write %1; nothing more was done.</source>
@@ -10432,24 +11136,36 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     <message numerus="yes">
       <source>%n folders in %1 couldn&apos;t be read, so the copy wouldn&apos;t be complete. The reason is in MO2&apos;s log.</source>
       <translation>
-        <numerusform>%n carpeta de %1 no se pudo leer, así que la copia no estaría completa. El motivo está en el log de MO2.</numerusform>
-        <numerusform>%n carpetas de %1 no se pudieron leer, así que la copia no estaría completa. El motivo está en el log de MO2.</numerusform>
+        <numerusform>%n carpeta de %1 no se pudo leer, así que la copia no estaría completa. El motivo está en el registro de MO2.</numerusform>
+        <numerusform>%n carpetas de %1 no se pudieron leer, así que la copia no estaría completa. El motivo está en el registro de MO2.</numerusform>
       </translation>
     </message>
     <message>
       <source>%1 can&apos;t be read. Check that no other program has it open and try again.</source>
-      <translation>No se puede leer %1. Comprueba que ningún otro programa lo tiene abierto y vuelve a intentarlo.</translation>
+      <translation>No se puede leer %1. Comprueba que ningún otro programa lo tenga abierto y vuelve a intentarlo.</translation>
     </message>
   </context>
   <context>
     <name>OrganizerCore</name>
+    <message>
+      <source>Paths too long for Windows</source>
+      <translation>Rutas demasiado largas para Windows</translation>
+    </message>
+    <message>
+      <source>Some files of this mod (%1) are in paths longer than Windows allows on this PC. The mod is installed, but some programs may not find them.
+
+Give the mod a shorter name, move the mods folder nearer to the drive&apos;s root, or turn on long paths in Windows (LongPathsEnabled).</source>
+      <translation>Algunos archivos de este mod (%1) están en rutas más largas de lo que Windows permite en este equipo. El mod está instalado, pero puede que algunos programas no los encuentren.
+
+Ponle al mod un nombre más corto, acerca la carpeta de mods a la raíz de la unidad o activa las rutas largas en Windows (LongPathsEnabled).</translation>
+    </message>
     <message>
       <source>Some files MO2 copied into the game folder (%1) were changed by something else while they were there, perhaps a game update. MO2 left them as they are and kept its backups of the game's own files in %2. The files are named in MO2's log; check them, or let Steam verify the game's files.</source>
       <translation>Algunos archivos que MO2 copió en la carpeta del juego (%1) los cambió otra cosa mientras estaban ahí, quizá una actualización del juego. MO2 los ha dejado como están y guarda sus copias de seguridad de los archivos del propio juego en %2. Los archivos aparecen en el registro de MO2; revísalos o deja que Steam verifique los archivos del juego.</translation>
     </message>
     <message>
       <source>MO2 can't write to the game folder (%1), so the files from the mods' Root folders that must be real files there (script extender, ENB, ReShade, DXVK and similar) weren't copied. The game starts without them. Move the game out of Program Files, or give your account write access to its folder.</source>
-      <translation>MO2 no puede escribir en la carpeta del juego (%1), así que no se han copiado los archivos de las carpetas Root de los mods que tienen que estar ahí como archivos reales (script extender, ENB, ReShade, DXVK y similares). El juego se inicia sin ellos. Saca el juego de Archivos de programa o da a tu cuenta permiso de escritura en su carpeta.</translation>
+      <translation>MO2 no puede escribir en la carpeta del juego (%1), así que no se han copiado los archivos de las carpetas Root de los mods que tienen que estar ahí como archivos reales (script extender, ENB, ReShade, DXVK y similares). El juego se inicia sin ellos. Saca el juego de Program Files o da a tu cuenta permiso de escritura en su carpeta.</translation>
     </message>
     <message>
       <source>Nexus sign-in</source>
@@ -10465,7 +11181,7 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     </message>
     <message>
       <source>&lt;a href="%1"&gt;hook.dll&lt;/a&gt; has been found in your game folder (right click to copy the full path). This is most likely a leftover of setting the ModOrganizer 1 load mechanism to "Script Extender", in which case you must remove this file either by changing the load mechanism in ModOrganizer 1 or by manually removing the file. Otherwise, the game may fail to start or crash.</source>
-      <translation>Se encontró &lt;a href="%1"&gt;hook.dll&lt;/a&gt; en la carpeta del juego (clic derecho para copiar la ruta completa). Lo más probable es que sea un resto de haber configurado el mecanismo de carga de ModOrganizer 1 como "Script Extender"; en ese caso debes quitar este archivo cambiando el mecanismo de carga en ModOrganizer 1 o borrándolo manualmente. De lo contrario, el juego podría no iniciarse o cerrarse inesperadamente.</translation>
+      <translation>Se encontró &lt;a href=&quot;%1&quot;&gt;hook.dll&lt;/a&gt; en la carpeta del juego (clic derecho para copiar la ruta completa). Lo más probable es que sea un resto de haber configurado el mecanismo de carga de ModOrganizer 1 como «Script Extender»; en ese caso debes quitar este archivo cambiando el mecanismo de carga en ModOrganizer 1 o borrándolo manualmente. De lo contrario, el juego podría no iniciarse o cerrarse inesperadamente.</translation>
     </message>
     <message>
       <source>Signed in to Nexus Mods</source>
@@ -10485,7 +11201,7 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     </message>
     <message>
       <source>The mod &quot;%1&quot; assigned to this program no longer exists. Choose another one in Edit programs.</source>
-      <translation>El mod &quot;%1&quot; asignado a este programa ya no existe. Elige otro en Editar programas.</translation>
+      <translation>El mod «%1» asignado a este programa ya no existe. Elige otro en Editar programas.</translation>
     </message>
     <message>
       <source>The mod "%1", set in Edit programs to receive new files, is disabled in this profile. Turn it on or choose another mod.</source>
@@ -10526,15 +11242,15 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     <message numerus="yes">
       <source>Installing %n mods, one after another. Each one&apos;s installer opens in turn.</source>
       <translation>
-        <numerusform>Instalando %n mods, uno tras otro. El instalador de cada uno se abre por turnos.</numerusform>
+        <numerusform>Instalando %n mod. El instalador de cada uno se abre por turnos.</numerusform>
         <numerusform>Instalando %n mods, uno tras otro. El instalador de cada uno se abre por turnos.</numerusform>
       </translation>
     </message>
     <message numerus="yes">
       <source>Mods still waiting to be installed: %n.</source>
       <translation>
-        <numerusform>Mods que aún esperan para instalarse: %n.</numerusform>
-        <numerusform>Mods que aún esperan para instalarse: %n.</numerusform>
+        <numerusform>Mod pendiente de instalar: %n.</numerusform>
+        <numerusform>Mods pendientes de instalar: %n.</numerusform>
       </translation>
     </message>
     <message>
@@ -10543,7 +11259,7 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     </message>
     <message>
       <source>&quot;%1&quot; wasn&apos;t installed.</source>
-      <translation>&quot;%1&quot; no se ha instalado.</translation>
+      <translation>«%1» no se ha instalado.</translation>
     </message>
     <message>
       <source>Install the next one</source>
@@ -10668,6 +11384,62 @@ Start %1 anyway?</source>
       <source>Nothing of yours was changed.</source>
       <translation>Ningún archivo tuyo cambió.</translation>
     </message>
+    <message>
+      <source>Invalid file format (probably a bug)</source>
+      <translation>Formato de archivo no válido (probablemente un error)</translation>
+    </message>
+    <message>
+      <source>Failed to write settings</source>
+      <translation>No se pudieron escribir los ajustes</translation>
+    </message>
+    <message>
+      <source>The selected profile &apos;%1&apos; does not exist. The profile &apos;%2&apos; will be used instead</source>
+      <translation>El perfil seleccionado «%1» no existe. Se usará el perfil «%2» en su lugar</translation>
+    </message>
+    <message>
+      <source>Another installation is currently in progress.</source>
+      <translation>Ya hay otra instalación en curso.</translation>
+    </message>
+    <message>
+      <source>This mod contains ini tweaks. Do you want to configure them now?</source>
+      <translation>Este mod contiene ajustes INI. ¿Quieres configurarlos ahora?</translation>
+    </message>
+    <message>
+      <source>The installation was cancelled while extracting files. If this was prior to a FOMOD setup, this warning may be ignored. However, if this was during installation, the mod will likely be missing files.</source>
+      <translation>La instalación se canceló al extraer archivos. Si fue antes de una configuración FOMOD, puedes ignorar esta advertencia. Pero si fue durante la instalación, es probable que al mod le falten archivos.</translation>
+    </message>
+    <message>
+      <source>Sorry, can&apos;t preview anything. This function currently does not support extracting from bsas.</source>
+      <translation>Lo siento, no se puede previsualizar nada. Esta función aún no permite extraer de BSA.</translation>
+    </message>
+    <message>
+      <source>File &apos;%1&apos; not found.</source>
+      <translation>Archivo «%1» no encontrado.</translation>
+    </message>
+    <message>
+      <source>Failed to generate preview for %1</source>
+      <translation>No se pudo generar la vista previa de %1</translation>
+    </message>
+    <message>
+      <source>Failed to refresh list of esps: %1</source>
+      <translation>No se pudo actualizar la lista de ESP: %1</translation>
+    </message>
+    <message>
+      <source>Multiple esps/esls activated, please check that they don&apos;t conflict.</source>
+      <translation>Se activaron varios ESP/ESL; comprueba que no entren en conflicto.</translation>
+    </message>
+    <message>
+      <source>failed to update mod list: %1</source>
+      <translation>No se pudo actualizar la lista de mods: %1</translation>
+    </message>
+    <message>
+      <source>MO1 &quot;Script Extender&quot; load mechanism has left hook.dll in your game folder</source>
+      <translation>El mecanismo de carga «Script Extender» de MO1 ha dejado hook.dll en tu carpeta del juego</translation>
+    </message>
+    <message>
+      <source>failed to save load order: %1</source>
+      <translation>No se pudo guardar el orden de carga: %1</translation>
+    </message>
   </context>
   <context>
     <name>OverwriteInfoDialog</name>
@@ -10685,7 +11457,7 @@ Start %1 anyway?</source>
     </message>
     <message>
       <source>Move "%1" to the Recycle Bin?</source>
-      <translation>¿Mover "%1" a la Papelera de reciclaje?</translation>
+      <translation>¿Mover «%1» a la Papelera de reciclaje?</translation>
     </message>
     <message>
       <source>Manage Overwrite</source>
@@ -10861,6 +11633,10 @@ Para conservar algunos archivos, muévelos antes a un mod.</translation>
     <message>
       <source>Some of the selected files couldn't be removed. Close programs using them and try again.</source>
       <translation>No se pudieron quitar algunos de los archivos seleccionados. Cierra los programas que los usen y vuelve a intentarlo.</translation>
+    </message>
+    <message>
+      <source>Failed to create &quot;%1&quot;</source>
+      <translation>No se pudo crear «%1»</translation>
     </message>
   </context>
   <context>
@@ -11192,7 +11968,7 @@ Proceed?</source>
     </message>
     <message>
       <source>Remove profile "%1"?</source>
-      <translation>¿Eliminar el perfil "%1"?</translation>
+      <translation>¿Eliminar el perfil «%1»?</translation>
     </message>
     <message>
       <source>This removes the profile, including any profile-specific save games. This action cannot be undone.</source>
@@ -11497,12 +12273,28 @@ Usa uno por partida o por lista de mods que quieras probar. El perfil en uso se 
       <source>Shortcuts to this profile</source>
       <translation>Accesos directos a este perfil</translation>
     </message>
+    <message>
+      <source>Invalid profile name</source>
+      <translation>Nombre de perfil no válido</translation>
+    </message>
   </context>
   <context>
     <name>QObject</name>
     <message>
+      <source>Put the mods in the game&apos;s folders for real</source>
+      <translation>Poner los mods en las carpetas del juego de verdad</translation>
+    </message>
+    <message>
+      <source>MO2 places the profile&apos;s files where the game looks for them and takes them out after it closes. Turn it off to use the virtual file system instead. It applies from the next start. With Root Builder on, the virtual file system is always used.</source>
+      <translation>MO2 coloca los archivos del perfil donde el juego los busca y los retira cuando se cierra. Desactívalo para usar en su lugar el sistema de archivos virtual. Se aplica desde el siguiente arranque. Con Root Builder activado se usa siempre el sistema de archivos virtual.</translation>
+    </message>
+    <message>
+      <source>It is new for this game, so it is off unless you turn it on.</source>
+      <translation>Es nuevo para este juego, así que está desactivado hasta que lo actives.</translation>
+    </message>
+    <message>
       <source>Mod Organizer couldn&apos;t read &quot;%1&quot;, so the plugin lists aren&apos;t saved until it can be read. Close the program that is using the file and refresh (F5).</source>
-      <translation>Mod Organizer no ha podido leer &quot;%1&quot;, así que las listas de plugins no se guardan hasta que se pueda leer. Cierra el programa que está usando el archivo y actualiza (F5).</translation>
+      <translation>Mod Organizer no ha podido leer «%1», así que las listas de plugins no se guardan hasta que se pueda leer. Cierra el programa que está usando el archivo y actualiza (F5).</translation>
     </message>
     <message>
       <source>Display</source>
@@ -11518,7 +12310,7 @@ Usa uno por partida o por lista de mods que quieras probar. El perfil en uso se 
     </message>
     <message>
       <source>Plays Windows&apos; notification sound instead of showing the small notices at the bottom of the window (&quot;Installation successful&quot; and so on). They&apos;re still in MO2&apos;s log. Questions and errors still show.</source>
-      <translation>Reproduce el sonido de notificación de Windows en lugar de mostrar los avisos pequeños de la parte inferior de la ventana (&quot;Instalación completada&quot; y similares). Siguen en el registro de MO2. Las preguntas y los errores se siguen mostrando.</translation>
+      <translation>Reproduce el sonido de notificación de Windows en lugar de mostrar los avisos pequeños de la parte inferior de la ventana («Instalación completada» y similares). Siguen en el registro de MO2. Las preguntas y los errores se siguen mostrando.</translation>
     </message>
     <message>
       <source>OLED Black</source>
@@ -11588,7 +12380,7 @@ Usa uno por partida o por lista de mods que quieras probar. El perfil en uso se 
     </message>
     <message>
       <source>Nexus refused the API key: it may have been revoked or changed. Connect again in Settings, Nexus</source>
-      <translation>Nexus rechazó la clave API: puede que se haya revocado o cambiado. Vuelve a conectar en Ajustes, Nexus</translation>
+      <translation>Nexus rechazó la clave de API: puede que se haya revocado o cambiado. Vuelve a conectar en Ajustes, Nexus</translation>
     </message>
     <message>
       <source>Stable releases</source>
@@ -11604,7 +12396,7 @@ Usa uno por partida o por lista de mods que quieras probar. El perfil en uso se 
     </message>
     <message>
         <source>&quot;%1&quot; no longer exists. Save your changes as a new file?</source>
-        <translation>&quot;%1&quot; ya no existe. ¿Guardar los cambios como un archivo nuevo?</translation>
+        <translation>«%1» ya no existe. ¿Guardar los cambios como un archivo nuevo?</translation>
     </message>
     <message>
       <source>Manage profiles…</source>
@@ -11930,7 +12722,7 @@ Usa uno por partida o por lista de mods que quieras probar. El perfil en uso se 
     </message>
     <message>
       <source>Enter API key manually</source>
-      <translation>Introducir la clave API manualmente</translation>
+      <translation>Introducir la clave de API manualmente</translation>
     </message>
     <message>
       <source>Browse</source>
@@ -12250,7 +13042,7 @@ Usa uno por partida o por lista de mods que quieras probar. El perfil en uso se 
     </message>
       <message>
       <source>Shows this page. Turned off, it is gone the next time Settings opens; seven taps on the version in About MO2 Revamped turn it on again.</source>
-      <translation>Muestra esta página. Al desactivarlo, desaparece la próxima vez que abras Ajustes; siete toques en la versión en Acerca de MO2 Revamped lo vuelven a activar.</translation>
+      <translation>Muestra esta página. Al desactivarlo, desaparece la próxima vez que abras Ajustes; siete clics en la versión en Acerca de MO2 Revamped lo vuelven a activar.</translation>
     </message>
     <message>
       <source>&amp;Open in Explorer</source>
@@ -12290,7 +13082,7 @@ Usa uno por partida o por lista de mods que quieras probar. El perfil en uso se 
     </message>
     <message>
       <source>&lt;p&gt;Disabling the &apos;%1&apos; plugin will also disable the following plugins:&lt;/p&gt;&lt;ul&gt;%2&lt;/ul&gt;&lt;p&gt;Do you want to continue?&lt;/p&gt;</source>
-      <translation>&lt;p&gt;Desactivar el plugin &apos;%1&apos; también desactivará los siguientes plugins:&lt;/p&gt;&lt;ul&gt;%2&lt;/ul&gt;&lt;p&gt;¿Quieres continuar?&lt;/p&gt;</translation>
+      <translation>&lt;p&gt;Desactivar el plugin «%1» también desactivará los siguientes plugins:&lt;/p&gt;&lt;ul&gt;%2&lt;/ul&gt;&lt;p&gt;¿Quieres continuar?&lt;/p&gt;</translation>
     </message>
     <message>
       <source>Download URL must start with https://</source>
@@ -12318,9 +13110,9 @@ any executables launched by them.
 Example:
   Chrome.exe
   Firefox.exe</source>
-      <translation>Introduce un ejecutable por línea que se incluirá en la lista negra del sistema de archivos virtual.
-Las modificaciones y otros archivos virtualizados no serán visibles para estos ejecutables y
-cualquier ejecutable lanzado por ellos.
+      <translation>Introduce un ejecutable por línea para excluirlo del sistema de archivos virtual.
+Los mods y otros archivos virtualizados no serán visibles para estos ejecutables ni para
+cualquier ejecutable que lancen.
 
 Ejemplo:
   Chrome.exe
@@ -12336,11 +13128,11 @@ Ejemplo:
     </message>
     <message>
       <source>"%1" isn't a full path. Use a folder that starts with a drive letter, such as D:\MO2.</source>
-      <translation>"%1" no es una ruta completa. Usa una carpeta que empiece por una letra de unidad, como D:\MO2.</translation>
+      <translation>«%1» no es una ruta completa. Usa una carpeta que empiece por una letra de unidad, como D:\MO2.</translation>
     </message>
     <message>
       <source>"%1" isn't a full path. Use a folder that starts with a drive letter or with %BASE_DIR%.</source>
-      <translation>"%1" no es una ruta completa. Usa una carpeta que empiece por una letra de unidad o por %BASE_DIR%.</translation>
+      <translation>«%1» no es una ruta completa. Usa una carpeta que empiece por una letra de unidad o por %BASE_DIR%.</translation>
     </message>
     <message>
       <source>These folders can't be the same or one inside the other:
@@ -12528,7 +13320,7 @@ Ejemplo:
     </message>
     <message>
       <source>Mod Organizer can't write the plugin list into %1, so the plugins turned on in Mod Organizer won't load. Windows protects that folder: move the game out of Program Files, or turn on the profile's own game INI files in Profiles.</source>
-      <translation>Mod Organizer no puede escribir la lista de plugins en %1, así que los plugins activados en Mod Organizer no se cargarán. Windows protege esa carpeta: saca el juego de Archivos de programa o activa los archivos INI propios del perfil en Perfiles.</translation>
+      <translation>Mod Organizer no puede escribir la lista de plugins en %1, así que los plugins activados en Mod Organizer no se cargarán. Windows protege esa carpeta: saca el juego de Program Files o activa los archivos INI propios del perfil en Perfiles.</translation>
     </message>
     <message>
       <source>Mod Organizer can't write the plugin list into %1, so the plugins turned on in Mod Organizer won't load. Check that the file isn't read-only or open in another program.</source>
@@ -12540,7 +13332,7 @@ Ejemplo:
     </message>
     <message>
       <source>Nexus sign-in couldn't start: %1</source>
-      <translation>No se pudo iniciar el inicio de sesión de Nexus: %1</translation>
+      <translation>No se pudo comenzar el inicio de sesión de Nexus: %1</translation>
     </message>
     <message>
       <source>Windows refused to start this program. An antivirus or the file's permissions can cause this; the details show which.</source>
@@ -12709,6 +13501,379 @@ Ejemplo:
       <source>Mod ID:</source>
       <translation>ID del mod:</translation>
     </message>
+    <message>
+      <source>failed to create %1</source>
+      <translation>No se pudo crear %1</translation>
+    </message>
+    <message>
+      <source>failed to open %1</source>
+      <translation>No se pudo abrir %1</translation>
+    </message>
+    <message>
+      <source>Endorsed</source>
+      <translation>Respaldado</translation>
+    </message>
+    <message>
+      <source>Has backup</source>
+      <translation>Tiene copia de seguridad</translation>
+    </message>
+    <message>
+      <source>Managed</source>
+      <translation>Gestionado</translation>
+    </message>
+    <message>
+      <source>Tracked on Nexus</source>
+      <translation>En seguimiento en Nexus</translation>
+    </message>
+    <message>
+      <source>Mod contains selected plugin</source>
+      <translation>El mod contiene el plugin seleccionado</translation>
+    </message>
+    <message>
+      <source>Plugin is contained in selected mod</source>
+      <translation>El plugin está en el mod seleccionado</translation>
+    </message>
+    <message>
+      <source>Executable &apos;%1&apos; not found in instance &apos;%2&apos;.</source>
+      <translation>Ejecutable «%1» no encontrado en la instancia «%2».</translation>
+    </message>
+    <message>
+      <source>Failed to run &apos;%1&apos;. The logs might have more information.</source>
+      <translation>No se pudo ejecutar «%1». Los registros pueden tener más información.</translation>
+    </message>
+    <message>
+      <source>Failed to run &apos;%1&apos;. The logs might have more information. %2</source>
+      <translation>No se pudo ejecutar «%1». Los registros pueden tener más información. %2</translation>
+    </message>
+    <message>
+      <source>Find game installation for %1</source>
+      <translation>Buscar la instalación del juego de %1</translation>
+    </message>
+    <message>
+      <source>Find game installation</source>
+      <translation>Buscar la instalación del juego</translation>
+    </message>
+    <message>
+      <source>The folder %1 does not seem to contain a game Mod Organizer can manage.</source>
+      <translation>La carpeta %1 no parece contener un juego que Mod Organizer pueda gestionar.</translation>
+    </message>
+    <message>
+      <source>The folder %1 does not seem to contain an installation for &lt;span style=&quot;white-space: nowrap; font-weight: bold;&quot;&gt;%2&lt;/span&gt; or for any other game Mod Organizer can manage.</source>
+      <translation>La carpeta %1 no parece contener una instalación para &lt;span style=&quot;white-space: nowrap; font-weight: bold;&quot;&gt;%2&lt;/span&gt; o para cualquier otro juego que Mod Organizer pueda gestionar.</translation>
+    </message>
+    <message>
+      <source>Manage %1 instead</source>
+      <translation>Gestionar %1 en su lugar</translation>
+    </message>
+    <message>
+      <source>yes</source>
+      <translation>sí</translation>
+    </message>
+    <message>
+      <source>invalid field name &quot;%1&quot;</source>
+      <translation>nombre de campo no válido «%1»</translation>
+    </message>
+    <message>
+      <source>invalid type for &quot;%1&quot; (should be integer)</source>
+      <translation>tipo no válido para «%1» (debe ser un número entero)</translation>
+    </message>
+    <message>
+      <source>invalid type for &quot;%1&quot; (should be string)</source>
+      <translation>tipo no válido para «%1» (debe ser una cadena de texto)</translation>
+    </message>
+    <message>
+      <source>invalid type for &quot;%1&quot; (should be float)</source>
+      <translation>tipo no válido para «%1» (debe ser un número decimal)</translation>
+    </message>
+    <message>
+      <source>field not set &quot;%1&quot;</source>
+      <translation>campo no establecido «%1»</translation>
+    </message>
+    <message>
+      <source>invalid character in field &quot;%1&quot;</source>
+      <translation>carácter no válido en el campo «%1»</translation>
+    </message>
+    <message>
+      <source>empty field name</source>
+      <translation>nombre de campo vacío</translation>
+    </message>
+    <message numerus="yes">
+      <source>Disabling the &apos;%1&apos; plugin will prevent the following %2 plugin(s) from working:</source>
+      <translation>
+        <numerusform>Si desactivas el plugin «%1», dejará de funcionar el siguiente plugin (%2):</numerusform>
+        <numerusform>Si desactivas el plugin «%1», dejarán de funcionar los siguientes plugins (%2):</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>The hidden file &quot;%1&quot; already exists. Replace it?</source>
+      <translation>El archivo oculto «%1» ya existe. ¿Quieres reemplazarlo?</translation>
+    </message>
+    <message>
+      <source>The visible file &quot;%1&quot; already exists. Replace it?</source>
+      <translation>El archivo visible «%1» ya existe. ¿Quieres reemplazarlo?</translation>
+    </message>
+    <message>
+      <source>File operation failed</source>
+      <translation>Error en la operación con archivos</translation>
+    </message>
+    <message>
+      <source>Failed to remove &quot;%1&quot;: %2</source>
+      <translation>No se pudo eliminar «%1»: %2</translation>
+    </message>
+    <message>
+      <source>Failed to create &quot;%1&quot;. Your user account probably lacks permission.</source>
+      <translation>No se pudo crear «%1». Probablemente tu cuenta de usuario no tiene permiso.</translation>
+    </message>
+    <message>
+      <source>Missing masters</source>
+      <translation>Maestros que faltan</translation>
+    </message>
+    <message>
+      <source>Updating masterlist</source>
+      <translation>Actualizando la lista maestra</translation>
+    </message>
+    <message>
+      <source>Reading plugins</source>
+      <translation>Leyendo plugins</translation>
+    </message>
+    <message>
+      <source>Sorting plugins</source>
+      <translation>Ordenando plugins</translation>
+    </message>
+    <message>
+      <source>%1 found %2 ITM record(s), %3 deleted reference(s) and %4 deleted navmesh(es).</source>
+      <translation>%1 encontró %2 registro(s) ITM, %3 referencia(s) eliminada(s) y %4 navmesh eliminado(s).</translation>
+    </message>
+    <message>
+      <source>failed to run loot: %1</source>
+      <translation>No se pudo ejecutar LOOT: %1</translation>
+    </message>
+    <message>
+      <source>A file with that name exists, please enter a new one</source>
+      <translation>Ya existe un archivo con ese nombre; escribe otro.</translation>
+    </message>
+    <message>
+      <source>Failed to move file</source>
+      <translation>No se pudo mover el archivo</translation>
+    </message>
+    <message>
+      <source>Failed to create directory &quot;optional&quot;</source>
+      <translation>No se pudo crear el directorio «optional»</translation>
+    </message>
+    <message>
+      <source>Save changes to &quot;%1&quot;?</source>
+      <translation>¿Guardar los cambios en «%1»?</translation>
+    </message>
+    <message>
+      <source>This build of MO2 Revamped has no Nexus SSO registration; use the API key or sign in.</source>
+      <translation>Esta versión de MO2 Revamped no tiene registro SSO en Nexus; usa la clave de API o inicia sesión.</translation>
+    </message>
+    <message>
+      <source>Failed to request %1</source>
+      <translation>No se pudo solicitar %1</translation>
+    </message>
+    <message>
+      <source>HTTP code %1</source>
+      <translation>Código HTTP %1</translation>
+    </message>
+    <message>
+      <source>Bad response</source>
+      <translation>Respuesta no válida</translation>
+    </message>
+    <message>
+      <source>API key is empty</source>
+      <translation>La clave de API está vacía</translation>
+    </message>
+    <message>
+      <source>Timed out</source>
+      <translation>Tiempo de espera agotado</translation>
+    </message>
+    <message>
+      <source>The downloads folder &quot;%1&quot; is on a drive that isn&apos;t there right now (unplugged, or a letter no longer mapped).
+
+Mod Organizer starts without it: your downloads aren&apos;t listed and new ones can&apos;t be saved until the drive is back or you choose another folder. The folder set in Settings &gt; Paths stays as it is.</source>
+      <translation>La carpeta de descargas «%1» está en una unidad que ahora no existe (desconectada, o una letra que ya no está asignada).
+
+Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pueden guardar hasta que vuelva la unidad o elijas otra carpeta. La carpeta configurada en Ajustes &gt; Rutas se queda como está.</translation>
+    </message>
+    <message>
+      <source>One of the configured MO2 directories (profiles, mods, or overwrite) is on a path containing a symbolic (or other) link. This is likely to be incompatible with MO2&apos;s virtual filesystem.</source>
+      <translation>Uno de los directorios de MO2 configurados (perfiles, mods u Overwrite) está en una ruta que contiene un enlace simbólico (u otro tipo de enlace). Es probable que sea incompatible con el sistema de archivos virtual de MO2.</translation>
+    </message>
+    <message>
+      <source>failed to initialize plugin %1: %2</source>
+      <translation>no se pudo inicializar el plugin %1: %2</translation>
+    </message>
+    <message>
+      <source>%1 is loaded.
+This program is known to cause issues with Mod Organizer, such as freezing or blank windows. Consider uninstalling it.</source>
+      <translation>%1 está cargado.
+Se sabe que este programa causa problemas con Mod Organizer, como bloqueos o ventanas en blanco. Considera desinstalarlo.</translation>
+    </message>
+    <message>
+      <source>%1 is loaded. This program is known to cause issues with Mod Organizer and its virtual filesystem, such script extenders or others programs refusing to run. Consider uninstalling it.</source>
+      <translation>%1 está cargado. Se sabe que este programa causa problemas con Mod Organizer y su sistema de archivos virtual, como que los script extenders u otros programas se nieguen a ejecutarse. Considera desinstalarlo.</translation>
+    </message>
+    <message>
+      <source>attempt to store setting for unknown plugin &quot;%1&quot;</source>
+      <translation>se intentó guardar un ajuste de un plugin desconocido «%1»</translation>
+    </message>
+    <message>
+      <source>Trace</source>
+      <translation>Traza</translation>
+    </message>
+    <message>
+      <source>Data</source>
+      <translation>Datos</translation>
+    </message>
+    <message>
+      <source>N/A</source>
+      <translation>N/D</translation>
+    </message>
+    <message>
+      <source>Select mod directory</source>
+      <translation>Seleccionar directorio de mods</translation>
+    </message>
+    <message>
+      <source>Select overwrite directory</source>
+      <translation>Seleccionar directorio de Overwrite</translation>
+    </message>
+    <message>
+      <source>The given path was not recognized as a valid game installation. The current game plugin requires the executable to be in a &quot;%1&quot; subfolder of the game directory.</source>
+      <translation>La ruta proporcionada no se reconoció como una instalación de juego válida. El plugin del juego actual requiere que el ejecutable esté en una subcarpeta «%1» del directorio del juego.</translation>
+    </message>
+    <message>
+      <source>invalid origin name: </source>
+      <translation>nombre de origen no válido: </translation>
+    </message>
+    <message>
+      <source>failed to change name lookup from {0} to {1}</source>
+      <translation>no se pudo cambiar la búsqueda de nombres de {0} a {1}</translation>
+    </message>
+    <message>
+      <source>This error typically happens because an antivirus has deleted critical files from Mod Organizer&apos;s installation folder or has made them generally inaccessible. Add an exclusion for Mod Organizer&apos;s installation folder in your antivirus, reinstall Mod Organizer and try again.</source>
+      <translation>Este error suele ocurrir porque un antivirus ha eliminado archivos críticos de la carpeta de instalación de Mod Organizer o los ha vuelto inaccesibles. Añade una exclusión para la carpeta de instalación de Mod Organizer en tu antivirus, reinstala Mod Organizer e inténtalo de nuevo.</translation>
+    </message>
+    <message>
+      <source>The file &apos;%1&apos; does not exist.</source>
+      <translation>El archivo «%1» no existe.</translation>
+    </message>
+    <message>
+      <source>The working directory &apos;%1&apos; does not exist.</source>
+      <translation>El directorio de trabajo «%1» no existe.</translation>
+    </message>
+    <message>
+      <source>Cannot launch helper</source>
+      <translation>No se puede iniciar la aplicación auxiliar</translation>
+    </message>
+    <message>
+      <source>Elevation required</source>
+      <translation>Se necesitan permisos de administrador</translation>
+    </message>
+    <message>
+      <source>Launch Steam</source>
+      <translation>Iniciar Steam</translation>
+    </message>
+    <message>
+      <source>Your mods might not work.</source>
+      <translation>Puede que tus mods no funcionen.</translation>
+    </message>
+    <message>
+      <source>After creating the archive, set loose assets to hidden.</source>
+      <translation>Después de crear el archivo, marca como ocultos los recursos sueltos.</translation>
+    </message>
+    <message>
+      <source>Compress archives if they do not contain incompressible files.</source>
+      <translation>Comprime los archivos BSA si no contienen archivos incompresibles.</translation>
+    </message>
+    <message>
+      <source>Some of your plugins have invalid names! These plugins can not be loaded by the game. Please see mo_interface.log for a list of affected plugins and rename them.</source>
+      <translation>¡Algunos de tus plugins tienen nombres no válidos! El juego no puede cargarlos. Consulta mo_interface.log para ver la lista de plugins afectados y cámbiales el nombre.</translation>
+    </message>
+    <message>
+      <source>wrong file format - expected %1 got &apos;%2&apos; for %3</source>
+      <translation>formato de archivo incorrecto: se esperaba %1 y se obtuvo «%2» para %3</translation>
+    </message>
+    <message>
+      <source>invalid nxm-link: %1</source>
+      <translation>enlace nxm no válido: %1</translation>
+    </message>
+    <message>
+      <source>One of the following plugins must be enabled: %1.</source>
+      <translation>Se debe activar uno de los siguientes plugins: %1.</translation>
+    </message>
+    <message>
+      <source>Mod Organizer is attempting to write to &quot;%1&quot; which is currently set to read-only.</source>
+      <translation>Mod Organizer está intentando escribir en «%1», que actualmente es de solo lectura.</translation>
+    </message>
+    <message>
+      <source>Clear the read-only flag</source>
+      <translation>Quitar el atributo de solo lectura</translation>
+    </message>
+    <message>
+      <source>Failed to save &apos;%1&apos;, could not create a temporary file: %2 (error %3)</source>
+      <translation>No se pudo guardar «%1»: no se pudo crear un archivo temporal: %2 (error %3)</translation>
+    </message>
+    <message>
+      <source>removal of &quot;%1&quot; failed: %2</source>
+      <translation>No se pudo eliminar «%1»: %2</translation>
+    </message>
+    <message>
+      <source>removal of &quot;%1&quot; failed</source>
+      <translation>No se pudo eliminar «%1»</translation>
+    </message>
+    <message>
+      <source>&quot;%1&quot; doesn&apos;t exist (remove)</source>
+      <translation>«%1» no existe (eliminar)</translation>
+    </message>
+    <message>
+      <source>You have an invalid custom browser command in the settings.</source>
+      <translation>Tienes un comando de navegador personalizado no válido en los ajustes.</translation>
+    </message>
+    <message>
+      <source>failed to create directory &quot;%1&quot;</source>
+      <translation>No se pudo crear el directorio «%1»</translation>
+    </message>
+    <message>
+      <source>failed to copy &quot;%1&quot; to &quot;%2&quot;</source>
+      <translation>No se pudo copiar «%1» a «%2»</translation>
+    </message>
+    <message>
+      <source>Failed to rename file: %1.
+
+Source:
+&quot;%2&quot;
+
+Destination:
+&quot;%3&quot;</source>
+      <translation>No se pudo cambiar el nombre del archivo: %1.
+
+Origen:
+&quot;%2&quot;
+
+Destino:
+&quot;%3&quot;</translation>
+    </message>
+    <message>
+      <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.
+
+You can restart Mod Organizer as administrator and try launching the program again.</source>
+      <translation>Este programa solicita ejecutarse como administrador, pero Mod Organizer no se ejecuta como administrador. Ejecutar programas como administrador suele ser innecesario siempre que el juego y Mod Organizer se hayan instalado fuera de «Program Files».
+
+Puedes reiniciar Mod Organizer como administrador e intentar iniciar el programa de nuevo.</translation>
+    </message>
+    <message>
+      <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.
+
+You can restart Mod Organizer as administrator and try launching the program again.</source>
+      <translation>Ejecutar Steam como administrador suele ser innecesario y puede causar problemas cuando Mod Organizer no se ejecuta como administrador.
+
+Puedes reiniciar Mod Organizer como administrador e intentar iniciar el programa de nuevo.</translation>
+    </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Menús de la barra de herramientas</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -12815,7 +13980,11 @@ p, li { white-space: pre-wrap; }
     </message>
     <message>
       <source>&quot;%1&quot; could not be written completely. It may be missing part of the text.</source>
-      <translation>&quot;%1&quot; no se ha podido escribir por completo. Puede faltarle parte del texto.</translation>
+      <translation>«%1» no se ha podido escribir por completo. Puede faltarle parte del texto.</translation>
+    </message>
+    <message>
+      <source>failed to open &quot;%1&quot; for writing</source>
+      <translation>No se pudo abrir «%1» para escribir</translation>
     </message>
   </context>
   <context>
@@ -12920,6 +14089,13 @@ p, li { white-space: pre-wrap; }
       <source>The saves in this folder couldn&apos;t be read.</source>
       <translation>No se pudieron leer las partidas de esta carpeta.</translation>
     </message>
+    <message numerus="yes">
+      <source>Are you sure you want to remove the following %n save(s)?&lt;br&gt;&lt;ul&gt;%1&lt;/ul&gt;&lt;br&gt;Removed saves will be sent to the Recycle Bin.</source>
+      <translation>
+        <numerusform>¿Seguro que quieres eliminar la siguiente partida guardada (%n)?&lt;br&gt;&lt;ul&gt;%1&lt;/ul&gt;&lt;br&gt;La partida eliminada se enviará a la Papelera de reciclaje.</numerusform>
+        <numerusform>¿Seguro que quieres eliminar las siguientes %n partidas guardadas?&lt;br&gt;&lt;ul&gt;%1&lt;/ul&gt;&lt;br&gt;Las partidas eliminadas se enviarán a la Papelera de reciclaje.</numerusform>
+      </translation>
+    </message>
   </context>
   <context>
     <name>SelectionDialog</name>
@@ -12934,6 +14110,18 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>SettingsDialog</name>
+    <message>
+      <source>Ignore older versions on Nexus</source>
+      <translation>Ignorar versiones anteriores en Nexus</translation>
+    </message>
+    <message>
+      <source>Replace installed mods without asking</source>
+      <translation>Reemplazar mods instalados sin preguntar</translation>
+    </message>
+    <message>
+      <source>Move a single mod to the Recycle Bin without asking</source>
+      <translation>Enviar un solo mod a la papelera sin preguntar</translation>
+    </message>
     <message>
       <source>Ask before switching instances</source>
       <translation>Preguntar antes de cambiar de instancia</translation>
@@ -12966,7 +14154,7 @@ p, li { white-space: pre-wrap; }
       <source>
 Choose how much detail MO2 writes to ModOrganizer.log. Info is recommended for everyday use; select Debug when collecting information to troubleshoot a problem.</source>
       <translation>
-Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado para el uso diario; selecciona Debug al recopilar información para solucionar un problema.</translation>
+Elige cuánto detalle escribe MO2 en ModOrganizer.log. Información es lo recomendado para el uso diario; selecciona Depurar al recopilar información para solucionar un problema.</translation>
     </message>
     <message>
       <source>Versions to hear about</source>
@@ -12986,7 +14174,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Base directory</source>
-      <translation>Carpeta base</translation>
+      <translation>Directorio base</translation>
     </message>
     <message>
       <source>This folder can't be created, so the settings weren't saved:
@@ -12996,7 +14184,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Turn off what MO2 asks Nexus: update checks, endorsements and tracking don't run, not even when you start them. Links still open in your browser.</source>
-      <translation>Desactiva lo que MO2 pide a Nexus: las comprobaciones de actualizaciones, los avales y el seguimiento no funcionan, tampoco si los inicias tú. Los enlaces se siguen abriendo en el navegador.</translation>
+      <translation>Desactiva lo que MO2 pide a Nexus: las comprobaciones de actualizaciones, los respaldos y el seguimiento no funcionan, tampoco si los inicias tú. Los enlaces se siguen abriendo en el navegador.</translation>
     </message>
     <message>
       <source>User ID:</source>
@@ -13004,7 +14192,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Use %BASE_DIR% to refer to the base directory.</source>
-      <translation>Usa %BASE_DIR% para referirte a la carpeta base.</translation>
+      <translation>Usa %BASE_DIR% para referirte al directorio base.</translation>
     </message>
     <message>
       <source>Overwrite</source>
@@ -13208,7 +14396,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Choose when separators fold and which details remain visible.</source>
-      <translation>Elige cuándo se pliegan los separadores y qué detalles siguen visibles.</translation>
+      <translation>Elige cuándo se contraen los separadores y qué detalles siguen visibles.</translation>
     </message>
     <message>
       <source>Color each collapsed separator using the conflict state of the mods inside it.</source>
@@ -13260,7 +14448,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Keep separator collapse state per profile</source>
-      <translation>Guardar por perfil el estado plegado de los separadores</translation>
+      <translation>Guardar por perfil el estado contraído de los separadores</translation>
     </message>
     <message>
       <source>Storage paths</source>
@@ -13360,7 +14548,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Clear Nexus cache</source>
-      <translation>Borrar caché de Nexus</translation>
+      <translation>Vaciar la caché de Nexus</translation>
     </message>
     <message>
       <source>Download server priority</source>
@@ -13400,7 +14588,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Search plugins...</source>
-      <translation>Buscar plugins…</translation>
+      <translation>Buscar plugins</translation>
     </message>
     <message>
       <source>Plugin details and options</source>
@@ -13504,7 +14692,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Set an App ID override or optional Steam login details when a game's launch setup requires them.</source>
-      <translation>Define un App ID personalizado o datos de inicio de sesión de Steam opcionales cuando la configuración de inicio del juego los requiera.</translation>
+      <translation>Define un AppID personalizado o datos de inicio de sesión de Steam opcionales cuando la configuración de inicio del juego los requiera.</translation>
     </message>
     <message>
       <source>Optional Steam username for launch configurations that use MO2's Steam login settings.</source>
@@ -13532,7 +14720,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Optional override for direct Steam launch. Leave empty to use the game's default Steam App ID.</source>
-      <translation>Valor opcional para el inicio directo con Steam. Déjalo vacío para usar el App ID de Steam predeterminado del juego.</translation>
+      <translation>Valor opcional para el inicio directo con Steam. Déjalo vacío para usar el AppID de Steam predeterminado del juego.</translation>
     </message>
     <message>
       <source>Leave empty to use the game default</source>
@@ -13540,7 +14728,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Leave empty to use the Steam App ID supplied by the selected game plugin. Enter an override only when the game uses a different launch entry.</source>
-      <translation>Déjalo vacío para usar el App ID de Steam que proporciona el plugin del juego seleccionado. Introduce otro solo cuando el juego use una entrada de inicio diferente.</translation>
+      <translation>Déjalo vacío para usar el AppID de Steam que proporciona el plugin del juego seleccionado. Introduce otro solo cuando el juego use una entrada de inicio diferente.</translation>
     </message>
     <message>
       <source>Network and browser</source>
@@ -13604,11 +14792,11 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Reset window geometry</source>
-      <translation>Restablecer la geometría de las ventanas</translation>
+      <translation>Restablecer tamaño y posición de las ventanas</translation>
     </message>
     <message>
       <source>For Skyrim, back-dating archives can replace Archive Invalidation. This is not a sufficient replacement for Archive Invalidation in other games.</source>
-      <translation>En Skyrim, retrasar la fecha de los archivos comprimidos puede sustituir a Archive Invalidation. En otros juegos no es un sustituto suficiente.</translation>
+      <translation>En Skyrim, retrasar la fecha de los archivos comprimidos puede sustituir a la invalidación de archivos. En otros juegos no es un sustituto suficiente.</translation>
     </message>
     <message>
       <source>Back-date BSA archives</source>
@@ -13684,7 +14872,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Choose how much detail MO2 writes to ModOrganizer.log. Info is recommended for everyday use; Debug can help troubleshoot issues.</source>
-      <translation>Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado para el uso diario; Debug puede ayudar a solucionar problemas.</translation>
+      <translation>Elige cuánto detalle escribe MO2 en ModOrganizer.log. Información es lo recomendado para el uso diario; Depurar puede ayudar a solucionar problemas.</translation>
     </message>
     <message>
       <source>Crash dump detail</source>
@@ -13772,15 +14960,15 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Profile defaults</source>
-      <translation>Valores Predeterminados del Perfil</translation>
+      <translation>Valores predeterminados del perfil</translation>
     </message>
     <message>
       <source>Local saves</source>
-      <translation>Guardados Locales</translation>
+      <translation>Partidas locales</translation>
     </message>
     <message>
       <source>Automatic archive invalidation</source>
-      <translation>Invalidación Automática de Archivos</translation>
+      <translation>Invalidación automática de archivos</translation>
     </message>
     <message>
       <source>Reset dialog choices</source>
@@ -13788,15 +14976,15 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Configure mod categories</source>
-      <translation>Configurar Categorías de Mod</translation>
+      <translation>Configurar categorías de mods</translation>
     </message>
     <message>
       <source>Enter API key manually</source>
-      <translation>Introducir la clave API manualmente</translation>
+      <translation>Introducir la clave de API manualmente</translation>
     </message>
     <message>
       <source>Do not share the collapsed/expanded state of separators between profiles.</source>
-      <translation>No comparta el estado contraído/expandido de los separadores entre perfiles.</translation>
+      <translation>No compartir el estado contraído/expandido de los separadores entre perfiles.</translation>
     </message>
     <message>
       <source>MO2 behavior</source>
@@ -13822,7 +15010,49 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
       <source>What this page's settings do, in the MO2 Revamped guide.</source>
       <translation>Qué hacen los ajustes de esta página, en la guía de MO2 Revamped.</translation>
     </message>
-</context>
+    <message>
+      <source>Workarounds</source>
+      <translation>Soluciones alternativas</translation>
+    </message>
+    <message>
+      <source>Whether double-clicking on a file opens the preview window or launches the program associated with it. This applies to the Data tab as well as the Conflicts and Filetree tabs in the mod info window.</source>
+      <translation>Si al hacer doble clic en un archivo se abre la ventana de vista previa o se inicia el programa asociado a él. Esto se aplica a la pestaña Datos, así como a las pestañas Conflictos y Árbol de archivos en la ventana de información del mod.</translation>
+    </message>
+    <message>
+      <source>By default Mod Organizer will display esp+bsa bundles installed with foreign tools as mods (left pane). This allows you to control their priority in relation to other mods. This is particularly useful if you also use Steam Workshop to install mods.
+However, if you installed loose file mods outside MO which conflict with BSAs also installed outside MO those conflicts can&apos;t be resolved correctly.
+
+If you disable this feature, MO will only display official DLCs this way. Please note that plugins (esps, esms, and esls) displayed in the right pane are completely unaffected by this feature.</source>
+      <translation>De forma predeterminada, Mod Organizer mostrará como mods (panel izquierdo) los paquetes ESP+BSA instalados con herramientas externas. Esto te permite controlar su prioridad respecto a otros mods. Es especialmente útil si también usas Steam Workshop para instalar mods.
+Sin embargo, si instalaste fuera de MO mods de archivos sueltos que entran en conflicto con BSA también instalados fuera de MO, esos conflictos no se pueden resolver correctamente.
+
+Si desactivas esta función, MO solo mostrará así los DLC oficiales. Ten en cuenta que los plugins (ESP, ESM y ESL) que aparecen en el panel derecho no se ven afectados en absoluto por esta función.</translation>
+    </message>
+    <message>
+      <source>Modify the categories available to arrange your mods.</source>
+      <translation>Modifica las categorías disponibles para organizar tus mods.</translation>
+    </message>
+    <message>
+      <source>Directory where mods are stored.</source>
+      <translation>Directorio donde se guardan los mods.</translation>
+    </message>
+    <message>
+      <source>Directory where mods are stored. Please note that changing this will break all associations of profiles with mods that don&apos;t exist in the new location (with the same name).</source>
+      <translation>Directorio donde se guardan los mods. Ten en cuenta que cambiarlo romperá todas las asociaciones de los perfiles con los mods que no existan en la nueva ubicación (con el mismo nombre).</translation>
+    </message>
+    <message>
+      <source>Managed Game</source>
+      <translation>Juego gestionado</translation>
+    </message>
+    <message>
+      <source>Clear the stored Nexus API key and force reauthorization.</source>
+      <translation>Borra la clave de API de Nexus guardada y fuerza una nueva autorización.</translation>
+    </message>
+    <message>
+      <source>Use Nexus category mappings</source>
+      <translation>Usar asignaciones de categorías de Nexus</translation>
+    </message>
+  </context>
   <context>
     <name>StatusBar</name>
     <message>
@@ -13889,6 +15119,14 @@ las descargas, la búsqueda de actualizaciones y la información de los mods las
     <message>
       <source>OK moves each file to the mod you chose, in the same folder, and sends that mod's old copy to the Recycle Bin. Cancel leaves everything in Overwrite.</source>
       <translation>Aceptar mueve cada archivo al mod elegido, en la misma carpeta, y envía la copia anterior de ese mod a la Papelera de reciclaje. Cancelar lo deja todo en Overwrite.</translation>
+    </message>
+    <message>
+      <source>failed to move %1 to %2</source>
+      <translation>No se pudo mover %1 a %2</translation>
+    </message>
+    <message>
+      <source>failed to remove %1</source>
+      <translation>No se pudo quitar %1</translation>
     </message>
   </context>
   <context>
@@ -13962,16 +15200,16 @@ las descargas, la búsqueda de actualizaciones y la información de los mods las
       <translation>Partidas del perfil</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Personajes guardados para el perfil activo de MO2.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Personajes guardados para el perfil de MO2 seleccionado.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Personajes con archivos de guardado en el perfil activo de MO2. Selecciona uno para ver sus archivos.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Personajes con archivos de guardado en el perfil de MO2 seleccionado. Selecciona uno para ver sus archivos.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Archivos asociados al personaje seleccionado en el perfil activo de MO2.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Archivos asociados al personaje seleccionado en el perfil de MO2 seleccionado.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>
@@ -14015,23 +15253,23 @@ las descargas, la búsqueda de actualizaciones y la información de los mods las
     </message>
     <message>
       <source>Overwrite the file &quot;%1&quot;?</source>
-      <translation>¿Sobrescribir el archivo &quot;%1&quot;?</translation>
+      <translation>¿Sobrescribir el archivo «%1»?</translation>
     </message>
     <message>
       <source>Move all saves of character &quot;%1&quot; to the profile?</source>
-      <translation>¿Mover todas las partidas del personaje &quot;%1&quot; al perfil?</translation>
+      <translation>¿Mover todas las partidas del personaje «%1» al perfil?</translation>
     </message>
     <message>
       <source>Copy all saves of character &quot;%1&quot; to the profile?</source>
-      <translation>¿Copiar todas las partidas del personaje &quot;%1&quot; al perfil?</translation>
+      <translation>¿Copiar todas las partidas del personaje «%1» al perfil?</translation>
     </message>
     <message>
       <source>Move all saves of character &quot;%1&quot; to the game&apos;s save folder? The game may number its saves differently afterwards.</source>
-      <translation>¿Mover todas las partidas del personaje &quot;%1&quot; a la carpeta de partidas del juego? Después el juego puede numerar sus partidas de otra forma.</translation>
+      <translation>¿Mover todas las partidas del personaje «%1» a la carpeta de partidas del juego? Después el juego puede numerar sus partidas de otra forma.</translation>
     </message>
     <message>
       <source>Copy all saves of character &quot;%1&quot; to the game&apos;s save folder? The game may number its saves differently afterwards.</source>
-      <translation>¿Copiar todas las partidas del personaje &quot;%1&quot; a la carpeta de partidas del juego? Después el juego puede numerar sus partidas de otra forma.</translation>
+      <translation>¿Copiar todas las partidas del personaje «%1» a la carpeta de partidas del juego? Después el juego puede numerar sus partidas de otra forma.</translation>
     </message>
     <message>
       <source>The game&apos;s saves</source>
@@ -14052,6 +15290,10 @@ las descargas, la búsqueda de actualizaciones y la información de los mods las
     <message>
       <source>← Move to Game</source>
       <translation>← Mover al juego</translation>
+    </message>
+    <message>
+      <source>Overwrite</source>
+      <translation>Sobrescribir</translation>
     </message>
   </context>
   <context>
@@ -14209,14 +15451,14 @@ Start it anyway?</source>
     </message>
     <message>
       <source>&amp;Add as executable</source>
-      <translation>&amp;Añadir como ejecutable</translation>
+      <translation>Añadi&amp;r como ejecutable</translation>
     </message>
     <message>
       <source>&amp;Un-hide</source>
       <translation>&amp;Mostrar</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Ex&amp;pandir todo</translation>
     </message>
     <message>
@@ -14225,11 +15467,11 @@ Start it anyway?</source>
     </message>
     <message>
       <source>Open with &amp;VFS</source>
-      <translation>Abrir con &amp;VFS</translation>
+      <translation>Abrir con V&amp;FS</translation>
     </message>
     <message>
       <source>Execute with &amp;VFS</source>
-      <translation>Ejecutar con &amp;VFS</translation>
+      <translation>Ejecutar con V&amp;FS</translation>
     </message>
     <message>
       <source>Enter name</source>
@@ -14238,6 +15480,46 @@ Start it anyway?</source>
     <message>
       <source>Previews this file in MO2</source>
       <translation>Previsualiza este archivo en MO2</translation>
+    </message>
+    <message>
+      <source>File &apos;%1&apos; does not exist, you may need to refresh.</source>
+      <translation>El archivo «%1» no existe; puede que tengas que actualizar.</translation>
+    </message>
+    <message>
+      <source>This file is not in a managed mod</source>
+      <translation>Este archivo no está en un mod gestionado</translation>
+    </message>
+    <message>
+      <source>Add this file to the executables list</source>
+      <translation>Añadir este archivo a la lista de ejecutables</translation>
+    </message>
+    <message>
+      <source>Un-hides the file</source>
+      <translation>Muestra el archivo</translation>
+    </message>
+    <message>
+      <source>Hides the file</source>
+      <translation>Oculta el archivo</translation>
+    </message>
+    <message>
+      <source>Launches this program</source>
+      <translation>Inicia este programa</translation>
+    </message>
+    <message>
+      <source>Launches this program hooked to the VFS</source>
+      <translation>Inicia este programa enganchado al VFS</translation>
+    </message>
+    <message>
+      <source>Opens this file with its default handler hooked to the VFS</source>
+      <translation>Abre este archivo con su controlador predeterminado enganchado al VFS</translation>
+    </message>
+    <message>
+      <source>&amp;Refresh</source>
+      <translation>Act&amp;ualizar</translation>
+    </message>
+    <message>
+      <source>Refreshes the list</source>
+      <translation>Actualiza la lista</translation>
     </message>
   </context>
   <context>
@@ -14284,7 +15566,7 @@ Start it anyway?</source>
     </message>
     <message>
       <source>Move "%1" to the Recycle Bin?</source>
-      <translation>¿Mover "%1" a la Papelera de reciclaje?</translation>
+      <translation>¿Mover «%1» a la Papelera de reciclaje?</translation>
     </message>
     <message>
       <source>&amp;New folder</source>
@@ -14334,6 +15616,10 @@ Start it anyway?</source>
       <source>Some of the selected files couldn't be removed. Close programs using them and try again.</source>
       <translation>No se pudieron quitar algunos de los archivos seleccionados. Cierra los programas que los usen y vuelve a intentarlo.</translation>
     </message>
+    <message>
+      <source>Failed to create &quot;%1&quot;</source>
+      <translation>No se pudo crear «%1»</translation>
+    </message>
   </context>
   <context>
     <name>LogList</name>
@@ -14344,6 +15630,14 @@ Start it anyway?</source>
     <message>
       <source>Copy &amp;all</source>
       <translation>Copiar &amp;todo</translation>
+    </message>
+    <message>
+      <source>&amp;Debug</source>
+      <translation>&amp;Depuración</translation>
+    </message>
+    <message>
+      <source>C&amp;lear all</source>
+      <translation>&amp;Borrar todo</translation>
     </message>
   </context>
   <context>
@@ -14410,6 +15704,14 @@ Start it anyway?</source>
       <source>Sort the plugins with LOOT? The current order will be replaced.</source>
       <translation>¿Ordenar los plugins con LOOT? Se sustituirá el orden actual.</translation>
     </message>
+    <message>
+      <source>&lt;table cellspacing=&quot;6&quot;&gt;&lt;tr&gt;&lt;th&gt;Type&lt;/th&gt;&lt;th&gt;Active      &lt;/th&gt;&lt;th&gt;Total&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;All plugins:&lt;/td&gt;&lt;td align=right&gt;%1    &lt;/td&gt;&lt;td align=right&gt;%2&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESMs:&lt;/td&gt;&lt;td align=right&gt;%3    &lt;/td&gt;&lt;td align=right&gt;%4&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESPs:&lt;/td&gt;&lt;td align=right&gt;%7    &lt;/td&gt;&lt;td align=right&gt;%8&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESMs+ESPs:&lt;/td&gt;&lt;td align=right&gt;%9    &lt;/td&gt;&lt;td align=right&gt;%10&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESHs:&lt;/td&gt;&lt;td align=right&gt;%11   &lt;/td&gt;&lt;td align=right&gt;%12&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESLs:&lt;/td&gt;&lt;td align=right&gt;%5    &lt;/td&gt;&lt;td align=right&gt;%6&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</source>
+      <translation>&lt;table cellspacing=&quot;6&quot;&gt;&lt;tr&gt;&lt;th&gt;Tipo&lt;/th&gt;&lt;th&gt;Activos &lt;/th&gt;&lt;th&gt;Total&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Todos los plugins:&lt;/td&gt;&lt;td align=right&gt;%1    &lt;/td&gt;&lt;td align=right&gt;%2&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESM:&lt;/td&gt;&lt;td align=right&gt;%3    &lt;/td&gt;&lt;td align=right&gt;%4&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESP:&lt;/td&gt;&lt;td align=right&gt;%7    &lt;/td&gt;&lt;td align=right&gt;%8&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESM+ESP:&lt;/td&gt;&lt;td align=right&gt;%9    &lt;/td&gt;&lt;td align=right&gt;%10&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESH:&lt;/td&gt;&lt;td align=right&gt;%11   &lt;/td&gt;&lt;td align=right&gt;%12&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESL:&lt;/td&gt;&lt;td align=right&gt;%5    &lt;/td&gt;&lt;td align=right&gt;%6&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</translation>
+    </message>
+    <message>
+      <source>Sorting plugins</source>
+      <translation>Ordenación de plugins</translation>
+    </message>
   </context>
   <context>
     <name>ModListView</name>
@@ -14440,6 +15742,10 @@ Start it anyway?</source>
     <message>
       <source>Drop to install</source>
       <translation>Suelta para instalar</translation>
+    </message>
+    <message>
+      <source>&lt;table cellspacing=&quot;5&quot;&gt;&lt;tr&gt;&lt;th&gt;Type&lt;/th&gt;&lt;th&gt;All&lt;/th&gt;&lt;th&gt;Visible&lt;/th&gt;&lt;tr&gt;&lt;td&gt;Enabled mods:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%1 / %2&lt;/td&gt;&lt;td align=right&gt;%3 / %4&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Unmanaged/DLCs:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%5&lt;/td&gt;&lt;td align=right&gt;%6&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Mod backups:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%7&lt;/td&gt;&lt;td align=right&gt;%8&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Separators:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%9&lt;/td&gt;&lt;td align=right&gt;%10&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</source>
+      <translation>&lt;table cellspacing=&quot;5&quot;&gt;&lt;tr&gt;&lt;th&gt;Tipo&lt;/th&gt;&lt;th&gt;Todos&lt;/th&gt;&lt;th&gt;Visibles&lt;/th&gt;&lt;tr&gt;&lt;td&gt;Mods activos:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%1 / %2&lt;/td&gt;&lt;td align=right&gt;%3 / %4&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Sin gestionar/DLC:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%5&lt;/td&gt;&lt;td align=right&gt;%6&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Copias de mods:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%7&lt;/td&gt;&lt;td align=right&gt;%8&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Separadores:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%9&lt;/td&gt;&lt;td align=right&gt;%10&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</translation>
     </message>
   </context>
   <context>
@@ -15030,6 +16336,48 @@ Si el juego necesita esa versión (otra edición u otra versión del juego), res
       <source>The folder for the mod &quot;%1&quot; could not be created in the mods folder.</source>
       <translation>No se pudo crear la carpeta del mod «%1» en la carpeta de mods.</translation>
     </message>
+    <message>
+      <source>7z.dll not found</source>
+      <translation>no se encontró 7z.dll</translation>
+    </message>
+    <message>
+      <source>7z.dll isn&apos;t valid</source>
+      <translation>7z.dll no es válido</translation>
+    </message>
+    <message>
+      <source>archive not found</source>
+      <translation>no se encontró el archivo comprimido</translation>
+    </message>
+    <message>
+      <source>failed to open archive</source>
+      <translation>no se pudo abrir el archivo comprimido</translation>
+    </message>
+    <message>
+      <source>unsupported archive type</source>
+      <translation>tipo de archivo comprimido no compatible</translation>
+    </message>
+    <message>
+      <source>internal library error</source>
+      <translation>error interno de la biblioteca</translation>
+    </message>
+    <message>
+      <source>archive invalid</source>
+      <translation>archivo comprimido no válido</translation>
+    </message>
+    <message>
+      <source>unknown archive error</source>
+      <translation>error desconocido del archivo comprimido</translation>
+    </message>
+    <message>
+      <source>Extraction failed: %1</source>
+      <translation>Error al extraer: %1</translation>
+    </message>
+    <message>
+      <source>None of the available installer plugins were able to handle that archive.
+This is likely due to a corrupted or incompatible download or unrecognized archive format.</source>
+      <translation>Ningún plugin de instalación disponible pudo abrir ese archivo.
+Puede que la descarga esté dañada o sea incompatible, o que el formato del archivo no se reconozca.</translation>
+    </message>
   </context>
   <context>
     <name>DiagnoseBasic</name>
@@ -15051,7 +16399,7 @@ Si el juego necesita esa versión (otra edición u otra versión del juego), res
     </message>
     <message>
       <source>To ignore .log files or stop this warning, open Settings, Plugins, "Diagnose Basic".</source>
-      <translation>Para ignorar los archivos .log o dejar de ver este aviso, abre Ajustes, Plugins, "Diagnose Basic".</translation>
+      <translation>Para ignorar los archivos .log o dejar de ver este aviso, abre Ajustes, Plugins, «Diagnóstico básico».</translation>
     </message>
       <message>
       <source>Basic diagnosis plugin</source>
@@ -15105,7 +16453,71 @@ Si el juego necesita esa versión (otra edición u otra versión del juego), res
       <source>Start anyway</source>
       <translation>Iniciar igualmente</translation>
     </message>
-</context>
+    <message>
+      <source>Warn when an error occurred last time an application was run</source>
+      <translation>Avisar cuando se produjo un error la última vez que se ejecutó una aplicación</translation>
+    </message>
+    <message>
+      <source>Warn when there are files in the overwrite directory</source>
+      <translation>Avisar cuando haya archivos en el directorio Overwrite</translation>
+    </message>
+    <message>
+      <source>Warn when the font configuration refers to files that aren&apos;t installed</source>
+      <translation>Avisar cuando la configuración de fuentes haga referencia a archivos que no están instalados</translation>
+    </message>
+    <message>
+      <source>Warn when mods are installed that conflict with MO functionality</source>
+      <translation>Avisar cuando haya mods instalados que entren en conflicto con las funciones de MO</translation>
+    </message>
+    <message>
+      <source>Warn when there are esps with missing masters</source>
+      <translation>Avisar cuando haya ESP con maestros que faltan</translation>
+    </message>
+    <message>
+      <source>Warn when an installed mod came from an alternative game source</source>
+      <translation>Avisar cuando un mod instalado venga de una fuente de juego alternativa</translation>
+    </message>
+    <message>
+      <source>Warn when files have unwanted attributes</source>
+      <translation>Avisar cuando los archivos tengan atributos no deseados</translation>
+    </message>
+    <message>
+      <source>Ignore empty directories when checking overwrite directory</source>
+      <translation>Ignorar los directorios vacíos al comprobar el directorio Overwrite</translation>
+    </message>
+    <message>
+      <source>Ignore .log files and empty directories when checking overwrite directory</source>
+      <translation>Ignorar los archivos .log y los directorios vacíos al comprobar el directorio Overwrite</translation>
+    </message>
+    <message>
+      <source>There are files in your Overwrite mod directory</source>
+      <translation>Hay archivos en tu carpeta Overwrite</translation>
+    </message>
+    <message>
+      <source>At least one unverified mod is using an alternative game source</source>
+      <translation>Al menos un mod no verificado está usando una fuente de juego alternativa</translation>
+    </message>
+    <message>
+      <source>You have the nitpick skse plugin installed. This plugin is not needed with Mod Organizer because MO already offers the same functionality. Worse: The two solutions may conflict so it&apos;s strongly suggested you remove this plugin.</source>
+      <translation>Tienes instalado el plugin SKSE Nitpick. Este plugin no es necesario con Mod Organizer porque MO ya ofrece la misma funcionalidad. Peor aún: las dos soluciones pueden entrar en conflicto, así que se recomienda encarecidamente quitar este plugin.</translation>
+    </message>
+    <message>
+      <source>There are currently files in your &lt;span style=&quot;color: red;&quot;&gt;&lt;i&gt;Overwrite&lt;/i&gt;&lt;/span&gt; directory. These files are typically newly created files, usually generated by an external mod tool (i.e. Wrye Bash, xEdit, FNIS, ...). Creation Club ESL files will also end up here when downloaded. Any files in &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; will take top priority when loading your mod files and will always overwrite any other mod in your profile.&lt;br&gt;&lt;br&gt;It is recommended that you review the files in &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; and move any relevant files to a new or existing mod. You can do this by double-clicking the &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; mod and dragging files from the Overwrite window to a mod entry in the main mod list. It is also possible to move all current &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; files to a new mod by right-clicking on the Overwrite mod.&lt;br&gt;&lt;br&gt;Not all files in &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; need to be removed, but there are several reasons to do so. Some generated files will be directly related to the active mods in your profile and will be incompatible with different mod setups. Since &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; is always active, this could cause conflicts between profiles. Additionally, moving relevant game files into a normal mod will give you greater control over those files. Some files can live safely in &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt;, such as basic logs and cache files. It is up to you to understand how best to manage these files.&lt;br&gt;&lt;br&gt;If you do not wish to see this warning and understand how to handle your &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; directory, you can open the Mod Organizer settings and disable this warning under the &quot;Diagnose Basic&quot; plugin configuration.</source>
+      <translation>Actualmente hay archivos en tu directorio &lt;span style=&quot;color: red;&quot;&gt;&lt;i&gt;Overwrite&lt;/i&gt;&lt;/span&gt;. Suelen ser archivos recién creados, normalmente por una herramienta externa para mods (por ejemplo, Wrye Bash, xEdit, FNIS, ...). Los archivos ESL del Creation Club también acabarán aquí al descargarse. Los archivos de &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; tienen la máxima prioridad al cargar los archivos de tus mods y siempre sobrescriben a cualquier otro mod de tu perfil.&lt;br&gt;&lt;br&gt;Se recomienda revisar los archivos de &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; y mover los que sean relevantes a un mod nuevo o existente. Puedes hacerlo con doble clic en el mod &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; y arrastrando los archivos desde su ventana a un mod de la lista principal. También puedes mover todos los archivos actuales de &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; a un mod nuevo con clic derecho en el mod Overwrite.&lt;br&gt;&lt;br&gt;No hace falta quitar todos los archivos de &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt;, pero hay varios motivos para hacerlo. Algunos archivos generados están directamente relacionados con los mods activos de tu perfil y serán incompatibles con otras configuraciones de mods. Como &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt; siempre está activo, esto podría causar conflictos entre perfiles. Además, mover archivos relevantes del juego a un mod normal te da más control sobre ellos. Algunos archivos pueden quedarse sin problema en &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt;, como los registros básicos y los archivos de caché. Tú decides cómo gestionar mejor estos archivos.&lt;br&gt;&lt;br&gt;Si no quieres ver esta advertencia y sabes cómo gestionar tu directorio &lt;span style=&quot;font-weight: bold;&quot;&gt;Overwrite&lt;/span&gt;, puedes abrir los ajustes de Mod Organizer y desactivarla en la configuración del plugin «Diagnóstico básico».</translation>
+    </message>
+    <message>
+      <source>Settings provided in ini tweaks have been overwritten in-game or in an applications.&lt;br&gt;These overwrites are stored in a separate file (&lt;i&gt;profile_tweaks.ini&lt;/i&gt; within the profile directory)&lt;br&gt;to keep ini-tweaks in their original state but you should really get rid of this file as there is&lt;br&gt;no tool support in MO to work on it. &lt;br&gt;Advice: Copy settings you want to keep to an appropriate ini tweak, then delete &lt;i&gt;profile_tweaks.ini&lt;/i&gt;.&lt;br&gt;Hitting the &lt;i&gt;Fix&lt;/i&gt; button will delete that file</source>
+      <translation>Los ajustes definidos en ajustes INI se han sobrescrito en el juego o en una aplicación.&lt;br&gt;Estas sobrescrituras se guardan en un archivo aparte (&lt;i&gt;profile_tweaks.ini&lt;/i&gt; dentro del directorio del perfil)&lt;br&gt;para mantener los ajustes INI en su estado original, pero conviene deshacerse de este archivo, ya que&lt;br&gt;MO no tiene herramientas para trabajar con él. &lt;br&gt;Consejo: copia los ajustes que quieras conservar a un ajuste INI adecuado y borra después &lt;i&gt;profile_tweaks.ini&lt;/i&gt;.&lt;br&gt;Al pulsar el botón &lt;i&gt;Arreglarlo&lt;/i&gt; se borrará ese archivo</translation>
+    </message>
+    <message>
+      <source>The masters for some plugins (esp/esl/esm) are not enabled.&lt;br&gt;The game will crash unless you install and enable the following plugins: </source>
+      <translation>Los maestros de algunos plugins (esp/esl/esm) no están activados.&lt;br&gt;El juego fallará salvo que instales y actives los siguientes plugins: </translation>
+    </message>
+    <message>
+      <source>You have at least one active mod installed from an alternative game source.&lt;br&gt;This means that the mod was downloaded from a game source which does not match&lt;br&gt;the expected primary game.&lt;br&gt;&lt;br&gt;Depending on the type of mod, this may require converting various files to run correctly.&lt;br&gt;&lt;br&gt;Advice: Once you have verified the mod is working correctly, you can use the context menu&lt;br&gt;and select &quot;Mark as converted/working&quot; to remove the flag and warning.</source>
+      <translation>Tienes al menos un mod activo instalado desde una fuente de juego alternativa.&lt;br&gt;Esto significa que el mod se descargó de una fuente de juego que no coincide con&lt;br&gt;el juego principal esperado.&lt;br&gt;&lt;br&gt;Según el tipo de mod, puede que haga falta convertir varios archivos para que funcione correctamente.&lt;br&gt;&lt;br&gt;Consejo: cuando hayas comprobado que el mod funciona bien, puedes usar el menú contextual&lt;br&gt;y elegir «Marcar como convertido/funcionando» para quitar el indicador y la advertencia.</translation>
+    </message>
+  </context>
   <context>
     <name>Form43Checker</name>
       <message>
@@ -15295,11 +16707,39 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>The mod list %1 can't be read. Check that it exists and that no other program has it open.</source>
-      <translation>No se puede leer la lista de mods %1. Comprueba que existe y que ningún otro programa la tiene abierta.</translation>
+      <translation>No se puede leer la lista de mods %1. Comprueba que existe y que ningún otro programa la tenga abierta.</translation>
     </message>
     <message>
       <source>The profile's game settings files could not be deleted. Close any program using them and try again.</source>
       <translation>No se pudieron borrar los archivos de ajustes del juego del perfil. Cierra los programas que los usen y vuelve a intentarlo.</translation>
+    </message>
+    <message>
+      <source>invalid mod index: %1</source>
+      <translation>índice de mod no válido: %1</translation>
+    </message>
+    <message>
+      <source>invalid profile name: %1</source>
+      <translation>nombre de perfil no válido: %1</translation>
+    </message>
+    <message>
+      <source>failed to create %1</source>
+      <translation>No se pudo crear %1</translation>
+    </message>
+    <message>
+      <source>failed to write mod list: %1</source>
+      <translation>No se pudo escribir la lista de mods: %1</translation>
+    </message>
+    <message>
+      <source>failed to update tweaked ini file, wrong settings may be used: %1</source>
+      <translation>no se pudo actualizar el archivo INI de ajustes; puede que se usen ajustes incorrectos: %1</translation>
+    </message>
+    <message>
+      <source>failed to create tweaked ini: %1</source>
+      <translation>no se pudo crear el INI de ajustes: %1</translation>
+    </message>
+    <message>
+      <source>failed to open %1</source>
+      <translation>No se pudo abrir %1</translation>
     </message>
   </context>
   <context>
@@ -15336,7 +16776,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>The download link is for a mod for &quot;%1&quot; but this instance of MO2 has been set up for &quot;%2&quot;.</source>
-      <translation>El enlace de descarga es de un mod para &quot;%1&quot;, pero esta instancia de MO2 está configurada para &quot;%2&quot;.</translation>
+      <translation>El enlace de descarga es de un mod para «%1», pero esta instancia de MO2 está configurada para «%2».</translation>
     </message>
     <message>
       <source>Wrong game</source>
@@ -15414,16 +16854,152 @@ Revisa las opciones del juego antes de jugar.</translation>
       <source>Nexus gave no usable download link for this file.</source>
       <translation>Nexus no dio ningún enlace de descarga utilizable para este archivo.</translation>
     </message>
+    <message>
+      <source>Update</source>
+      <translation>Actualización</translation>
+    </message>
+    <message>
+      <source>failed to rename &quot;%1&quot; to &quot;%2&quot;</source>
+      <translation>No se pudo cambiar el nombre de «%1» a «%2»</translation>
+    </message>
+    <message>
+      <source>Memory allocation error (in refreshing directory).</source>
+      <translation>Error de asignación de memoria (al actualizar el directorio).</translation>
+    </message>
+    <message>
+      <source>failed to download %1: could not open output file: %2</source>
+      <translation>no se pudo descargar %1: no se puede abrir el archivo de destino: %2</translation>
+    </message>
+    <message>
+      <source>A file with the same name &quot;%1&quot; has already been downloaded. Do you want to download it again? The new file will receive a different name.</source>
+      <translation>Ya se ha descargado un archivo con el mismo nombre «%1». ¿Quieres descargarlo de nuevo? El nuevo archivo recibirá un nombre diferente.</translation>
+    </message>
+    <message>
+      <source>failed to re-open %1</source>
+      <translation>no se pudo reabrir %1</translation>
+    </message>
+    <message>
+      <source>remove: invalid download index %1</source>
+      <translation>quitar: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>restore: invalid download index: %1</source>
+      <translation>restaurar: índice de descarga no válido: %1</translation>
+    </message>
+    <message>
+      <source>cancel: invalid download index %1</source>
+      <translation>cancelar: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>pause: invalid download index %1</source>
+      <translation>pausar: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>resume: invalid download index %1</source>
+      <translation>reanudar: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>resume (int): invalid download index %1</source>
+      <translation>reanudar (int): índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>No known download urls. Sorry, this download can&apos;t be resumed.</source>
+      <translation>No se conocen URL de descarga. Lo sentimos, esta descarga no se puede reanudar.</translation>
+    </message>
+    <message>
+      <source>query: invalid download index %1</source>
+      <translation>consultar: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>VisitNexus: invalid download index %1</source>
+      <translation>visitar Nexus: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>Nexus ID for this Mod is unknown</source>
+      <translation>Se desconoce el ID de Nexus de este mod</translation>
+    </message>
+    <message>
+      <source>OpenFile: invalid download index %1</source>
+      <translation>abrir archivo: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>OpenFileInDownloadsFolder: invalid download index %1</source>
+      <translation>abrir archivo en la carpeta de descargas: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>get pending: invalid download index %1</source>
+      <translation>obtener pendientes: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>get path: invalid download index %1</source>
+      <translation>obtener ruta: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>display name: invalid download index %1</source>
+      <translation>nombre para mostrar: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>file name: invalid download index %1</source>
+      <translation>nombre de archivo: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>file time: invalid download index %1</source>
+      <translation>hora del archivo: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>file size: invalid download index %1</source>
+      <translation>tamaño del archivo: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>progress: invalid download index %1</source>
+      <translation>progreso: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>state: invalid download index %1</source>
+      <translation>estado: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>infocomplete: invalid download index %1</source>
+      <translation>información completa: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>mod id: invalid download index %1</source>
+      <translation>id del mod: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>ishidden: invalid download index %1</source>
+      <translation>oculta: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>file info: invalid download index %1</source>
+      <translation>información del archivo: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>mark installed: invalid download index %1</source>
+      <translation>marcar como instalada: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>mark uninstalled: invalid download index %1</source>
+      <translation>marcar como no instalada: índice de descarga no válido %1</translation>
+    </message>
+    <message>
+      <source>No matching file found on Nexus! Maybe this file is no longer available or it was renamed?</source>
+      <translation>No se encontró en Nexus ningún archivo que coincida. ¿Puede que ya no esté disponible o que se haya renombrado?</translation>
+    </message>
+    <message>
+      <source>Failed to request file info from nexus: %1</source>
+      <translation>No se pudo solicitar a Nexus la información del archivo: %1</translation>
+    </message>
   </context>
   <context>
     <name>TextEditor</name>
     <message>
         <source>Could not save &quot;%1&quot;: the file could not be read when it was opened.</source>
-        <translation>No se pudo guardar &quot;%1&quot;: el archivo no se pudo leer al abrirlo.</translation>
+        <translation>No se pudo guardar «%1»: el archivo no se pudo leer al abrirlo.</translation>
     </message>
     <message>
       <source>Could not save "%1": %2</source>
-      <translation>No se pudo guardar "%1": %2</translation>
+      <translation>No se pudo guardar «%1»: %2</translation>
     </message>
   </context>
   <context>
@@ -15431,6 +17007,22 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>&lt;table cellspacing="5"&gt;&lt;tr&gt;&lt;th&gt;Type&lt;/th&gt;&lt;th&gt;%1&lt;/th&gt;&lt;th&gt;Total&lt;/th&gt;&lt;th&gt;Percent&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Loose files:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%2&lt;/td&gt;&lt;td align=right&gt;%3&lt;/td&gt;&lt;td align=right&gt;%4%&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</source>
       <translation>&lt;table cellspacing="5"&gt;&lt;tr&gt;&lt;th&gt;Tipo&lt;/th&gt;&lt;th&gt;%1&lt;/th&gt;&lt;th&gt;Total&lt;/th&gt;&lt;th&gt;Porcentaje&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Archivos sueltos:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%2&lt;/td&gt;&lt;td align=right&gt;%3&lt;/td&gt;&lt;td align=right&gt;%4%&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</translation>
+    </message>
+    <message>
+      <source>&lt;table cellspacing=&quot;5&quot;&gt;&lt;tr&gt;&lt;th&gt;Type&lt;/th&gt;&lt;th&gt;%1&lt;/th&gt;&lt;th&gt;Total&lt;/th&gt;&lt;th&gt;Percent&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Loose files:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%2&lt;/td&gt;&lt;td align=right&gt;%3&lt;/td&gt;&lt;td align=right&gt;%4%&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Archive files:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%5&lt;/td&gt;&lt;td align=right&gt;%6&lt;/td&gt;&lt;td align=right&gt;%7%&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Combined:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%8&lt;/td&gt;&lt;td align=right&gt;%9&lt;/td&gt;&lt;td align=right&gt;%10%&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</source>
+      <translation>&lt;table cellspacing=&quot;5&quot;&gt;&lt;tr&gt;&lt;th&gt;Tipo&lt;/th&gt;&lt;th&gt;%1&lt;/th&gt;&lt;th&gt;Total&lt;/th&gt;&lt;th&gt;Porcentaje&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Archivos sueltos:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%2&lt;/td&gt;&lt;td align=right&gt;%3&lt;/td&gt;&lt;td align=right&gt;%4%&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Archivos empaquetados:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%5&lt;/td&gt;&lt;td align=right&gt;%6&lt;/td&gt;&lt;td align=right&gt;%7%&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Combinado:&amp;emsp;&lt;/td&gt;&lt;td align=right&gt;%8&lt;/td&gt;&lt;td align=right&gt;%9&lt;/td&gt;&lt;td align=right&gt;%10%&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</translation>
+    </message>
+    <message>
+      <source>Winning</source>
+      <translation>Ganando</translation>
+    </message>
+    <message>
+      <source>Losing</source>
+      <translation>Perdiendo</translation>
+    </message>
+    <message>
+      <source>Non conflicting</source>
+      <translation>Sin conflicto</translation>
     </message>
   </context>
   <context>
@@ -15449,6 +17041,14 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>This entry stands for game content managed outside MO2. MO2 doesn&apos;t change it.</source>
       <translation>Esta entrada representa contenido del juego gestionado fuera de MO2. MO2 no lo modifica.</translation>
+    </message>
+    <message>
+      <source>Creation Club: </source>
+      <translation>Creation Club: </translation>
+    </message>
+    <message>
+      <source>Unmanaged: </source>
+      <translation>No gestionado: </translation>
     </message>
   </context>
   <context>
@@ -15492,6 +17092,14 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>Sign in to Nexus first, in Settings &gt; Nexus.</source>
       <translation>Inicia sesión en Nexus primero, en Ajustes &gt; Nexus.</translation>
+    </message>
+    <message>
+      <source>Please pick the mod ID for &quot;%1&quot;</source>
+      <translation>Elige el ID de mod para «%1»</translation>
+    </message>
+    <message>
+      <source>empty response</source>
+      <translation>respuesta vacía</translation>
     </message>
   </context>
   <context>
@@ -15629,7 +17237,55 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>The locked plugin order %1 can&apos;t be read. It is left as it is; check that no other program has it open.</source>
-      <translation>No se puede leer el orden bloqueado de los plugins %1. Se deja como está; comprueba que ningún otro programa lo tiene abierto.</translation>
+      <translation>No se puede leer el orden bloqueado de los plugins %1. Se deja como está; comprueba que ningún otro programa lo tenga abierto.</translation>
+    </message>
+    <message>
+      <source>Load priority of plugins. The higher, the more &quot;important&quot; it is and thus overwrites data from plugins with lower priority.</source>
+      <translation>Prioridad de carga de los plugins. Cuanto más alta, más «importante» es y, por tanto, sobrescribe los datos de los plugins con menor prioridad.</translation>
+    </message>
+    <message>
+      <source>Determines the formids of objects originating from this mods.</source>
+      <translation>Determina los FormID de los objetos que provienen de este mod.</translation>
+    </message>
+    <message>
+      <source>failed to update esp info for file %1 (source id: %2), error: %3</source>
+      <translation>no se pudo actualizar la información del ESP del archivo %1 (id de origen: %2), error: %3</translation>
+    </message>
+    <message>
+      <source>This plugin can&apos;t be disabled (enforced by the game).</source>
+      <translation>Este plugin no se puede desactivar (forzado por el juego).</translation>
+    </message>
+    <message>
+      <source>Missing Masters</source>
+      <translation>Maestros que faltan</translation>
+    </message>
+    <message>
+      <source>Enabled Masters</source>
+      <translation>Maestros activados</translation>
+    </message>
+    <message>
+      <source>Loads Archives</source>
+      <translation>Carga archivos comprimidos</translation>
+    </message>
+    <message>
+      <source>There are Archives connected to this plugin. Their assets will be added to your game, overwriting in case of conflicts following the plugin order. Loose files will always overwrite assets from Archives. (This flag only checks for Archives from the same mod as the plugin)</source>
+      <translation>Hay archivos comprimidos conectados a este plugin. Sus recursos se añadirán a tu juego, sobrescribiéndose en caso de conflicto según el orden de los plugins. Los archivos sueltos siempre sobrescriben los recursos de los archivos comprimidos. (Este indicador solo comprueba los archivos comprimidos del mismo mod que el plugin)</translation>
+    </message>
+    <message>
+      <source>Loads INI settings</source>
+      <translation>Carga ajustes INI</translation>
+    </message>
+    <message>
+      <source>There is an ini file connected to this plugin. Its settings will be added to your game settings, overwriting in case of conflicts.</source>
+      <translation>Hay un archivo INI conectado a este plugin. Sus ajustes se añadirán a los ajustes de tu juego, sobrescribiéndolos en caso de conflicto.</translation>
+    </message>
+    <message>
+      <source>Depends on missing %1</source>
+      <translation>Depende de %1, que falta</translation>
+    </message>
+    <message>
+      <source>failed to restore load order for %1</source>
+      <translation>no se pudo restaurar el orden de carga de %1</translation>
     </message>
   </context>
   <context>
@@ -15638,6 +17294,10 @@ Revisa las opciones del juego antes de jugar.</translation>
       <source>%1 has no files this game can use</source>
       <translation>%1 no contiene archivos que este juego pueda usar</translation>
     </message>
+    <message>
+      <source>%1 contains no esp/esm/esl and no asset (textures, meshes, interface, ...) directory</source>
+      <translation>%1 no contiene ningún esp/esm/esl ni ningún directorio de recursos (textures, meshes, interface, ...)</translation>
+    </message>
   </context>
 <context>
   <name>NexusConnectionUI</name>
@@ -15645,7 +17305,27 @@ Revisa las opciones del juego antes de jugar.</translation>
       <source>Unknown error</source>
       <translation>Error desconocido</translation>
     </message>
-</context>
+    <message>
+      <source>Signed out of Nexus Mods. The stored API key is used again.</source>
+      <translation>Sesión de Nexus Mods cerrada. Se vuelve a usar la clave de API guardada.</translation>
+    </message>
+    <message>
+      <source>Checking API key...</source>
+      <translation>Comprobando la clave de API...</translation>
+    </message>
+    <message>
+      <source>Received API key.</source>
+      <translation>Clave de API recibida.</translation>
+    </message>
+    <message>
+      <source>Linked with Nexus successfully.</source>
+      <translation>Vinculación con Nexus correcta.</translation>
+    </message>
+    <message>
+      <source>Failed to set API key</source>
+      <translation>Error al establecer la clave de API</translation>
+    </message>
+  </context>
   <context>
     <name>WinRARFallback</name>
     <message>
@@ -16126,7 +17806,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>This archive is a BAIN package, split into numbered parts. Choose the ones you want; a later part's files replace an earlier one's. Parts starting with 00 are usually the base, and the package.txt, when there is one, describes each part.</source>
-      <translation>Este archivo es un paquete BAIN, dividido en partes numeradas. Elige las que quieras; los archivos de una parte posterior sustituyen a los de una anterior. Las partes que empiezan por 00 suelen ser la base, y el package.txt, si lo hay, describe cada parte.</translation>
+      <translation>Este archivo comprimido es un paquete BAIN, dividido en partes numeradas. Elige las que quieras; los archivos de una parte posterior sustituyen a los de una anterior. Las partes que empiezan por 00 suelen ser la base, y el package.txt, si lo hay, describe cada parte.</translation>
     </message>
     <message>
       <source>Choose the parts to install</source>
@@ -16150,7 +17830,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>Choose none</source>
-      <translation>Ninguna</translation>
+      <translation>Elegir ninguna</translation>
     </message>
     <message>
       <source>package.txt</source>
@@ -16263,7 +17943,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>These files or folders aren't in the archive, most likely because of a mistake in the mod's FOMOD. The mod may not work properly.</source>
-      <translation>Estos archivos o carpetas no están en el paquete, seguramente por un error en el FOMOD del mod. Puede que el mod no funcione bien.</translation>
+      <translation>Estos archivos o carpetas no están en el archivo comprimido, seguramente por un error en el FOMOD del mod. Puede que el mod no funcione bien.</translation>
     </message>
     <message>
       <source>Folder '%1'</source>
@@ -16317,6 +17997,78 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>Its ModuleConfig.xml can&apos;t be read: %1</source>
       <translation>No se puede leer su ModuleConfig.xml: %1</translation>
+    </message>
+    <message>
+      <source>%1 missing.</source>
+      <translation>Falta %1.</translation>
+    </message>
+    <message>
+      <source>At least one condition was successful in an &apos;OR&apos; clause!</source>
+      <translation>Se cumplió al menos una condición en una cláusula «OR».</translation>
+    </message>
+    <message>
+      <source>All conditions were successful in an &apos;AND&apos; clause!</source>
+      <translation>Se cumplieron todas las condiciones en una cláusula «AND».</translation>
+    </message>
+    <message>
+      <source>No conditions were successful in an &apos;OR&apos; clause!</source>
+      <translation>No se cumplió ninguna condición en una cláusula «OR».</translation>
+    </message>
+    <message>
+      <source>invalid plugin state %1</source>
+      <translation>estado de plugin no válido %1</translation>
+    </message>
+    <message>
+      <source>Missing</source>
+      <translation>Falta</translation>
+    </message>
+    <message>
+      <source>Success: The file &apos;%1&apos; was marked %2.</source>
+      <translation>Correcto: el archivo «%1» se marcó como %2.</translation>
+    </message>
+    <message>
+      <source>Missing requirement: The file &apos;%1&apos; should be %2, but was %3!</source>
+      <translation>Falta un requisito: el archivo «%1» debería ser %2, pero era %3.</translation>
+    </message>
+    <message>
+      <source>Success: The required version of %1 is %2, and was detected as %3.</source>
+      <translation>Correcto: la versión requerida de %1 es %2, y se detectó %3.</translation>
+    </message>
+    <message>
+      <source>Missing requirement: The required version of %1 is %2, but was detected as %3.</source>
+      <translation>Falta un requisito: la versión requerida de %1 es %2, pero se detectó %3.</translation>
+    </message>
+    <message>
+      <source>unsupported order type %1</source>
+      <translation>tipo de orden no admitido %1</translation>
+    </message>
+    <message>
+      <source>All components in this group are required</source>
+      <translation>Todos los componentes de este grupo son necesarios</translation>
+    </message>
+    <message>
+      <source>The flag &apos;%1&apos; matched &apos;%2&apos;</source>
+      <translation>La marca «%1» coincidió con «%2»</translation>
+    </message>
+    <message>
+      <source>The flag &apos;%1&apos; did not match &apos;%2&apos;</source>
+      <translation>La marca «%1» no coincidió con «%2»</translation>
+    </message>
+    <message>
+      <source>The condition was not matched and is empty.</source>
+      <translation>La condición no coincidió y está vacía.</translation>
+    </message>
+    <message>
+      <source>The value exists but was not matched.</source>
+      <translation>El valor existe, pero no coincidió.</translation>
+    </message>
+    <message>
+      <source>This component is not usable in combination with other installed plugins</source>
+      <translation>Este componente no se puede usar junto con otros plugins instalados</translation>
+    </message>
+    <message>
+      <source>You may be experiencing instability in combination with other installed plugins</source>
+      <translation>Puede haber inestabilidad junto con otros plugins instalados</translation>
     </message>
   </context>
   <context>
@@ -16497,7 +18249,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     <name>MOBase::TextViewer</name>
     <message>
       <source>Save %1</source>
-      <translation>Guarda %1</translation>
+      <translation>Guardar %1</translation>
     </message>
   </context>
   <context>
@@ -16640,7 +18392,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>Go back to the archive's top folder as %1</source>
-      <translation>Vuelve a usar la carpeta superior del archivo como %1</translation>
+      <translation>Vuelve a usar la carpeta superior del archivo comprimido como %1</translation>
     </message>
     <message>
       <source>New folder…</source>
@@ -16660,7 +18412,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>Content of the archive</source>
-      <translation>Contenido del archivo</translation>
+      <translation>Contenido del archivo comprimido</translation>
     </message>
     <message>
       <source>Install</source>
@@ -17214,7 +18966,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>Script extender</source>
-      <translation>Extensor de scripts</translation>
+      <translation>Script extender</translation>
     </message>
     <message>
       <source>Graphics extender</source>
@@ -17365,7 +19117,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>The archive's files are already arranged as the game's data folder expects, so MO2 can install them as they are.</source>
-      <translation>Los archivos del paquete ya están ordenados como espera la carpeta de datos del juego, así que MO2 puede instalarlos tal cual.</translation>
+      <translation>Los archivos del archivo comprimido ya están ordenados como espera la carpeta de datos del juego, así que MO2 puede instalarlos tal cual.</translation>
     </message>
     <message>
       <source>Install this mod</source>
@@ -17427,7 +19179,7 @@ Revisa las opciones del juego antes de jugar.</translation>
     </message>
     <message>
       <source>Has script extender data</source>
-      <translation>Tiene datos del extensor de scripts</translation>
+      <translation>Tiene datos del script extender</translation>
     </message>
     <message>
       <source>Missing plugins (ESP, ESM)</source>
@@ -17523,20 +19275,16 @@ Revisa las opciones del juego antes de jugar.</translation>
       <source>Keep this result</source>
       <translation>Quedarme con este resultado</translation>
     </message>
+    <message>
+      <source>Checks if FNIS behaviours need to be updated whenever you start the game. This is only relevant for Skyrim and if FNIS is installed.&lt;br&gt;</source>
+      <translation>Comprueba si hay que actualizar los comportamientos de FNIS cada vez que inicies el juego. Solo es relevante para Skyrim y si FNIS está instalado.&lt;br&gt;</translation>
+    </message>
   </context>
   <context>
     <name>ScriptExtenderSetup</name>
     <message>
       <source>Script Extender</source>
       <translation>Script Extender</translation>
-    </message>
-    <message>
-      <source>Install %1 in the game folder?</source>
-      <translation>¿Instalar %1 en la carpeta del juego?</translation>
-    </message>
-    <message>
-      <source>%1 is the game's script extender. Mods that need it work only when the game starts through its loader, which has to be next to the game's exe with its DLLs. The rest of the archive goes in as a mod.</source>
-      <translation>%1 es el script extender del juego. Los mods que lo necesitan solo funcionan cuando el juego se inicia con su cargador, que tiene que estar junto al exe del juego con sus DLL. El resto del archivo comprimido se instala como un mod.</translation>
     </message>
     <message>
       <source>This %1 is for version %2 of the game, and the game is version %3: it won't start the game. Its download page has a build for each game version.</source>
@@ -17557,14 +19305,6 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>MO2 installs the rest as a mod and shows which files go into the game folder.</source>
       <translation>MO2 instala el resto como un mod y muestra qué archivos van a la carpeta del juego.</translation>
-    </message>
-    <message>
-      <source>Install it as a &amp;regular mod</source>
-      <translation>Instalarlo como un mod &amp;normal</translation>
-    </message>
-    <message>
-      <source>The whole archive goes into a mod: for tools that put a mod's files in the game folder when it starts, such as Root Builder.</source>
-      <translation>Todo el archivo comprimido va a un mod: para herramientas que ponen los archivos de un mod en la carpeta del juego al iniciarlo, como Root Builder.</translation>
     </message>
     <message>
       <source>Cancel</source>
@@ -17625,6 +19365,22 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>Start anyway</source>
       <translation>Iniciar igualmente</translation>
+    </message>
+    <message>
+      <source>How do you want to install %1?</source>
+      <translation>¿Cómo quieres instalar %1?</translation>
+    </message>
+    <message>
+      <source>%1 is the game's script extender. Mods that need it work only when the game starts through its loader, which has to be next to the game's exe with its DLLs.</source>
+      <translation>%1 es el script extender del juego. Los mods que lo necesitan solo funcionan cuando el juego se inicia con su cargador, que tiene que estar junto al exe del juego con sus DLL.</translation>
+    </message>
+    <message>
+      <source>Install it as a &amp;mod</source>
+      <translation>Instalarlo como un &amp;mod</translation>
+    </message>
+    <message>
+      <source>The game folder stays clean: MO2 puts the loader and its DLLs there when the game starts and takes them out when it closes. Each profile can have its own version, and you update or remove it like any mod.</source>
+      <translation>La carpeta del juego queda limpia: MO2 pone ahí el cargador y sus DLL cuando el juego se inicia y los quita cuando se cierra. Cada perfil puede tener su versión, y se actualiza o se quita como cualquier mod.</translation>
     </message>
   </context>
   <context>
@@ -17837,6 +19593,18 @@ Pantalla de inicio de %2.</translation>
       <source>Allow sorting plugins with LOOT (most New Vegas mod guides advise against it)</source>
       <translation>Permitir ordenar plugins con LOOT (la mayoría de guías de mods de New Vegas lo desaconsejan)</translation>
     </message>
+    <message>
+      <source>Warn when the game can only use 2 GB of memory (no 4 GB patch)</source>
+      <translation>Avisar cuando el juego solo puede usar 2 GB de memoria (sin el parche de 4 GB)</translation>
+    </message>
+    <message>
+      <source>The game can only use 2 GB of memory</source>
+      <translation>El juego solo puede usar 2 GB de memoria</translation>
+    </message>
+    <message>
+      <source>&lt;p&gt;%1 doesn't have the 4 GB patch, so the game closes by itself once it needs more than 2 GB, which happens often with mods.&lt;/p&gt;&lt;p&gt;Get the 4GB Patcher for New Vegas from Nexus and run it once on the game's folder.&lt;/p&gt;&lt;p&gt;This warning can be turned off in Settings, Plugins, in this game's plugin (memory_patch_check).&lt;/p&gt;</source>
+      <translation>&lt;p&gt;%1 no tiene el parche de 4 GB, así que el juego se cierra solo cuando necesita más de 2 GB, algo frecuente con mods.&lt;/p&gt;&lt;p&gt;Descarga el 4GB Patcher para New Vegas de Nexus y ejecútalo una vez en la carpeta del juego.&lt;/p&gt;&lt;p&gt;Este aviso se puede desactivar en Ajustes, Plugins, en el plugin de este juego (memory_patch_check).&lt;/p&gt;</translation>
+    </message>
   </context>
   <context>
     <name>GameMorrowind</name>
@@ -17999,6 +19767,18 @@ Pantalla de inicio de %2.</translation>
       <source>Allow sorting plugins with LOOT (the Tale of Two Wastelands guides advise against it)</source>
       <translation>Permitir ordenar plugins con LOOT (las guías de Tale of Two Wastelands lo desaconsejan)</translation>
     </message>
+    <message>
+      <source>Warn when the game can only use 2 GB of memory (no 4 GB patch)</source>
+      <translation>Avisar cuando el juego solo puede usar 2 GB de memoria (sin el parche de 4 GB)</translation>
+    </message>
+    <message>
+      <source>The game can only use 2 GB of memory</source>
+      <translation>El juego solo puede usar 2 GB de memoria</translation>
+    </message>
+    <message>
+      <source>&lt;p&gt;%1 doesn't have the 4 GB patch, so the game closes by itself once it needs more than 2 GB, which happens often with mods.&lt;/p&gt;&lt;p&gt;Get the 4GB Patcher for New Vegas from Nexus and run it once on the game's folder.&lt;/p&gt;&lt;p&gt;This warning can be turned off in Settings, Plugins, in this game's plugin (memory_patch_check).&lt;/p&gt;</source>
+      <translation>&lt;p&gt;%1 no tiene el parche de 4 GB, así que el juego se cierra solo cuando necesita más de 2 GB, algo frecuente con mods.&lt;/p&gt;&lt;p&gt;Descarga el 4GB Patcher para New Vegas de Nexus y ejecútalo una vez en la carpeta del juego.&lt;/p&gt;&lt;p&gt;Este aviso se puede desactivar en Ajustes, Plugins, en el plugin de este juego (memory_patch_check).&lt;/p&gt;</translation>
+    </message>
   </context>
   <context>
     <name>BG3Utils</name>
@@ -18045,6 +19825,18 @@ Instala .NET Desktop Runtime {1} para Windows x64 desde {0} y vuelve a abrir BG3
       <source>Mod Organizer uses the name "%1" for the game's own files or for Overwrite, so a mod can't have it. Choose another name.</source>
       <translation>Mod Organizer usa el nombre «%1» para los archivos del propio juego o para Overwrite, así que un mod no puede tenerlo. Elige otro nombre.</translation>
     </message>
+    <message>
+      <source>invalid mod index: %1</source>
+      <translation>índice de mod no válido: %1</translation>
+    </message>
+    <message>
+      <source>The update check has found a mod with a Nexus ID and source game of %1, but this game is not a valid Nexus source.</source>
+      <translation>La comprobación de actualizaciones encontró un mod con ID de Nexus y juego de origen %1, pero este juego no es un origen de Nexus válido.</translation>
+    </message>
+    <message>
+      <source>You have mods that haven&apos;t been checked within the last month using the new API. These mods must be checked before we can use the bulk update API. This will consume significantly more API requests than usual. You will need to rerun the update check once complete in order to parse the remaining mods.</source>
+      <translation>Tienes mods que no se han comprobado en el último mes con la nueva API. Estos mods deben comprobarse antes de poder usar la API de actualización masiva. Esto consumirá bastantes más solicitudes de API de lo habitual. Cuando termine, tendrás que volver a ejecutar la comprobación de actualizaciones para analizar los mods restantes.</translation>
+    </message>
   </context>
   <context>
     <name>ModInfoOverwrite</name>
@@ -18085,6 +19877,14 @@ Instala .NET Desktop Runtime {1} para Windows x64 desde {0} y vuelve a abrir BG3
       <source>Mod Organizer is running but didn't answer; the link wasn't added. Try again in a moment.</source>
       <translation>Mod Organizer está abierto pero no respondió; no se añadió el enlace. Vuelve a intentarlo en un momento.</translation>
     </message>
+    <message>
+      <source>SHM error: %1</source>
+      <translation>Error de SHM: %1</translation>
+    </message>
+    <message>
+      <source>failed to receive data from secondary process: %1</source>
+      <translation>no se pudieron recibir datos del proceso secundario: %1</translation>
+    </message>
   </context>
   <context>
     <name>Loot</name>
@@ -18095,6 +19895,10 @@ Instala .NET Desktop Runtime {1} para Windows x64 desde {0} y vuelve a abrir BG3
     <message>
       <source>LOOT stopped with error code 0x%1. The log below has the details.</source>
       <translation>LOOT se detuvo con el código de error 0x%1. El registro de abajo tiene los detalles.</translation>
+    </message>
+    <message>
+      <source>failed to start loot</source>
+      <translation>No se pudo iniciar LOOT</translation>
     </message>
   </context>
   <context>
@@ -18497,8 +20301,8 @@ Instala .NET Desktop Runtime {1} para Windows x64 desde {0} y vuelve a abrir BG3
     <message numerus="yes">
       <source>%n endorsement(s)</source>
       <translation>
-        <numerusform>%n recomendación</numerusform>
-        <numerusform>%n recomendaciones</numerusform>
+        <numerusform>%n respaldo</numerusform>
+        <numerusform>%n respaldos</numerusform>
       </translation>
     </message>
     <message numerus="yes">
@@ -19258,8 +21062,8 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
     <message numerus="yes">
       <source>This profile already has %n active mod(s) of its own. The collection&apos;s mod order and plugin list will be mixed with them, and they may conflict. A new profile (or instance) keeps them apart.</source>
       <translation>
-        <numerusform>Este perfil ya tiene %n mod activo propio. El orden de mods y la lista de plugins de la colección se mezclarán con él y pueden chocar. Un perfil (o instancia) nuevo los mantiene aparte.</numerusform>
-        <numerusform>Este perfil ya tiene %n mods activos propios. El orden de mods y la lista de plugins de la colección se mezclarán con ellos y pueden chocar. Un perfil (o instancia) nuevo los mantiene aparte.</numerusform>
+        <numerusform>Cuenta gratuita de Nexus: el archivo por descargar (%n) necesita un clic en «Slow download» en su página de Nexus. MO2 abre las páginas una a una y puedes parar y seguir cuando quieras; con Premium se descargan solos.</numerusform>
+        <numerusform>Cuenta gratuita de Nexus: cada uno de los %n archivos por descargar necesita un clic en «Slow download» en su página de Nexus. MO2 abre las páginas una a una y puedes parar y seguir cuando quieras; con Premium se descargan solos.</numerusform>
       </translation>
     </message>
     <message>
@@ -19351,7 +21155,7 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
     </message>
     <message>
       <source>Most endorsed</source>
-      <translation>Más recomendadas</translation>
+      <translation>Más respaldadas</translation>
     </message>
     <message>
       <source>Most downloaded</source>
@@ -19419,7 +21223,7 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
     </message>
     <message>
       <source>%1 endorsements, %2 downloads</source>
-      <translation>%1 recomendaciones, %2 descargas</translation>
+      <translation>%1 respaldos, %2 descargas</translation>
     </message>
     <message>
       <source>Nexus didn't answer: %1</source>
@@ -19435,7 +21239,7 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
     </message>
     <message>
       <source>Endorsements</source>
-      <translation>Recomendaciones</translation>
+      <translation>Respaldos</translation>
     </message>
     <message>
       <source>Collection page</source>
@@ -19448,8 +21252,8 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
     <message numerus="yes">
       <source>%Ln endorsement(s)</source>
       <translation>
-        <numerusform>%Ln recomendación</numerusform>
-        <numerusform>%Ln recomendaciones</numerusform>
+        <numerusform>%Ln respaldo</numerusform>
+        <numerusform>%Ln respaldos</numerusform>
       </translation>
     </message>
     <message numerus="yes">
@@ -19469,7 +21273,7 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
     </message>
     <message>
       <source>Shows the collection's mods and what it needs; nothing downloads until you press Start there.</source>
-      <translation>Muestra los mods de la colección y lo que necesita; nada se descarga hasta que pulses Empezar allí.</translation>
+      <translation>Muestra los mods de la colección y lo que necesita; nada se descarga hasta que pulses Iniciar allí.</translation>
     </message>
     <message>
       <source>Choose a collection.</source>
@@ -19569,7 +21373,7 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
       <translation>MO2 no pudo escribir el tema en %1:
 %2
 
-Si MO2 Revamped está instalado en una carpeta protegida como Archivos de programa, ábrelo una vez como administrador para guardar temas ahí, o instálalo en otra carpeta.</translation>
+Si MO2 Revamped está instalado en una carpeta protegida como Program Files, ábrelo una vez como administrador para guardar temas ahí, o instálalo en otra carpeta.</translation>
     </message>
 </context>
   <context>
@@ -19604,7 +21408,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>The chips &lt;b&gt;All&lt;/b&gt;, &lt;b&gt;Active&lt;/b&gt; and &lt;b&gt;Conflicts&lt;/b&gt; filter it, &lt;b&gt;Search mods&lt;/b&gt; finds a mod and &lt;b&gt;Filter options&lt;/b&gt; opens the category filters. Drag a mod to change its priority: a mod lower in the list wins a conflict.</source>
-      <translation>Los botones &lt;b&gt;Todo&lt;/b&gt;, &lt;b&gt;Activos&lt;/b&gt; y &lt;b&gt;Conflictos&lt;/b&gt; la filtran, &lt;b&gt;Buscar mods&lt;/b&gt; encuentra un mod y &lt;b&gt;Opciones de filtro&lt;/b&gt; abre los filtros por categoría. Arrastra un mod para cambiar su prioridad: el mod más abajo en la lista gana un conflicto.</translation>
+      <translation>Los botones &lt;b&gt;Todos&lt;/b&gt;, &lt;b&gt;Activos&lt;/b&gt; y &lt;b&gt;Conflictos&lt;/b&gt; la filtran, &lt;b&gt;Buscar mods&lt;/b&gt; encuentra un mod y &lt;b&gt;Opciones de filtro&lt;/b&gt; abre los filtros por categoría. Arrastra un mod para cambiar su prioridad: el mod más abajo en la lista gana un conflicto.</translation>
     </message>
     <message>
       <source>Tabs on the right</source>
@@ -19612,7 +21416,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>&lt;b&gt;Plugins&lt;/b&gt;, &lt;b&gt;Archives&lt;/b&gt;, &lt;b&gt;Data&lt;/b&gt;, &lt;b&gt;Saves&lt;/b&gt; and &lt;b&gt;Downloads&lt;/b&gt;. Games without plugins or archives don't show those tabs.</source>
-      <translation>&lt;b&gt;Plugins&lt;/b&gt;, &lt;b&gt;Archivos BSA&lt;/b&gt;, &lt;b&gt;Datos&lt;/b&gt;, &lt;b&gt;Partidas&lt;/b&gt; y &lt;b&gt;Descargas&lt;/b&gt;. Los juegos sin plugins ni archivos no muestran esas pestañas.</translation>
+      <translation>&lt;b&gt;Plugins&lt;/b&gt;, &lt;b&gt;Archivos&lt;/b&gt;, &lt;b&gt;Datos&lt;/b&gt;, &lt;b&gt;Partidas&lt;/b&gt; y &lt;b&gt;Descargas&lt;/b&gt;. Los juegos sin plugins ni archivos no muestran esas pestañas.</translation>
     </message>
     <message>
       <source>Command bar</source>
@@ -19664,11 +21468,11 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Defaults</source>
-      <translation>Valores por defecto</translation>
+      <translation>Valores predeterminados</translation>
     </message>
     <message>
       <source>Settings &amp;gt; General &amp;gt; &lt;b&gt;Profile defaults&lt;/b&gt; chooses the options a new profile starts with.</source>
-      <translation>Ajustes &amp;gt; General &amp;gt; &lt;b&gt;Valores Predeterminados del Perfil&lt;/b&gt; elige con qué opciones empieza un perfil nuevo.</translation>
+      <translation>Ajustes &amp;gt; General &amp;gt; &lt;b&gt;Valores predeterminados del perfil&lt;/b&gt; elige con qué opciones empieza un perfil nuevo.</translation>
     </message>
     <message>
       <source>When it can't change</source>
@@ -19732,7 +21536,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Some mods need files beside the game's .exe: script extenders, ENB, ReShade or DXVK. Put them in a folder named &lt;b&gt;Root&lt;/b&gt; at the top of the mod. MO2 shows them in the game folder without copying them.</source>
-      <translation>Algunos mods necesitan archivos junto al .exe del juego: extensores de scripts, ENB, ReShade o DXVK. Ponlos en una carpeta llamada &lt;b&gt;Root&lt;/b&gt; en la raíz del mod. MO2 los muestra en la carpeta del juego sin copiarlos.</translation>
+      <translation>Algunos mods necesitan archivos junto al .exe del juego: script extenders, ENB, ReShade o DXVK. Ponlos en una carpeta llamada &lt;b&gt;Root&lt;/b&gt; en la raíz del mod. MO2 los muestra en la carpeta del juego sin copiarlos.</translation>
     </message>
     <message>
       <source>When files are copied</source>
@@ -19788,7 +21592,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>On the first &lt;b&gt;Start&lt;/b&gt;, MO2 looks for things that may get in the way: another game version, a missing script extender or DLC, mods removed from Nexus, mods already active in the profile, or many files to click with a free account. You can start anyway and fix them later.</source>
-      <translation>Al pulsar &lt;b&gt;Iniciar&lt;/b&gt; por primera vez, MO2 busca lo que puede estorbar: otra versión del juego, un extensor de scripts o DLC que falta, mods retirados de Nexus, mods ya activos en el perfil o muchos archivos que pulsar con una cuenta gratuita. Puedes empezar igualmente y arreglarlo después.</translation>
+      <translation>Al pulsar &lt;b&gt;Iniciar&lt;/b&gt; por primera vez, MO2 busca lo que puede estorbar: otra versión del juego, un script extender o DLC que falta, mods retirados de Nexus, mods ya activos en el perfil o muchos archivos que pulsar con una cuenta gratuita. Puedes empezar igualmente y arreglarlo después.</translation>
     </message>
     <message>
       <source>Free and Premium</source>
@@ -19820,7 +21624,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Settings &amp;gt; &lt;b&gt;Theme&lt;/b&gt; &amp;gt; &lt;b&gt;Interface theme&lt;/b&gt;. Your own themes show with their base, such as "Ember (on Dark)".</source>
-      <translation>Ajustes &amp;gt; &lt;b&gt;Tema&lt;/b&gt; &amp;gt; &lt;b&gt;Tema de la interfaz&lt;/b&gt;. Tus temas aparecen con su base, como "Ember (sobre Oscuro)".</translation>
+      <translation>Ajustes &amp;gt; &lt;b&gt;Tema&lt;/b&gt; &amp;gt; &lt;b&gt;Tema de la interfaz&lt;/b&gt;. Tus temas aparecen con su base, como «Ember (sobre Oscuro)».</translation>
     </message>
     <message>
       <source>Theme editor</source>
@@ -19864,7 +21668,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Small cards such as "Installation successful" rise at the bottom and fade on their own. Hover over one to keep it, click it to close it. A repeated notice shows a counter instead of a new card.</source>
-      <translation>Pequeñas tarjetas como "Instalación correcta" aparecen abajo y se desvanecen solas. Pasa el ratón por encima para mantener una y haz clic para cerrarla. Un aviso repetido muestra un contador en lugar de otra tarjeta.</translation>
+      <translation>Pequeñas tarjetas como «Instalación completada» aparecen abajo y se desvanecen solas. Pasa el ratón por encima para mantener una y haz clic para cerrarla. Un aviso repetido muestra un contador en lugar de otra tarjeta.</translation>
     </message>
     <message>
       <source>Sound only</source>
@@ -19880,7 +21684,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>The bell on the command bar lists problems that plugins found, such as a missing script extender. A dot on the bell means there is something to read; &lt;b&gt;Fix it&lt;/b&gt; solves a problem when it can.</source>
-      <translation>La campana de la barra de comandos lista los problemas que encontraron los plugins, como un extensor de scripts que falta. Un punto en la campana indica que hay algo que leer; &lt;b&gt;Arreglarlo&lt;/b&gt; resuelve un problema cuando puede.</translation>
+      <translation>La campana de la barra de comandos lista los problemas que encontraron los plugins, como un script extender que falta. Un punto en la campana indica que hay algo que leer; &lt;b&gt;Arreglarlo&lt;/b&gt; resuelve un problema cuando puede.</translation>
     </message>
     <message>
       <source>Settings</source>
@@ -19936,7 +21740,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Workarounds</source>
-      <translation>Soluciones</translation>
+      <translation>Soluciones alternativas</translation>
     </message>
     <message>
       <source>Steam, network and virtual file system settings for problem cases.</source>
@@ -19948,7 +21752,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>How much MO2 logs, crash dumps, and where the logs are.</source>
-      <translation>Cuánto registra MO2, los volcados de errores y dónde están los registros.</translation>
+      <translation>Cuánto registra MO2, los volcados de fallos y dónde están los registros.</translation>
     </message>
     <message>
       <source>Developer mode</source>
@@ -19995,8 +21799,8 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
       <translation>Crear informe de errores</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Crear informe de errores&lt;/b&gt; muestra un informe con los registros y las versiones, sin tu nombre de usuario, el nombre del PC, tu correo ni tus claves de Nexus. Guárdalo como ZIP o copia su resumen.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Crear informe de errores&lt;/b&gt;&lt;br&gt;Consulta los registros y las versiones, guarda el ZIP o copia el resumen. Antes de compartir el informe, revisa si hay datos privados en cada archivo.</translation>
     </message>
     <message>
       <source>Report a problem</source>
@@ -20052,7 +21856,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Add or change the programs MO2 can start through its virtual file system, such as the game, a script extender or a tool.</source>
-      <translation>Añade o cambia los programas que MO2 puede iniciar con su sistema de archivos virtual, como el juego, un extensor de scripts o una herramienta.</translation>
+      <translation>Añade o cambia los programas que MO2 puede iniciar con su sistema de archivos virtual, como el juego, un script extender o una herramienta.</translation>
     </message>
     <message>
       <source>Tools from MO2's plugins, such as the INI editor and Nexus collections.</source>
@@ -20064,15 +21868,15 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Endorse MO2 Revamped on Nexus Mods, or say you won't.</source>
-      <translation>Recomienda MO2 Revamped en Nexus Mods, o di que no lo harás.</translation>
+      <translation>Respalda MO2 Revamped en Nexus Mods, o di que no lo harás.</translation>
     </message>
     <message>
       <source>Plugins, archives, the game's files as the game sees them (Data), saves and downloads. Games without plugins or archives don't show those tabs.</source>
       <translation>Plugins, archivos BSA, los archivos del juego tal como los ve el juego (Datos), partidas y descargas. Los juegos sin plugins ni archivos no muestran esas pestañas.</translation>
     </message>
     <message>
-      <source>MO2's log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>El registro de MO2. Sus errores y advertencias ayudan a encontrar un problema; Crear informe de errores, en el menú …, los guarda sin tus datos privados.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Los errores y avisos del registro de MO2 te ayudan a encontrar la causa. En el menú …, elige «Crear informe de errores». Antes de compartir el informe, revisa si hay datos privados en cada archivo.</translation>
     </message>
     <message>
       <source>Open this page</source>
@@ -20112,11 +21916,11 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Settings &amp;gt; Nexus &amp;gt; &lt;b&gt;Enter API key manually&lt;/b&gt; links your account with the personal API key from your Nexus account page. Then the &lt;b&gt;Mod manager download&lt;/b&gt; buttons on Nexus send files to MO2.</source>
-      <translation>Ajustes &amp;gt; Nexus &amp;gt; &lt;b&gt;Introducir la clave API manualmente&lt;/b&gt; enlaza tu cuenta con la clave API personal de la página de tu cuenta de Nexus. Después, los botones &lt;b&gt;Mod manager download&lt;/b&gt; de Nexus envían los archivos a MO2.</translation>
+      <translation>Ajustes &amp;gt; Nexus &amp;gt; &lt;b&gt;Introducir la clave de API manualmente&lt;/b&gt; enlaza tu cuenta con la clave de API personal de la página de tu cuenta de Nexus. Después, los botones &lt;b&gt;Mod manager download&lt;/b&gt; de Nexus envían los archivos a MO2.</translation>
     </message>
     <message>
       <source>Settings &amp;gt; Nexus &amp;gt; &lt;b&gt;Connect to Nexus&lt;/b&gt; links your account in the browser; &lt;b&gt;Enter API key manually&lt;/b&gt; works too. Then the &lt;b&gt;Mod manager download&lt;/b&gt; buttons on Nexus send files to MO2.</source>
-      <translation>Ajustes &amp;gt; Nexus &amp;gt; &lt;b&gt;Conectarse a Nexus&lt;/b&gt; enlaza tu cuenta en el navegador; &lt;b&gt;Introducir la clave API manualmente&lt;/b&gt; también sirve. Después, los botones &lt;b&gt;Mod manager download&lt;/b&gt; de Nexus envían los archivos a MO2.</translation>
+      <translation>Ajustes &amp;gt; Nexus &amp;gt; &lt;b&gt;Conectarse a Nexus&lt;/b&gt; enlaza tu cuenta en el navegador; &lt;b&gt;Introducir la clave de API manualmente&lt;/b&gt; también sirve. Después, los botones &lt;b&gt;Mod manager download&lt;/b&gt; de Nexus envían los archivos a MO2.</translation>
     </message>
     <message>
       <source>Open Settings &gt; Nexus</source>
@@ -20152,7 +21956,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Choose the game in the top bar and press &lt;b&gt;Run&lt;/b&gt;. Always start it from MO2: started from Steam or its launcher, it doesn't see the mods. When a script extender is installed, MO2 offers to use it.</source>
-      <translation>Elige el juego en la barra superior y pulsa &lt;b&gt;Ejecutar&lt;/b&gt;. Inícialo siempre desde MO2: desde Steam o su lanzador no ve los mods. Si hay un extensor de scripts instalado, MO2 ofrece usarlo.</translation>
+      <translation>Elige el juego en la barra superior y pulsa &lt;b&gt;Ejecutar&lt;/b&gt;. Inícialo siempre desde MO2: desde Steam o su lanzador no ve los mods. Si hay un script extender instalado, MO2 ofrece usarlo.</translation>
     </message>
     <message>
       <source>Executables</source>
@@ -20163,8 +21967,8 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
       <translation>6. Si algo va mal</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>La campana de la barra de comandos lista los problemas que MO2 ha encontrado. Crea un informe de errores para compartir los registros sin tus datos privados.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>La campana de la barra de comandos muestra los problemas que detectó MO2. Crea un informe de errores. Antes de compartir el informe, revisa si hay datos privados en cada archivo.</translation>
     </message>
     <message>
       <source>Wabbajack lists</source>
@@ -20228,7 +22032,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Settings &amp;gt; &lt;b&gt;Appearance&lt;/b&gt; &amp;gt; &lt;b&gt;Interface theme&lt;/b&gt;: Light, Dark or &lt;b&gt;OLED Black&lt;/b&gt;, a Dark with pure black for OLED screens. Your own themes show with their base, such as "Ember (on Dark)".</source>
-      <translation>Ajustes &amp;gt; &lt;b&gt;Apariencia&lt;/b&gt; &amp;gt; &lt;b&gt;Tema de la interfaz&lt;/b&gt;: Claro, Oscuro o &lt;b&gt;Negro OLED&lt;/b&gt;, un Oscuro con negro puro para pantallas OLED. Tus temas aparecen con su base, como "Ember (sobre Oscuro)".</translation>
+      <translation>Ajustes &amp;gt; &lt;b&gt;Apariencia&lt;/b&gt; &amp;gt; &lt;b&gt;Tema de la interfaz&lt;/b&gt;: Claro, Oscuro o &lt;b&gt;Negro OLED&lt;/b&gt;, un Oscuro con negro puro para pantallas OLED. Tus temas aparecen con su base, como «Ember (sobre Oscuro)».</translation>
     </message>
     <message>
       <source>Animations</source>
@@ -20316,7 +22120,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Archive order</source>
-      <translation>Orden de los archives</translation>
+      <translation>Orden de los archivos .archive</translation>
     </message>
     <message>
       <source>MO2 writes the game's archive/pc/mod/modlist.txt from the mod order, so the mod lower in the list wins. Tools &amp;gt; &lt;b&gt;Archive conflicts&lt;/b&gt; shows which .archive wins where two mods change the same files.</source>
@@ -20408,11 +22212,11 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Script extender</source>
-      <translation>Extensor de scripts</translation>
+      <translation>Script extender</translation>
     </message>
     <message>
       <source>Script extender plugins</source>
-      <translation>Plugins del extensor de scripts</translation>
+      <translation>Plugins del script extender</translation>
     </message>
     <message>
       <source>When some don't load, a notification says which and why, such as an Address Library update or a missing DLL.</source>
@@ -20432,7 +22236,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>They show in the mod list as "Creation Club: name"; order their plugins in the Plugins tab. Starfield also warns about active ESP plugins and sTestFile lines in StarfieldCustom.ini.</source>
-      <translation>Aparecen en la lista de mods como "Creation Club: nombre"; ordena sus plugins en la pestaña Plugins. Starfield avisa también de plugins ESP activos y de líneas sTestFile en StarfieldCustom.ini.</translation>
+      <translation>Aparecen en la lista de mods como «Creation Club: nombre»; ordena sus plugins en la pestaña Plugins. Starfield avisa también de plugins ESP activos y de líneas sTestFile en StarfieldCustom.ini.</translation>
     </message>
     <message>
       <source>Programs</source>
@@ -20440,7 +22244,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Add the script extender, LOOT, xEdit or other tools as programs, so they also see the mods.</source>
-      <translation>Añade el extensor de scripts, LOOT, xEdit u otras herramientas como programas, para que también vean los mods.</translation>
+      <translation>Añade el script extender, LOOT, xEdit u otras herramientas como programas, para que también vean los mods.</translation>
     </message>
     <message>
       <source>Native DLLs</source>
@@ -20496,11 +22300,11 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>The game loads .archive files by name. To use the mod order instead, turn on the Cyberpunk 2077 plugin's &lt;b&gt;enforce_archive_load_order&lt;/b&gt; and &lt;b&gt;reverse_archive_load_order&lt;/b&gt; in Settings &amp;gt; Plugins: then the mod lower in the list wins. Tools &amp;gt; &lt;b&gt;Archive conflicts&lt;/b&gt; shows which .archive wins where two mods change the same files.</source>
-      <translation>El juego carga los archivos .archive por su nombre. Para usar el orden de los mods, activa &lt;b&gt;enforce_archive_load_order&lt;/b&gt; y &lt;b&gt;reverse_archive_load_order&lt;/b&gt; del plugin de Cyberpunk 2077 en Ajustes &amp;gt; Plugins: así gana el mod más abajo en la lista. Herramientas &amp;gt; &lt;b&gt;Conflictos de archives&lt;/b&gt; muestra qué .archive gana donde dos mods cambian los mismos archivos.</translation>
+      <translation>El juego carga los archivos .archive por su nombre. Para usar el orden de los mods, activa &lt;b&gt;enforce_archive_load_order&lt;/b&gt; y &lt;b&gt;reverse_archive_load_order&lt;/b&gt; del plugin de Cyberpunk 2077 en Ajustes &amp;gt; Plugins: así gana el mod más abajo en la lista. Herramientas &amp;gt; &lt;b&gt;Conflictos de .archive&lt;/b&gt; muestra qué .archive gana donde dos mods cambian los mismos archivos.</translation>
     </message>
     <message>
-      <source>Install SKSE, F4SE or xNVSE from its archive: MO2 offers &lt;b&gt;Install it in the game folder&lt;/b&gt; (recommended), &lt;b&gt;I'll copy the files myself&lt;/b&gt; or &lt;b&gt;Install it as a regular mod&lt;/b&gt;, for Root Builder. Then the game starts through it. For Skyrim SE and Fallout 4, MO2 checks that it matches the game version and that Address Library is installed.</source>
-      <translation>Instala SKSE, F4SE o xNVSE desde su archivo: MO2 ofrece &lt;b&gt;Instalarlo en la carpeta del juego&lt;/b&gt; (recomendado), &lt;b&gt;Copiaré yo los archivos&lt;/b&gt; o &lt;b&gt;Instalarlo como un mod normal&lt;/b&gt;, para Root Builder. Luego el juego se inicia con él. En Skyrim SE y Fallout 4, MO2 comprueba que coincide con la versión del juego y que Address Library está instalado.</translation>
+      <source>Install SKSE, F4SE or xNVSE from its archive: MO2 offers &lt;b&gt;Install it as a mod&lt;/b&gt; (recommended, the game folder stays clean), &lt;b&gt;Install it in the game folder&lt;/b&gt; or &lt;b&gt;I'll copy the files myself&lt;/b&gt;. Then the game starts through it. For Skyrim SE and Fallout 4, MO2 checks that it matches the game version and that Address Library is installed.</source>
+      <translation>Instala SKSE, F4SE o xNVSE desde su archivo: MO2 ofrece &lt;b&gt;Instalarlo como un mod&lt;/b&gt; (recomendado, la carpeta del juego queda limpia), &lt;b&gt;Instalarlo en la carpeta del juego&lt;/b&gt; o &lt;b&gt;Copiaré yo los archivos&lt;/b&gt;. Luego el juego se inicia con él. En Skyrim SE y Fallout 4, MO2 comprueba que coincide con la versión del juego y que Address Library está instalado.</translation>
     </message>
     <message>
       <source>Mod folders</source>
@@ -21419,7 +23223,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Press Slow download on Nexus</source>
-      <translation>Pulsa Slow download en Nexus</translation>
+      <translation>Pulsa «Slow download» en Nexus</translation>
     </message>
     <message>
       <source>Asking for the file…</source>
@@ -22428,7 +24232,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>In &lt;code&gt;modlist.txt&lt;/code&gt;, put the mod with the highest priority first. The game lets the first listed archive win, so this makes MO2&apos;s priority win as it does for loose files</source>
-      <translation>En &lt;code&gt;modlist.txt&lt;/code&gt;, pone primero el mod con más prioridad. El juego hace ganar al primer archive de la lista, así que con esto gana la prioridad de MO2, como con los archivos sueltos</translation>
+      <translation>En &lt;code&gt;modlist.txt&lt;/code&gt;, pon primero el mod con más prioridad. El juego hace ganar al primer archive de la lista, así que con esto gana la prioridad de MO2, como con los archivos sueltos</translation>
     </message>
     <message>
       <source>Enforce the current load order on REDmod deployment</source>
@@ -22471,7 +24275,7 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     </message>
     <message>
       <source>Force load all dlls detected in active mods. Removes the need for &apos;Native Mod Loader&apos; and similar mods.</source>
-      <translation>Fuerza la carga de todas las DLL de los mods activos. Así no hace falta &apos;Native Mod Loader&apos; ni mods parecidos.</translation>
+      <translation>Fuerza la carga de todas las DLL de los mods activos. Así no hace falta «Native Mod Loader» ni mods parecidos.</translation>
     </message>
     <message>
       <source>Log a diff of modsettings.lsx before and after the game runs (debug log level).</source>
@@ -22873,7 +24677,7 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>The Script Extender logged these errors of the mods&apos; scripts on the game&apos;s last start:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;They come from the mods themselves (a mod&apos;s mistake, or two mods changing the same thing), not from MO2. Most don&apos;t stop the game; if a mod misbehaves, look for an update or tell its author. The whole log is Extender.log in %LOCALAPPDATA%\BG3ScriptExtender.</source>
-      <translation>El Script Extender registró estos errores de los scripts de los mods en el último arranque del juego:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Vienen de los propios mods (un fallo del mod, o dos mods que cambian lo mismo), no de MO2. La mayoría no detienen el juego; si un mod falla, busca una actualización o avisa a su autor. El log completo es Extender.log, en %LOCALAPPDATA%\BG3ScriptExtender.</translation>
+      <translation>El Script Extender registró estos errores de los scripts de los mods en el último arranque del juego:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Vienen de los propios mods (un fallo del mod, o dos mods que cambian lo mismo), no de MO2. La mayoría no detienen el juego; si un mod falla, busca una actualización o avisa a su autor. El registro completo es Extender.log, en %LOCALAPPDATA%\BG3ScriptExtender.</translation>
     </message>
     <message>
       <source>{0} (needs {1})</source>
@@ -22937,7 +24741,7 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>{0} files are in the paks of more than one mod, in {1} mods. The mod that loads last wins: the load order&apos;s modules in their order, then the paks without a module (overrides) by file name. With archive parsing on (Settings &gt; Workarounds), the mod list&apos;s conflict flags and each mod&apos;s Conflicts tab show them too.</source>
-      <translation>{0} archivos están en los paks de más de un mod, en {1} mods. Gana el mod que se carga el último: los módulos del orden de carga en su orden, después los paks sin módulo (overrides) por nombre de archivo. Con el análisis de archivos activado (Settings &gt; Workarounds), las marcas de conflicto de la lista de mods y la pestaña Conflicts de cada mod también los muestran.</translation>
+      <translation>{0} archivos están en los paks de más de un mod, en {1} mods. Gana el mod que se carga el último: los módulos del orden de carga en su orden, después los paks sin módulo (overrides) por nombre de archivo. Con el análisis de archivos activado (Ajustes &gt; Soluciones), las marcas de conflicto de la lista de mods y la pestaña Conflictos de cada mod también los muestran.</translation>
     </message>
     <message>
       <source>{0} paks couldn&apos;t be read and aren&apos;t counted.</source>
@@ -23021,7 +24825,7 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>Nexus downloads from MO2 need a Premium account; without one, open each mod&apos;s page and use &quot;Mod Manager Download&quot;.</source>
-      <translation>Las descargas de Nexus desde MO2 necesitan una cuenta Premium; sin ella, abre la página de cada mod y usa &quot;Mod Manager Download&quot;.</translation>
+      <translation>Las descargas de Nexus desde MO2 necesitan una cuenta Premium; sin ella, abre la página de cada mod y usa «Mod Manager Download».</translation>
     </message>
     <message>
       <source>Also turn off the {0} active mods that aren&apos;t in the profile</source>
@@ -23101,7 +24905,7 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>Put the mods in the order of a load order exported from BG3 Mod Manager (.json, .txt, .tsv or modsettings.lsx) and activate them; the missing ones are listed with a link to look for each.</source>
-      <translation>Pone los mods en el orden de un orden de carga exportado de BG3 Mod Manager (.json, .txt, .tsv o modsettings.lsx) y los activa; los que faltan se listan con un enlace para buscar cada uno.</translation>
+      <translation>Pone los mods según un orden de carga exportado de BG3 Mod Manager (.json, .txt, .tsv o modsettings.lsx) y los activa; los que faltan se listan con un enlace para buscar cada uno.</translation>
     </message>
     <message>
       <source>Export Shared Profile</source>
@@ -23177,7 +24981,7 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>mod.io couldn&apos;t be asked; MO2&apos;s log has mod.io&apos;s own message.</source>
-      <translation>No se pudo consultar mod.io; el log de MO2 tiene el mensaje de mod.io.</translation>
+      <translation>No se pudo consultar mod.io; el registro de MO2 tiene el mensaje de mod.io.</translation>
     </message>
     <message>
       <source>All {0} mods from mod.io are up to date.</source>
@@ -23219,6 +25023,42 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
       <source>mod.io refused the search (HTTP {0}): this game may not accept API keys from other programs. Nothing more was asked; MO2&apos;s log has mod.io&apos;s own message.</source>
       <translation>mod.io ha rechazado la búsqueda (HTTP {0}): puede que este juego no acepte claves de API de otros programas. No se ha consultado nada más; el registro de MO2 tiene el mensaje de mod.io.</translation>
     </message>
+    <message>
+      <source>Mods installed by the game</source>
+      <translation>Mods instalados por el juego</translation>
+    </message>
+    <message>
+      <source>mod.io, by {0}</source>
+      <translation>mod.io, de {0}</translation>
+    </message>
+    <message>
+      <source>mod.io</source>
+      <translation>mod.io</translation>
+    </message>
+    <message>
+      <source>Add them to the mod list to keep them in every start, leave them in Overwrite to decide later, or remove them so the game is as it was. A mod you are still subscribed to in the game may be downloaded again.</source>
+      <translation>Añádelos a la lista de mods para conservarlos en cada inicio, déjalos en Overwrite para decidir más tarde o quítalos para que el juego quede como estaba. Un mod al que sigas suscrito en el juego puede descargarse otra vez.</translation>
+    </message>
+    <message>
+      <source>Add to the mod list</source>
+      <translation>Añadir a la lista de mods</translation>
+    </message>
+    <message>
+      <source>Leave in Overwrite</source>
+      <translation>Dejar en Overwrite</translation>
+    </message>
+    <message>
+      <source>Remove</source>
+      <translation>Quitar</translation>
+    </message>
+    <message>
+      <source>Do the same from now on (Settings &gt; Plugins can change it)</source>
+      <translation>Hacer lo mismo a partir de ahora (se puede cambiar en Ajustes &gt; Plugins)</translation>
+    </message>
+    <message>
+      <source>The game's mod manager installed these mods while it ran:</source>
+      <translation>El gestor de mods del juego instaló estos mods mientras se ejecutaba:</translation>
+    </message>
 </context>
   <context>
     <name>Witcher3Game</name>
@@ -23259,44 +25099,8 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
       <translation>• y {0} más</translation>
     </message>
     <message>
-      <source>Mods installed by the game</source>
-      <translation>Mods instalados por el juego</translation>
-    </message>
-    <message>
       <source>Your read-only mod.io API key (mod.io &gt; your account &gt; API access). With it, a mod the game&apos;s mod manager installed gets its category, page and summary from mod.io when it is added to the mod list.</source>
       <translation>Tu clave de API de mod.io de solo lectura (mod.io &gt; tu cuenta &gt; acceso a la API). Con ella, un mod que instaló el gestor de mods del juego recibe de mod.io su categoría, su página y su resumen al añadirlo a la lista de mods.</translation>
-    </message>
-    <message>
-      <source>mod.io, by {0}</source>
-      <translation>mod.io, de {0}</translation>
-    </message>
-    <message>
-      <source>mod.io</source>
-      <translation>mod.io</translation>
-    </message>
-    <message>
-      <source>Add them to the mod list to keep them in every start, leave them in Overwrite to decide later, or remove them so the game is as it was. A mod you are still subscribed to in the game may be downloaded again.</source>
-      <translation>Añádelos a la lista de mods para conservarlos en cada inicio, déjalos en Overwrite para decidir más tarde o quítalos para que el juego quede como estaba. Un mod al que sigas suscrito en el juego puede descargarse otra vez.</translation>
-    </message>
-    <message>
-      <source>Add to the mod list</source>
-      <translation>Añadir a la lista de mods</translation>
-    </message>
-    <message>
-      <source>Leave in Overwrite</source>
-      <translation>Dejar en Overwrite</translation>
-    </message>
-    <message>
-      <source>Remove</source>
-      <translation>Quitar</translation>
-    </message>
-    <message>
-      <source>Do the same from now on (Settings &gt; Plugins can change it)</source>
-      <translation>Hacer lo mismo a partir de ahora (se puede cambiar en Ajustes &gt; Plugins)</translation>
-    </message>
-    <message>
-      <source>The game's mod manager installed these mods while it ran:</source>
-      <translation>El gestor de mods del juego instaló estos mods mientras se ejecutaba:</translation>
     </message>
     <message>
       <source>and {0} more</source>
@@ -23459,6 +25263,18 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
       <source>The FOMOD installer stopped: %1</source>
       <translation>El instalador FOMOD se detuvo: %1</translation>
     </message>
+    <message>
+      <source>Installer for xml based fomod archives.</source>
+      <translation>Instalador para archivos FOMOD basados en XML.</translation>
+    </message>
+    <message>
+      <source>Fomod Installer</source>
+      <translation>Instalador FOMOD</translation>
+    </message>
+    <message>
+      <source>This indicates that files from dlls/imageformats are missing from your MO installation or outdated. Images in installers may not be displayed. Please re-install MO</source>
+      <translation>Esto indica que faltan en tu instalación de MO (o están obsoletos) los archivos de dlls/imageformats. Puede que las imágenes de los instaladores no se vean. Vuelve a instalar MO</translation>
+    </message>
   </context>
   <context>
     <name>RevampedCSharpScript</name>
@@ -23606,11 +25422,11 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>When an archive also has a FOMOD installer, use that one</source>
-      <translation>Si un archivo también trae un instalador FOMOD, usar ese</translation>
+      <translation>Si un archivo comprimido también trae un instalador FOMOD, usar ese</translation>
     </message>
     <message>
       <source>When an archive also has an OMOD installer, use that one</source>
-      <translation>Si un archivo también trae un instalador OMOD, usar ese</translation>
+      <translation>Si un archivo comprimido también trae un instalador OMOD, usar ese</translation>
     </message>
     <message>
       <source>The order in which MO2 tries this installer: a higher number goes first</source>
@@ -23627,6 +25443,34 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
       <source>The readme may explain the installation&apos;s options. It stays open beside the installer until you close it.</source>
       <translation>El léame puede explicar las opciones de la instalación. Se queda abierto junto al instalador hasta que lo cierres.</translation>
     </message>
+    <message>
+      <source>%1 wants to change [%2] %3 from &quot;%4&quot; to &quot;%5&quot;</source>
+      <translation>%1 quiere cambiar [%2] %3 de «%4» a «%5»</translation>
+    </message>
+    <message>
+      <source>%1 wants to set [%2] %3 to &quot;%4&quot;</source>
+      <translation>%1 quiere establecer [%2] %3 en «%4»</translation>
+    </message>
+    <message>
+      <source>OMOD wants to activate missing plugin</source>
+      <translation>OMOD quiere activar un plugin que falta</translation>
+    </message>
+    <message>
+      <source>OMOD claimed to install missing plugin</source>
+      <translation>OMOD afirmó haber instalado un plugin que falta</translation>
+    </message>
+    <message>
+      <source>An OMOD has activation settings for a missing plugin. This shouldn&apos;t be possible. Please report this to a MO2 developer.</source>
+      <translation>Un OMOD tiene ajustes de activación para un plugin que falta. Esto no debería ser posible. Informa de esto a un desarrollador de MO2.</translation>
+    </message>
+    <message>
+      <source>%1 wants to register the following BSA archives, but Mod Organizer 2 can&apos;t do that yet due to technical limitations:&lt;ul&gt;&lt;li&gt;%2&lt;/li&gt;&lt;/ul&gt;For now, your options include adding the BSA names to &lt;code&gt;sResourceArchiveList&lt;/code&gt; in the game INI, creating a dummy ESP with the same name, or extracting the BSA, all of which have drawbacks.</source>
+      <translation>%1 quiere registrar los siguientes archivos BSA, pero Mod Organizer 2 aún no puede hacerlo por limitaciones técnicas:&lt;ul&gt;&lt;li&gt;%2&lt;/li&gt;&lt;/ul&gt;Por ahora, tus opciones son añadir los nombres de los BSA a &lt;code&gt;sResourceArchiveList&lt;/code&gt; en el INI del juego, crear un ESP ficticio con el mismo nombre o extraer el BSA; todas tienen inconvenientes.</translation>
+    </message>
+    <message>
+      <source>%1 Readme</source>
+      <translation>Léame de %1</translation>
+    </message>
   </context>
   <context>
     <name>PreviewBase</name>
@@ -23642,12 +25486,16 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
       <source>Only the first %1 MB of this file are shown.</source>
       <translation>Solo se muestran los primeros %1 MB de este archivo.</translation>
     </message>
+    <message>
+      <source>Specify a list of comma separated extensions (without &quot;.&quot;) that should not be previewed by this plugin.</source>
+      <translation>Especifica una lista de extensiones separadas por comas (sin «.») que este plugin no debe previsualizar.</translation>
+    </message>
   </context>
   <context>
     <name>PreviewBsa</name>
     <message>
       <source>MO2 can&apos;t read this archive: its format isn&apos;t one it knows, or the file is damaged.</source>
-      <translation>MO2 no puede leer este paquete: su formato no es uno que conozca o el archivo está dañado.</translation>
+      <translation>MO2 no puede leer este archivo comprimido: su formato no es uno que conozca o el archivo está dañado.</translation>
     </message>
     <message>
       <source>Unknown format</source>
@@ -23655,7 +25503,7 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>%1 archive · %2 files · %3</source>
-      <translation>Paquete de %1 · %2 archivos · %3</translation>
+      <translation>Archivo comprimido %1 · %2 archivos · %3</translation>
     </message>
     <message>
       <source>compressed</source>
@@ -23667,15 +25515,15 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>Archive type %1, flags %2</source>
-      <translation>Tipo de paquete %1, indicadores %2</translation>
+      <translation>Tipo de archivo comprimido %1, indicadores %2</translation>
     </message>
     <message>
       <source>Filter the archive&apos;s files</source>
-      <translation>Filtrar los archivos del paquete</translation>
+      <translation>Filtrar los archivos del archivo comprimido</translation>
     </message>
     <message>
       <source>Files in the archive</source>
-      <translation>Archivos del paquete</translation>
+      <translation>Archivos del archivo comprimido</translation>
     </message>
     <message>
       <source>Filter files</source>
@@ -23683,7 +25531,7 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>%1 archive · 1 file · %2</source>
-      <translation>Paquete de %1 · 1 archivo · %2</translation>
+      <translation>Archivo comprimido %1 · 1 archivo · %2</translation>
     </message>
     <message>
       <source>Preview BSA</source>
@@ -23691,7 +25539,7 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>Supports previewing contents of Bethesda Archive files, BSAs and BA2s</source>
-      <translation>Permite ver el contenido de los archivos de Bethesda, BSA y BA2</translation>
+      <translation>Permite ver el contenido de los archivos comprimidos de Bethesda, BSA y BA2</translation>
     </message>
     <message>
       <source>Enable previewing of BSA file contents</source>
@@ -23714,7 +25562,7 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
     </message>
     <message>
       <source>Missing masters</source>
-      <translation>Masters que faltan</translation>
+      <translation>Maestros que faltan</translation>
     </message>
     <message>
       <source>Mods from another edition</source>
@@ -23782,6 +25630,14 @@ Para abrirlos en otro programa, activa Usar un editor externo en Ajustes &gt; Pl
     <message>
       <source>%1 is larger than 1 MB, too large for the INI Editor.</source>
       <translation>%1 ocupa más de 1 MB, demasiado para el INI Editor.</translation>
+    </message>
+    <message>
+      <source>Very basic editor for INI files</source>
+      <translation>Editor muy básico para archivos INI</translation>
+    </message>
+    <message>
+      <source>Edit the INI files of the current profile</source>
+      <translation>Editar los archivos INI del perfil actual</translation>
     </message>
   </context>
   <context>
@@ -23926,10 +25782,6 @@ Para abrirlos en otro programa, activa Usar un editor externo en Ajustes &gt; Pl
       <translation>Sesión iniciada en Nexus Mods como %1.</translation>
     </message>
     <message>
-      <source>Signed out of Nexus Mods. The stored API key is used again.</source>
-      <translation>Sesión de Nexus Mods cerrada. Se vuelve a usar la clave API guardada.</translation>
-    </message>
-    <message>
       <source>Offline mode is on: the saved Nexus account isn&apos;t checked.</source>
       <translation>El modo sin conexión está activado: la cuenta de Nexus guardada no se comprueba.</translation>
     </message>
@@ -23939,14 +25791,6 @@ Para abrirlos en otro programa, activa Usar un editor externo en Ajustes &gt; Pl
     <message>
       <source>Downloads folder unavailable</source>
       <translation>Carpeta de descargas no disponible</translation>
-    </message>
-    <message>
-      <source>The downloads folder &quot;%1&quot; is on a drive that isn&apos;t there right now (unplugged, or a letter no longer mapped).
-
-Mod Organizer starts without it: your downloads aren&apos;t listed and new ones can&apos;t be saved until the drive is back or you choose another folder. The folder set in Settings &gt; Paths stays as it is.</source>
-      <translation>La carpeta de descargas &quot;%1&quot; está en una unidad que ahora no existe (desconectada, o una letra que ya no está asignada).
-
-Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pueden guardar hasta que vuelva la unidad o elijas otra carpeta. La carpeta configurada en Ajustes &gt; Rutas se queda como está.</translation>
     </message>
     <message>
       <source>Choose another folder…</source>
@@ -23959,10 +25803,6 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     <message>
       <source>Choose the downloads folder</source>
       <translation>Elige la carpeta de descargas</translation>
-    </message>
-    <message>
-      <source>This build of MO2 Revamped has no Nexus SSO registration; use the API key or sign in.</source>
-      <translation>Esta versión de MO2 Revamped no tiene registro SSO en Nexus; usa la clave API o inicia sesión.</translation>
     </message>
     <message>
       <source>Nexus refused the sign-in: it may have expired or been revoked. Sign in again in Settings, Nexus</source>
@@ -24069,7 +25909,7 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     </message>
     <message>
       <source>New instances and the game found, mod installs (the installer, the result, how long), enabling and moving mods and plugins, the file refresh, LOOT, archive invalidation, script extenders, Root folders, programs and the game started (exit code, run time, crashes), saves, downloads, collections, Wabbajack lists, merges and theme changes.</source>
-      <translation>Instancias nuevas y el juego encontrado, instalaciones de mods (el instalador, el resultado, cuánto tardó), activar y mover mods y plugins, la actualización de archivos, LOOT, la invalidación de archivos, los extensores de scripts, las carpetas Root, los programas y el juego iniciados (código de salida, tiempo de ejecución, cierres inesperados), partidas, descargas, colecciones, listas de Wabbajack, fusiones y cambios de tema.</translation>
+      <translation>Instancias nuevas y el juego encontrado, instalaciones de mods (el instalador, el resultado, cuánto tardó), activar y mover mods y plugins, la actualización de archivos, LOOT, la invalidación de archivos, los script extenders, las carpetas Root, los programas y el juego iniciados (código de salida, tiempo de ejecución, cierres inesperados), partidas, descargas, colecciones, listas de Wabbajack, fusiones y cambios de tema.</translation>
     </message>
     <message>
       <source>The problems</source>
@@ -24241,7 +26081,7 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     </message>
     <message>
       <source>On: MO2 is noting what you use.</source>
-      <translation>Activa: MO2 está anotando lo que usas.</translation>
+      <translation>Activada: MO2 está anotando lo que usas.</translation>
     </message>
     <message>
       <source>Off. Turn it on in Test session.</source>
@@ -24317,11 +26157,11 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     </message>
     <message>
       <source>Install the script extender</source>
-      <translation>Instalar el extensor de scripts</translation>
+      <translation>Instalar el script extender</translation>
     </message>
     <message>
       <source>Install the script extender&apos;s archive from its site and let MO2 place it.</source>
-      <translation>Instala el archivo comprimido del extensor de scripts de su web y deja que MO2 lo coloque.</translation>
+      <translation>Instala el archivo comprimido del script extender desde su web y deja que MO2 lo coloque.</translation>
     </message>
     <message>
       <source>Enable and disable mods</source>
@@ -24389,11 +26229,11 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     </message>
     <message>
       <source>Start the game through its script extender</source>
-      <translation>Iniciar el juego con su extensor de scripts</translation>
+      <translation>Iniciar el juego con su script extender</translation>
     </message>
     <message>
       <source>Choose the script extender&apos;s loader in the Run list and start it.</source>
-      <translation>Elige el cargador del extensor de scripts en la lista Ejecutar e inícialo.</translation>
+      <translation>Elige el cargador del script extender en la lista Ejecutar e inícialo.</translation>
     </message>
     <message>
       <source>Use a mod with a Root folder</source>
@@ -24501,7 +26341,7 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     </message>
     <message>
       <source>Script extender install</source>
-      <translation>Instalación del extensor de scripts</translation>
+      <translation>Instalación del script extender</translation>
     </message>
     <message>
       <source>Collection file install</source>
@@ -24545,7 +26385,7 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     </message>
     <message>
       <source>Script extender start</source>
-      <translation>Inicio del extensor de scripts</translation>
+      <translation>Inicio del script extender</translation>
     </message>
     <message>
       <source>Tool start</source>
@@ -24642,7 +26482,47 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     </message>
     <message>
       <source>The categories can&apos;t be read from %1, so changes to them aren&apos;t saved. Check that no other program has the file open, then restart Mod Organizer.</source>
-      <translation>No se pueden leer las categorías de %1, así que los cambios en ellas no se guardan. Comprueba que ningún otro programa tiene el archivo abierto y reinicia Mod Organizer.</translation>
+      <translation>No se pueden leer las categorías de %1, así que los cambios en ellas no se guardan. Comprueba que ningún otro programa tenga el archivo abierto y reinicia Mod Organizer.</translation>
+    </message>
+    <message>
+      <source>invalid category id {0}</source>
+      <translation>id de categoría no válido {0}</translation>
+    </message>
+    <message>
+      <source>invalid category line {0}: {1} ({2} cells)</source>
+      <translation>línea de categoría no válida {0}: {1} ({2} celdas)</translation>
+    </message>
+    <message>
+      <source>invalid nexus ID {}</source>
+      <translation>ID de Nexus no válido {}</translation>
+    </message>
+    <message>
+      <source>invalid category id {}</source>
+      <translation>id de categoría no válido {}</translation>
+    </message>
+    <message>
+      <source>invalid nexus category line {0}: {1} ({2} cells)</source>
+      <translation>línea de categoría de Nexus no válida {0}: {1} ({2} celdas)</translation>
+    </message>
+    <message>
+      <source>Failed to save nexus category mappings</source>
+      <translation>No se pudieron guardar las asignaciones de categorías de Nexus</translation>
+    </message>
+    <message>
+      <source>{} is no valid category id</source>
+      <translation>{} no es un id de categoría válido</translation>
+    </message>
+    <message>
+      <source>invalid category id: %1</source>
+      <translation>id de categoría no válido: %1</translation>
+    </message>
+    <message>
+      <source>nexus category id {0} maps to internal {1}</source>
+      <translation>el id de categoría de Nexus {0} corresponde al interno {1}</translation>
+    </message>
+    <message>
+      <source>nexus category id {} not mapped</source>
+      <translation>id de categoría de Nexus {} sin asignar</translation>
     </message>
   </context>
   <context>
@@ -24664,31 +26544,31 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     </message>
     <message>
       <source>Deployment target "%1": its name is missing, repeated or has other characters</source>
-      <translation>Destino de despliegue "%1": falta su nombre, está repetido o tiene otros caracteres</translation>
+      <translation>Destino de despliegue «%1»: falta su nombre, está repetido o tiene otros caracteres</translation>
     </message>
     <message>
       <source>Deployment target "%1": not a full folder path: %2</source>
-      <translation>Destino de despliegue "%1": no es una ruta completa de carpeta: %2</translation>
+      <translation>Destino de despliegue «%1»: no es una ruta completa de carpeta: %2</translation>
     </message>
     <message>
       <source>Deployment target "%1" overlaps MO2's own folders: %2</source>
-      <translation>El destino de despliegue "%1" se solapa con carpetas propias de MO2: %2</translation>
+      <translation>El destino de despliegue «%1» se solapa con carpetas propias de MO2: %2</translation>
     </message>
     <message>
       <source>Deployment target "%1" overlaps the mods: %2</source>
-      <translation>El destino de despliegue "%1" se solapa con los mods: %2</translation>
+      <translation>El destino de despliegue «%1» se solapa con los mods: %2</translation>
     </message>
     <message>
       <source>Deployment targets "%1" and "%2" overlap</source>
-      <translation>Los destinos de despliegue "%1" y "%2" se solapan</translation>
+      <translation>Los destinos de despliegue «%1» y «%2» se solapan</translation>
     </message>
     <message>
       <source>Deployment target "%1": a junction to a folder takes no files and a full path</source>
-      <translation>Destino de despliegue "%1": una unión a una carpeta no admite archivos y necesita una ruta completa</translation>
+      <translation>Destino de despliegue «%1»: una unión a una carpeta no admite archivos y necesita una ruta completa</translation>
     </message>
     <message>
       <source>Deployment target "%1": %2 isn't a folder of MO2's</source>
-      <translation>Destino de despliegue "%1": %2 no es una carpeta de MO2</translation>
+      <translation>Destino de despliegue «%1»: %2 no es una carpeta de MO2</translation>
     </message>
     <message>
       <source>not a plain path inside the target</source>
@@ -24804,6 +26684,371 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     <message>
       <source>Script Extender Data</source>
       <translation>Datos de Script Extender</translation>
+    </message>
+    <message>
+      <source>Script Extender Plugin</source>
+      <translation>Plugin de Script Extender</translation>
+    </message>
+    <message>
+      <source>ModGroup Files</source>
+      <translation>Archivos de ModGroup</translation>
+    </message>
+  </context>
+  <context>
+    <name>GameFilesDialog</name>
+    <message>
+      <source>The game's files</source>
+      <translation>Los archivos del juego</translation>
+    </message>
+    <message>
+      <source>Files that differ</source>
+      <translation>Archivos distintos</translation>
+    </message>
+    <message>
+      <source>Check everything</source>
+      <translation>Comprobar todo</translation>
+    </message>
+    <message>
+      <source>Read every file of the game whole, the large archives too. It can take a few minutes.</source>
+      <translation>Lee enteros todos los archivos del juego, también los grandes. Puede tardar unos minutos.</translation>
+    </message>
+    <message>
+      <source>Copy the list</source>
+      <translation>Copiar la lista</translation>
+    </message>
+    <message>
+      <source>Copy the files found, to paste them somewhere</source>
+      <translation>Copia los archivos encontrados, para pegarlos donde quieras</translation>
+    </message>
+    <message>
+      <source>Repair with Steam</source>
+      <translation>Reparar con Steam</translation>
+    </message>
+    <message>
+      <source>Steam verifies the game and downloads what was changed or is missing. It doesn't remove the files that aren't the game's.</source>
+      <translation>Steam verifica el juego y descarga lo que haya cambiado o falte. No quita los archivos que no son del juego.</translation>
+    </message>
+    <message>
+      <source>Open folder</source>
+      <translation>Abrir carpeta</translation>
+    </message>
+    <message>
+      <source>Show the selected file in Explorer, or the game folder</source>
+      <translation>Muestra el archivo elegido en el Explorador, o la carpeta del juego</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>Cerrar</translation>
+    </message>
+    <message>
+      <source>Checking %1…</source>
+      <translation>Comprobando %1…</translation>
+    </message>
+    <message>
+      <source>The game folder is compared with Steam's own list of the game's files. Nothing is changed.</source>
+      <translation>Se compara la carpeta del juego con la lista de archivos del juego que tiene Steam. No se cambia nada.</translation>
+    </message>
+    <message>
+      <source>script extender</source>
+      <translation>script extender</translation>
+    </message>
+    <message>
+      <source>ENB, ReShade or DXVK</source>
+      <translation>ENB, ReShade o DXVK</translation>
+    </message>
+    <message>
+      <source>looks like a mod</source>
+      <translation>parece un mod</translation>
+    </message>
+    <message>
+      <source>Creation Club, downloaded by the game</source>
+      <translation>Creation Club, descargado por el juego</translation>
+    </message>
+    <message>
+      <source>made by MO2, harmless</source>
+      <translation>creado por MO2, inofensivo</translation>
+    </message>
+    <message>
+      <source>log file, harmless</source>
+      <translation>archivo de registro, inofensivo</translation>
+    </message>
+    <message>
+      <source>patched or replaced program</source>
+      <translation>programa parcheado o sustituido</translation>
+    </message>
+    <message>
+      <source>changed by a tool, such as xEdit's cleaning</source>
+      <translation>cambiado por una herramienta, como la limpieza de xEdit</translation>
+    </message>
+    <message>
+      <source>This game can't be checked</source>
+      <translation>Este juego no se puede comprobar</translation>
+    </message>
+    <message>
+      <source>MO2 can only check games installed with Steam, and Steam doesn't have this folder as one of its games.</source>
+      <translation>MO2 solo puede comprobar juegos instalados con Steam, y Steam no tiene esta carpeta entre sus juegos.</translation>
+    </message>
+    <message>
+      <source>Steam is updating the game</source>
+      <translation>Steam está actualizando el juego</translation>
+    </message>
+    <message>
+      <source>Check it again once Steam has finished installing or updating it.</source>
+      <translation>Compruébalo otra vez cuando Steam haya terminado de instalarlo o actualizarlo.</translation>
+    </message>
+    <message>
+      <source>This game can't be checked yet</source>
+      <translation>Este juego aún no se puede comprobar</translation>
+    </message>
+    <message>
+      <source>Steam doesn't keep the list of this game's files on this PC. &quot;Repair with Steam&quot; makes it verify the game, and after that MO2 can usually check it.</source>
+      <translation>Steam no guarda en este PC la lista de archivos de este juego. «Reparar con Steam» hace que lo verifique, y después MO2 normalmente puede comprobarlo.</translation>
+    </message>
+    <message>
+      <source>The game folder is clean</source>
+      <translation>La carpeta del juego está limpia</translation>
+    </message>
+    <message>
+      <source>All of its %1 files are as Steam installed them, and there are no others.</source>
+      <translation>Sus %1 archivos están como los instaló Steam, y no hay otros.</translation>
+    </message>
+    <message>
+      <source>Its %1 files are the ones Steam installed, and there are no others. The large archives were only compared by size; &quot;Check everything&quot; reads them too.</source>
+      <translation>Sus %1 archivos son los que instaló Steam, y no hay otros. Los archivos grandes solo se han comparado por tamaño; «Comprobar todo» también los lee.</translation>
+    </message>
+    <message>
+      <source>%1 added, %2 changed, %3 missing</source>
+      <translation>%1 añadidos, %2 cambiados, %3 que faltan</translation>
+    </message>
+    <message>
+      <source>Not everything here is a problem: a 4 GB patch, a cleaned plugin or the Creation Club's files are normal. Files added by hand are always on, whatever the profile.</source>
+      <translation>No todo lo de aquí es un problema: un parche de 4 GB, un plugin limpiado o los archivos del Creation Club son normales. Los archivos añadidos a mano están siempre activos, sea cual sea el perfil.</translation>
+    </message>
+    <message>
+      <source>Some files of your mods are in the game folder right now because a program is running; they are listed too, and MO2 takes them out when it closes.</source>
+      <translation>Ahora mismo hay archivos de tus mods en la carpeta del juego porque hay un programa abierto; también salen en la lista, y MO2 los quita cuando se cierra.</translation>
+    </message>
+    <message>
+      <source>%1 (%2)</source>
+      <translation>%1 (%2)</translation>
+    </message>
+    <message>
+      <source>…and %1 more: &quot;Copy the list&quot; has them all</source>
+      <translation>…y %1 más: «Copiar la lista» los tiene todos</translation>
+    </message>
+    <message>
+      <source>Changed</source>
+      <translation>Cambiados</translation>
+    </message>
+    <message>
+      <source>Missing</source>
+      <translation>Faltan</translation>
+    </message>
+    <message>
+      <source>Not the game's</source>
+      <translation>No son del juego</translation>
+    </message>
+  </context>
+  <context>
+    <name>ModListSortProxy</name>
+    <message>
+      <source>Drag&amp;Drop is only supported when sorting by priority</source>
+      <translation>Arrastrar y soltar solo se admite al ordenar por prioridad</translation>
+    </message>
+  </context>
+  <context>
+    <name>PluginContainer</name>
+    <message>
+      <source>Mod Organizer failed to load the plugin &apos;%1&apos; last time it was started.</source>
+      <translation>Mod Organizer no pudo cargar el plugin «%1» la última vez que se inició.</translation>
+    </message>
+    <message>
+      <source>The plugin can be skipped for this session, blacklisted, or loaded normally, in which case it might fail again. Blacklisted plugins can be re-enabled later in the settings.</source>
+      <translation>El plugin puede omitirse en esta sesión, incluirse en la lista negra o cargarse normalmente, en cuyo caso podría volver a fallar. Los plugins de la lista negra se pueden volver a activar más adelante en los ajustes.</translation>
+    </message>
+    <message>
+      <source>Some plugins could not be loaded</source>
+      <translation>No se pudieron cargar algunos plugins</translation>
+    </message>
+    <message>
+      <source>The following plugins could not be loaded. The reason may be missing dependencies (i.e. python) or an outdated version:</source>
+      <translation>Los siguientes plugins no se pudieron cargar. La causa puede ser que falten dependencias (por ejemplo, Python) o que la versión esté obsoleta:</translation>
+    </message>
+  </context>
+  <context>
+    <name>PluginListSortProxy</name>
+    <message>
+      <source>Drag&amp;Drop is only supported when sorting by priority or mod index</source>
+      <translation>Arrastrar y soltar solo se admite al ordenar por prioridad o por índice de mod</translation>
+    </message>
+  </context>
+  <context>
+    <name>BsaPacker::Bsa_Packer</name>
+    <message>
+      <source>Transform loose files into a Bethesda Softworks Archive file (.bsa/.ba2).</source>
+      <translation>Transforma archivos sueltos en un archivo Bethesda Softworks Archive (.bsa/.ba2).</translation>
+    </message>
+    <message>
+      <source>BSA Packer</source>
+      <translation>BSA Packer</translation>
+    </message>
+  </context>
+  <context>
+    <name>StarfieldModDataContent</name>
+    <message>
+      <source>Geometries</source>
+      <translation>Geometrías</translation>
+    </message>
+    <message>
+      <source>Video</source>
+      <translation>Vídeo</translation>
+    </message>
+  </context>
+  <context>
+    <name>InstallerBAIN</name>
+    <message>
+      <source>BAIN Installer</source>
+      <translation>Instalador de BAIN</translation>
+    </message>
+    <message>
+      <source>Installer for BAIN archives (originally targeting Wrye Bash)</source>
+      <translation>Instalador para archivos BAIN (originalmente dirigido a Wrye Bash)</translation>
+    </message>
+    <message>
+      <source>This installer looks like it may contain a BAIN installer but I&apos;m not sure. Install as BAIN installer?</source>
+      <translation>Este instalador parece contener un instalador BAIN, pero no estoy seguro. ¿Instalar como instalador BAIN?</translation>
+    </message>
+  </context>
+  <context>
+    <name>InstallerBundle</name>
+    <message>
+      <source>Proxy-Installer to handle bundles containing the actual mod archive</source>
+      <translation>Instalador proxy para gestionar paquetes que contienen el archivo real del mod</translation>
+    </message>
+  </context>
+  <context>
+    <name>FomodInfoReader</name>
+    <message>
+      <source>Failed to parse %1. See console for details.</source>
+      <translation>No se pudo analizar %1. Consulta la consola para más detalles.</translation>
+    </message>
+  </context>
+  <context>
+    <name>InstallerFomodCSharp</name>
+    <message>
+      <source>Fomod Installer C#</source>
+      <translation>Instalador FOMOD C#</translation>
+    </message>
+  </context>
+  <context>
+    <name>InstallerManual</name>
+    <message>
+      <source>Manual Installer</source>
+      <translation>Instalador manual</translation>
+    </message>
+    <message>
+      <source>Fallback installer for mods that can be extracted but can&apos;t be handled by another installer</source>
+      <translation>Instalador de reserva para mods que se pueden extraer pero que ningún otro instalador puede gestionar</translation>
+    </message>
+  </context>
+  <context>
+    <name>InstallerOMOD</name>
+    <message>
+      <source>Installer for Omod files (including scripted ones)</source>
+      <translation>Instalador para archivos OMOD (incluidos los que llevan script)</translation>
+    </message>
+  </context>
+  <context>
+    <name>ProxyPython</name>
+    <message>
+      <source>On a previous start the Python Plugin failed to initialize.
+Do you want to try initializing python again (at the risk of another crash)?
+ Suggestion: Select &quot;no&quot;, and click the warning sign for further help.Afterwards you have to re-enable the python plugin.</source>
+      <translation>En un inicio anterior, el plugin de Python no pudo inicializarse.
+¿Quieres intentar inicializar Python de nuevo (con el riesgo de otro fallo)?
+Sugerencia: elige «No» y haz clic en el icono de advertencia para obtener más ayuda. Después tendrás que volver a activar el plugin de Python.</translation>
+    </message>
+    <message>
+      <source>Proxy Plugin to allow plugins written in python to be loaded</source>
+      <translation>Plugin proxy para permitir que se carguen plugins escritos en Python</translation>
+    </message>
+    <message>
+      <source>Initializing Python failed</source>
+      <translation>No se pudo inicializar Python</translation>
+    </message>
+    <message>
+      <source>invalid problem key %1</source>
+      <translation>clave de problema no válida %1</translation>
+    </message>
+    <message>
+      <source>The path to Mod Organizer (%1) contains a semicolon.&lt;br&gt;While this is legal on NTFS drives, many applications do not handle it correctly.&lt;br&gt;Unfortunately MO depends on libraries that seem to fall into that group.&lt;br&gt;As a result the python plugin cannot be loaded, and the only solution we can offer is to remove the semicolon or move MO to a path without a semicolon.</source>
+      <translation>La ruta de Mod Organizer (%1) contiene un punto y coma.&lt;br&gt;Aunque es válido en unidades NTFS, muchas aplicaciones no lo gestionan correctamente.&lt;br&gt;Por desgracia, MO depende de bibliotecas que parecen estar en ese grupo.&lt;br&gt;Como resultado, el plugin de Python no se puede cargar, y la única solución que podemos ofrecer es quitar el punto y coma o mover MO a una ruta sin punto y coma.</translation>
+    </message>
+  </context>
+  <context>
+    <name>IniBakery</name>
+    <message>
+      <source>Manages game ini files</source>
+      <translation>Gestiona los archivos INI del juego</translation>
+    </message>
+  </context>
+  <context>
+    <name>MOBase::TutorialControl</name>
+    <message>
+      <source>Tutorial failed to start, please check &quot;mo_interface.log&quot; for details.</source>
+      <translation>El tutorial no pudo iniciarse, consulta «mo_interface.log» para más detalles.</translation>
+    </message>
+  </context>
+  <context>
+    <name>MOBase::TutorialManager</name>
+    <message>
+      <source>tutorial manager not set up yet</source>
+      <translation>el gestor de tutoriales aún no está configurado</translation>
+    </message>
+  </context>
+  <context>
+    <name>DDSFile</name>
+    <message>
+      <source>No mipmaps</source>
+      <translation>Sin mipmaps</translation>
+    </message>
+    <message>
+      <source>Mipmapped</source>
+      <translation>Con mipmaps</translation>
+    </message>
+    <message>
+      <source>Red bitmask {0}, Green bitmask {1}, Blue bitmask {2}</source>
+      <translation>Máscara de bits roja {0}, máscara de bits verde {1}, máscara de bits azul {2}</translation>
+    </message>
+  </context>
+  <context>
+    <name>NormalPluginMessage</name>
+    <message>
+      <source>disabled, requires newer script extender</source>
+      <translation>desactivado, requiere un script extender más nuevo</translation>
+    </message>
+    <message>
+      <source>disabled, unsupported version independence method</source>
+      <translation>desactivado, método de independencia de versión no compatible</translation>
+    </message>
+    <message>
+      <source>disabled, fatal error occurred while loading plugin</source>
+      <translation>desactivado, se produjo un error fatal al cargar el plugin</translation>
+    </message>
+    <message>
+      <source>disabled, fatal error occurred while checking plugin compatibility</source>
+      <translation>desactivado, se produjo un error fatal al verificar la compatibilidad del plugin</translation>
+    </message>
+    <message>
+      <source>disabled, fatal error occurred while querying plugin</source>
+      <translation>desactivado, se produjo un error fatal al consultar el plugin</translation>
+    </message>
+  </context>
+  <context>
+    <name>WabbajackDialog</name>
+    <message>
+      <source>The list is already installed there: only its instance is made.</source>
+      <translation>La lista ya está instalada ahí: solo se creará su instancia.</translation>
     </message>
   </context>
 </TS>

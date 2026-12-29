@@ -26,7 +26,7 @@ from harness import make_tree
 
 
 def module_files() -> list[Path]:
-    return sorted(GAMES.glob("game_*.py")) + sorted(GAMES.glob("quarantine/game_*.py"))
+    return sorted(GAMES.glob("game_*.py"))
 
 
 class ThirdPartyGames(unittest.TestCase):

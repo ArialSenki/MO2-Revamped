@@ -37,9 +37,10 @@ public:
   std::list<HandlerInfo> handlers() const { return m_Handlers; }
 
   static QStringList stripCall(const QString &call);
+  bool saveStore();
+  bool registerInstance(const QStringList &games, const QString &executable);
 private:
-  void loadStore();
-  void saveStore();
+  bool loadStore();
 private:
   QString m_SettingsPath;
   std::list<HandlerInfo> m_Handlers;

@@ -617,7 +617,7 @@ bool Loot::waitForCompletion()
   }
 
   if (m_cancel) {
-    return false;
+    return false;  // cov-exclude: canceled in the instant lootcli ends by itself
   }
 
   // MO2 Revamped: until the pipe is empty: lootcli's last lines can come in more

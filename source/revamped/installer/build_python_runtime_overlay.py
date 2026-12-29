@@ -171,6 +171,15 @@ def main() -> int:
         shutil.copy2(source_extension, destination)
         copied_extensions.append(destination)
 
+    # Load SQLite beside its extension even when the host has no system Python.
+    if any(p.name.lower() == "_sqlite3.pyd" for p in copied_extensions):
+        sqlite = output_libs / "sqlite3.dll"
+        source_sqlite = python_build / sqlite.name
+        if not source_sqlite.is_file():
+            raise FileNotFoundError(source_sqlite)
+        shutil.copy2(source_sqlite, sqlite)
+        copied_extensions.append(sqlite)
+
     compiled_modules = 0
     with tempfile.TemporaryDirectory(prefix="mo2-pythoncore-") as temp_name:
         temp_root = Path(temp_name)
@@ -218,7 +227,7 @@ def main() -> int:
         raise RuntimeError("No Python bytecode modules were rebuilt.")
 
     normalized_pdb_paths = 0
-    for binary in sorted((*output_dlls.glob("*.dll"), *output_libs.glob("*.pyd"))):
+    for binary in sorted((*output_dlls.glob("*.dll"), *copied_extensions)):
         normalized_pdb_paths += normalize_pe_pdb_path(binary)
 
     included = [output_dlls / "python312.dll"]

@@ -113,11 +113,12 @@ public:
     // the lock (this frees memory); otherwise a handle that found no slot keeps its
     // entry, which only matters if its value comes back from an open that isn't
     // tracked
+    // cov-exclude: needs a thousand closes with no open between
     std::unique_lock<std::shared_mutex> lock(m_mutex, std::try_to_lock);
-    if (lock.owns_lock()) {
+    if (lock.owns_lock()) {  // cov-exclude: as above
       forgetClosed();  // cov-exclude: needs a thousand closes with no open between
       m_checkedRoots.erase(handle);  // cov-exclude: as above
-      if (m_map.erase(handle) != 0)
+      if (m_map.erase(handle) != 0)  // cov-exclude: as above
         m_present.remove(handle);  // cov-exclude: as above
     }
   }
@@ -519,8 +520,10 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationFile(
 
   HOOK_START_GROUP(MutExHookGroup::FILE_ATTRIBUTES)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see NtQueryDirectoryFile)
     return ::NtQueryInformationFile(FileHandle, IoStatusBlock, FileInformation, Length,
                                     FileInformationClass);
+    // cov-exclude-end
   }
 
   PRE_REALCALL
@@ -567,23 +570,26 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationFile(
     }
 
     if (redir.redirected) {
-      auto requiredLength = prefixStructLength + 2 * (trackerInfo.size() - 6);
+      // \??\X: for a drive, \??\UNC for a network folder (\server\share\... is its name)
+      const size_t prefixLength =
+          _wcsnicmp(static_cast<LPCWSTR>(trackerInfo), LR"(\??\UNC\)", 8) == 0 ? 7 : 6;
+      auto requiredLength = prefixStructLength + 2 * (trackerInfo.size() - prefixLength);
       if (Length < requiredLength) {
         res = STATUS_BUFFER_OVERFLOW;
         // the length to retry with is the one of the virtual name; the real name's,
         // left here by the system, made a caller retry with a buffer that is still too
         // small when the virtual name is longer
         if (Length >= prefixStructLength) {
-          info->FileNameLength = static_cast<ULONG>((trackerInfo.size() - 6) * 2);
+          info->FileNameLength = static_cast<ULONG>((trackerInfo.size() - prefixLength) * 2);
         }
       } else {
-        // strip the \??\X: prefix (X being the drive name)
-        LPCWSTR filenameFixed = static_cast<LPCWSTR>(trackerInfo) + 6;
+        // strip the prefix
+        LPCWSTR filenameFixed = static_cast<LPCWSTR>(trackerInfo) + prefixLength;
 
         // not using SetInfoFilename because the length is not set and we do not need to
         // 0-out the memory here
-        info->FileNameLength = static_cast<ULONG>((trackerInfo.size() - 6) * 2);
-        wmemcpy(info->FileName, filenameFixed, trackerInfo.size() - 6);
+        info->FileNameLength = static_cast<ULONG>((trackerInfo.size() - prefixLength) * 2);
+        wmemcpy(info->FileName, filenameFixed, trackerInfo.size() - prefixLength);
         res = STATUS_SUCCESS;
 
         // update status block, Information is the number of bytes written, basically
@@ -681,6 +687,9 @@ void trackOpenedHandle(HANDLE handle, POBJECT_ATTRIBUTES attributes)
   UnicodeString path = CreateUnicodeString(attributes);
   if (!isDeviceFile(static_cast<LPCWSTR>(path))) {
     ntdllHandleTracker.insert(handle, path);
+  } else {
+    // the value may have been a file's, closed without passing by hook_NtClose
+    ntdllHandleTracker.erase(handle);
   }
 }
 
@@ -778,6 +787,20 @@ NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
   return res;
 }
 
+// MO2 Revamped: CreatePipe() opens the second end of a pipe with no name, relative to
+// the first. Pipes aren't tracked, and the first end's handle can have the value of a
+// file closed in a way no hook sees (DuplicateHandle with DUPLICATE_CLOSE_SOURCE):
+// that file was opened instead, so the program got "access denied" or the wrong file
+static bool opensPipeEnd(const OBJECT_ATTRIBUTES* attributes)
+{
+  if (attributes == nullptr || attributes->RootDirectory == nullptr ||
+      (attributes->ObjectName != nullptr && attributes->ObjectName->Length != 0)) {
+    return false;
+  }
+  PreserveGetLastError keepLastError;
+  return ::GetFileType(attributes->RootDirectory) == FILE_TYPE_PIPE;
+}
+
 NTSTATUS WINAPI usvfs::hook_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
                                        POBJECT_ATTRIBUTES ObjectAttributes,
                                        PIO_STATUS_BLOCK IoStatusBlock,
@@ -787,6 +810,16 @@ NTSTATUS WINAPI usvfs::hook_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAc
     // a folder a listing reads, which is neither rerouted nor tracked
     return ::NtOpenFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
                         ShareAccess, OpenOptions);
+  }
+  if (opensPipeEnd(ObjectAttributes)) {
+    const NTSTATUS pipe = ::NtOpenFile(FileHandle, DesiredAccess, ObjectAttributes,
+                                       IoStatusBlock, ShareAccess, OpenOptions);
+    if (pipe >= 0) {
+      ntdllHandleTracker.erase(ObjectAttributes->RootDirectory);
+      ntdllHandleTracker.erase(*FileHandle);
+      dirlisting::forgetListing(*FileHandle);
+    }
+    return pipe;
   }
   NTSTATUS res = ntdll_mess_NtOpenFile(FileHandle, DesiredAccess, ObjectAttributes,
                                        IoStatusBlock, ShareAccess, OpenOptions);

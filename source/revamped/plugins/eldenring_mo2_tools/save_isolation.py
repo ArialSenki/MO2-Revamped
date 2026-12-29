@@ -680,62 +680,6 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
         return self._active_instance_is_elden_ring()
 
     @staticmethod
-    def _dialog_mode_card(
-        parent,
-        object_name: str,
-        title: str | None = None,
-    ):
-        # translated when the card is made, not once when the plugin loads
-        if title is None:
-            title = _tr("Elden Ring profile options")
-        card = QGroupBox(title, parent)
-        card.setObjectName(object_name)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(7)
-
-        mode_combo = QComboBox(card)
-        mode_combo.setObjectName(f"{object_name}_mode")
-        mode_combo.setMaxVisibleItems(8)
-        mode_combo.view().setMinimumWidth(max(320, mode_combo.width()))
-        selection_row = QHBoxLayout()
-        selection_row.setSpacing(8)
-        selection_row.addWidget(QLabel(_tr("Save mode"), card))
-        mode_combo.setMinimumContentsLength(24)
-        mode_combo.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
-        selection_row.addWidget(mode_combo, 1)
-        layout.addLayout(selection_row)
-
-        choices = (
-            (EldenRingMo2SaveIsolation.ProfileIsolated, _tr("Separate saves per MO2 profile")),
-            (EldenRingMo2SaveIsolation.InstanceShared, _tr("Share modded saves in this instance")),
-            (EldenRingMo2SaveIsolation.GlobalShared, _tr("Use the global Steam save")),
-        )
-        for mode, title in choices:
-            mode_combo.addItem(title, mode)
-
-        detail = QLabel(card)
-        detail.setObjectName(f"{object_name}_description")
-        detail.setWordWrap(True)
-        detail.setContentsMargins(4, 0, 4, 0)
-        layout.addWidget(detail)
-
-        status = QLabel(card)
-        status.setObjectName(f"{object_name}_status")
-        status.setWordWrap(True)
-        layout.addWidget(status)
-
-        def update_description(index: int) -> None:
-            mode = mode_combo.itemData(index)
-            detail.setText(EldenRingMo2SaveIsolation.mode_description(mode))
-
-        mode_combo.currentIndexChanged.connect(update_description)
-        update_description(mode_combo.currentIndex())
-        return card, mode_combo, detail, status, None
-
-    @staticmethod
     def _select_dialog_mode(mode_combo, mode: str) -> None:
         index = mode_combo.findData(mode)
         if index < 0:
@@ -944,10 +888,13 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
 
     @classmethod
     def _list_transferable_saves(
-        cls, root: Path, suffixes: tuple[str, ...] = (".sl2",)
+        cls, root: Path, suffixes: tuple[str, ...] = (".sl2",), any_extension: bool = False
     ) -> list[Path]:
+        """The saves with one of these extensions; with any_extension, also every
+        ER0000.* (NR0000.*), whichever mod gave it its extension."""
         if not root.is_dir():
             return []
+        save_name = f"{_game()['stem']}.".casefold()
 
         saves = []
         seen = set()
@@ -968,7 +915,9 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
                 and not name.startswith(".")
             ]
             for filename in filenames:
-                if Path(filename).suffix.casefold() not in suffixes:
+                if Path(filename).suffix.casefold() not in suffixes and not (
+                    any_extension and filename.casefold().startswith(save_name)
+                ):
                     continue
                 save_path = current_path / filename
                 if cls._is_reparse_point(save_path):
@@ -1019,12 +968,13 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
             self._show_notice(parent, _tr("Close Elden Ring first"), blocked, "warning")
             return
         suffixes = self._known_save_suffixes() + (".bak",)
-        sources = self._create_instance_save_sources(suffixes, include_online=True)
+        # and any other: a mod of another profile can have its own extension
+        sources = self._create_instance_save_sources(suffixes, include_online=True, any_extension=True)
         # what a restore found in the way of the Steam saves and kept for the
         # user: it can be the newest progress, and it lives beside the Steam
         # folder, which a reinstall of Windows erases
         for folder in EldenRingMo2SaveDiagnose._set_aside_folders():
-            for save_path in self._list_transferable_saves(folder, suffixes):
+            for save_path in self._list_transferable_saves(folder, suffixes, True):
                 relative = save_path.relative_to(folder).as_posix()
                 sources.append(
                     (f"{_tr('Recovery folder (saves set aside by MO2)')} — {relative}", save_path, relative)
@@ -1086,7 +1036,7 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(root)))
 
     def _create_instance_save_sources(
-        self, suffixes: tuple[str, ...] = (".sl2",), include_online: bool = False
+        self, suffixes: tuple[str, ...] = (".sl2",), include_online: bool = False, any_extension: bool = False
     ) -> list[tuple[str, Path, str]]:
         """Find Elden Ring saves in Steam and this MO2 instance only."""
         discovered_roots: list[tuple[str, Path]] = []
@@ -1110,12 +1060,12 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
             if include_online:
                 online = root / self._ReforgedOnlineSavesFolder
                 if online.is_dir():
-                    for save_path in self._list_transferable_saves(online, suffixes):
+                    for save_path in self._list_transferable_saves(online, suffixes, any_extension):
                         sources.append(
                             (_tr("{label} (online) — {file}").format(label=label, file=save_path.name), save_path,
                              save_path.relative_to(online).as_posix())
                         )
-            for save_path in self._list_transferable_saves(root, suffixes):
+            for save_path in self._list_transferable_saves(root, suffixes, any_extension):
                 try:
                     relative_path = save_path.relative_to(root)
                 except ValueError:
@@ -4833,9 +4783,10 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
                 "available": True,
             }
         ]
-        # Seamless Co-op runs only from its MO2 mod, with the game
+        # Seamless Co-op runs only from its MO2 mod, with the game; of two, the
+        # game loads the one with the highest priority (as in _seamless_mod)
         seamless_dll = None
-        for mod_name, folder in self._active_mod_folders():
+        for mod_name, folder in reversed(self._active_mod_folders()):
             for dll_name in ("ersc.dll", "nrsc.dll"):
                 if (folder / "SeamlessCoop" / dll_name).is_file():
                     seamless_dll = (

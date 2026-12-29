@@ -270,7 +270,6 @@ public:
   void clearCookies();
 
   QString userAgent(const QString& subModule = QString()) const;
-  const QString& MOVersion() const;
 
   void clearApiKey();
 

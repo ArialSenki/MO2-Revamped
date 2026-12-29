@@ -142,8 +142,16 @@ def wrap_function(
         if not varargs and len(vs) > len(args):
             raise TypeError(f"{name}: too many arguments.")
 
-        for iarg, arg in enumerate(args):
-            if iarg >= len(vs) and not isinstance(arg, optional):
+        # MO2 Revamped: the values past the last parameter are checked as it is
+        params = list(args)
+        if varargs and args:
+            params += [args[-1]] * (len(vs) - len(args))
+
+        for iarg, arg in enumerate(params):
+            if iarg >= len(vs):
+                if isinstance(arg, optional):
+                    # the method has its own default
+                    break
                 raise TypeError(f"{name}: missing required positional argument(s).")
 
             tp: type
@@ -196,10 +204,14 @@ def make_basic_functions() -> dict[str, WizardFunction]:
             continue
         sig = inspect.signature(getattr(wf, fname))
         varargs = "args" in sig.parameters
+        params = [param for pname, param in sig.parameters.items() if pname != "args"]
         fns[fname] = wrap_function(
             fname.rstrip("_"),
             getattr(wf, fname),
-            *(object for _ in range(len(sig.parameters) - varargs)),
+            *(
+                object if param.default is param.empty else optional(object)
+                for param in params
+            ),
             varargs=varargs,
             rawargs=True,
         )

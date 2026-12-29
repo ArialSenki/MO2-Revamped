@@ -106,7 +106,9 @@ class Helpers(unittest.TestCase):
 
     def test_glyph_label_with_and_without_pictures(self):
         parent = QWidget()
-        label = info._glyph_label(0xE946, parent)
+        # Offscreen Qt may not expose the Windows icon font.
+        with mock.patch.object(info, "_glyph_pictures", return_value=False):
+            label = info._glyph_label(0xE946, parent)
         self.assertEqual(label.text(), chr(0xE946))
         self.assertEqual(label.width(), 24)
         fake = mock.Mock()

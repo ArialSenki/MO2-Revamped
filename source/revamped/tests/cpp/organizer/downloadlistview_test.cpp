@@ -944,8 +944,14 @@ void categories()
   CHECK(!r.list->groups().isCollapsed("nexus"));
   CHECK(r.view->isExpanded(r.find("Weapons").isValid() ? r.find("Weapons")
                                                        : r.proxy->index(0, 0)));
-  r.menuAt({}, "Group by origin");
+  const int sortColumn = r.view->header()->sortIndicatorSection();
+  const auto sortOrder = r.view->header()->sortIndicatorOrder();
+  r.driver.menu = {"Group by origin"};
+  emit r.view->header()->customContextMenuRequested(QPoint(5, 5));
+  CHECK(r.driver.checked.contains("Group by origin"));
   CHECK(!r.list->groups().grouped());
+  CHECK(r.view->header()->sortIndicatorSection() == sortColumn);
+  CHECK(r.view->header()->sortIndicatorOrder() == sortOrder);
   r.menuAt({});
   CHECK(!r.driver.menuEntries.contains("Expand all groups"));
   r.menuAt({}, "Group by origin");

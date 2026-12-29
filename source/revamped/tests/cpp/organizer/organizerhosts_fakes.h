@@ -340,6 +340,12 @@ public:
     approved = list;
   }
   bool isRunning() const { return running; }
+  bool extracting = false;
+  bool cancelExtraction()
+  {
+    hosts::note("im.cancel");
+    return extracting;
+  }
 
 signals:
   void extractionProgress(int percent);
@@ -451,9 +457,11 @@ public:
   }
   void cancelModlistWrite() { hosts::note("profile.cancelWrite"); }
   void writeModlist() { hosts::note("profile.write"); }
-  void writeModlistNow(bool onlyIfPending = false)
+  bool writeWorks = true;
+  bool writeModlistNow(bool onlyIfPending = false)
   {
     hosts::note(QString("profile.writeNow %1").arg(onlyIfPending));
+    return writeWorks;
   }
   void refreshModStatus() { hosts::note("profile.refresh"); }
   const std::map<int, unsigned int>& getAllIndexesByPriority() const
@@ -668,7 +676,7 @@ public:
   QString eldenRingDefaultSaveMode() const { return "global"; }
   QVariant instanceValue(const QString& ini, const QString& global) const
   {
-    return values.value(ini, "from " + global);
+    return global.isEmpty() ? values.value(ini) : values.value(ini, "from " + global);
   }
   void setInstanceValue(const QString& ini, const QVariant& v) { values[ini] = v; }
 };

@@ -204,6 +204,7 @@ private:
   void applyGroupState(int first = 0, int last = -1);
   void rememberGroupState(const QModelIndex& index, bool expanded);
   // opens or closes every group, and keeps that
+  void addGroupingToggle(QMenu& menu);
   void setAllGroupsExpanded(bool expanded);
   // the group a drop at that point goes to, if downloads can move there
   QModelIndex dropGroupAt(const QPoint& pos, const QStringList& files) const;

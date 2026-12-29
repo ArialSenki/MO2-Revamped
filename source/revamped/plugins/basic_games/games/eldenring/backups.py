@@ -26,6 +26,9 @@ def _game_class():
 
 
 class BackupsMixin:
+    # between tries to give a finished copy its name, in seconds
+    BackupRenamePauses = (0.1, 0.2, 0.4, 0.8)
+
     @classmethod
     def save_backup_root(cls, route_root: Path, instance_base: Path, is_global: bool) -> Path:
         """Where the automatic backups of a save route live: beside the route
@@ -131,7 +134,15 @@ class BackupsMixin:
                 destination = staging / file.relative_to(route_root)
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(file, destination)
-            os.replace(staging, target)
+            for pause in self.BackupRenamePauses:
+                try:
+                    os.replace(staging, target)
+                    break
+                except PermissionError:
+                    # an antivirus or the search index has the new folder open
+                    time.sleep(pause)
+            else:
+                os.replace(staging, target)
             staging = None
             backups.append(target)
             qInfo(

@@ -56,7 +56,6 @@ public:
     m_children.insert(m_children.begin() + at, begin, end);
   }
 
-  void remove(std::size_t i);
   void remove(std::size_t from, std::size_t n);
 
   void clear()
@@ -126,8 +125,6 @@ public:
 
   QString dataRelativeFilePath() const;
 
-  QFileIconProvider::IconType icon() const;
-
   bool isDirectory() const { return m_isDirectory; }
 
   bool isFromArchive() const { return (m_flags & FromArchive); }
@@ -152,8 +149,6 @@ public:
   void setLoaded(bool b) { m_loaded = b; }
 
   bool isLoaded() const { return m_loaded; }
-
-  void unload();
 
   void setExpanded(bool b)
   {

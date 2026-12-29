@@ -27,6 +27,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QList>
 #include <QString>
 #include <QThread>
+#include <atomic>
 #include <exception>
 #include <filemapping.h>
 #include <log.h>
@@ -52,7 +53,7 @@ signals:
 
 private:
   std::string m_Buffer;
-  bool m_QuitRequested;
+  std::atomic_bool m_QuitRequested;
   QFile m_LogFile;
 };
 

@@ -54,8 +54,7 @@ foreach (lib uibase bsatk esptk archive githubpp)
 	add_subdirectory(${S}/${lib} ${lib})
 endforeach()
 
-# the Bethesda game plugins are MO2 Revamped's own (revamped_bethesda below);
-# game_gamebryo and the old game_* sources are no longer built
+# the Bethesda game plugins are MO2 Revamped's own (revamped_bethesda below)
 set(MO2_UPSTREAM_PROJECTS
 	installer_bain installer_bundle installer_fomod installer_fomod_csharp
 	installer_manual installer_omod installer_quick

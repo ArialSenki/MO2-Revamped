@@ -26,17 +26,54 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 
 #pragma warning(disable : 4996)
 
+#include <sddl.h>
+
 using namespace boost::interprocess;
 using namespace boost::posix_time;
 
 SHMLogger* SHMLogger::s_Instance = nullptr;
+
+// The queue is a file in ProgramData. One made by a Mod Organizer run as administrator
+// belongs to the administrators there, and if it stays behind (a crash), the same
+// user's Mod Organizer without those rights can neither open nor replace it: no log
+// from then on. So the user gets full access of their own.
+static permissions queuePermissions()
+{
+  static SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), nullptr, FALSE};
+  if (attributes.lpSecurityDescriptor == nullptr) {
+    HANDLE token = nullptr;
+    if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) {
+      alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+      DWORD size = 0;
+      LPWSTR sid = nullptr;
+      if (::GetTokenInformation(token, TokenUser, user, sizeof(user), &size) &&
+          ::ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user)->User.Sid,
+                                   &sid)) {
+        // the system, the administrators and the user: everything; other users read,
+        // as ProgramData gives them
+        const std::wstring access = L"D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)(A;;FA;;;" +
+                                    std::wstring(sid) + L")";
+        ::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            access.c_str(), SDDL_REVISION_1, &attributes.lpSecurityDescriptor, nullptr);
+        ::LocalFree(sid);
+      }
+      ::CloseHandle(token);
+    }
+  }
+  permissions result;
+  if (attributes.lpSecurityDescriptor != nullptr) {
+    result.set_permissions(&attributes);
+  }
+  return result;
+}
 
 SHMLogger::owner_t SHMLogger::owner;
 SHMLogger::client_t SHMLogger::client;
 
 SHMLogger::SHMLogger(owner_t, const std::string& queueName)
     : m_QueueName(queueName),
-      m_LogQueue(create_only, queueName.c_str(), MESSAGE_COUNT, MESSAGE_SIZE),
+      m_LogQueue(create_only, queueName.c_str(), MESSAGE_COUNT, MESSAGE_SIZE,
+                 queuePermissions()),
       m_DroppedMessages(0)
 {
   if (s_Instance != nullptr) {
@@ -193,9 +230,15 @@ void usvfs::sinks::shm_sink::sink_it_(const spdlog::details::log_msg& msg)
   std::string message{msg.payload};
 
   // blacklist %USERNAME% because PII
-  static const std::string username = std::string(getenv("USERNAME"));
-  boost::algorithm::ireplace_all(message, std::string("\\") + username, "\\USERNAME");
-  boost::algorithm::ireplace_all(message, std::string("/") + username, "/USERNAME");
+  static const std::string username = [] {
+    // a program started with its own environment may have none
+    const char* name = getenv("USERNAME");
+    return std::string(name != nullptr ? name : "");
+  }();
+  if (!username.empty()) {
+    boost::algorithm::ireplace_all(message, std::string("\\") + username, "\\USERNAME");
+    boost::algorithm::ireplace_all(message, std::string("/") + username, "/USERNAME");
+  }
 
   if (message.length() > SHMLogger::MESSAGE_SIZE) {
     std::vector<std::string> splitVec;

@@ -530,7 +530,7 @@ class NativeProfileMixin:
                     if assets_directory is None:
                         raise ValueError(
                             _tr("NightreignMovement.dll needs its adjacent 'assets' folder. "
-                            "Keep original structure retains it; MO2 layout must keep it beside the DLL under DLLs/.")
+                            "Install as it comes in the archive keeps it; Organize for MO2 must leave it beside the DLL, in DLLs.")
                         )
 
                 if virtual_path.casefold() != route.casefold():

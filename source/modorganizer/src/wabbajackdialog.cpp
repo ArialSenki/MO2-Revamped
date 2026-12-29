@@ -51,6 +51,8 @@
 #include <QVBoxLayout>
 
 #include <Windows.h>
+#include <algorithm>
+#include <optional>
 #include <utility>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -122,6 +124,47 @@ QString instanceAround(const QString& folder)
     }
   }
   return {};
+}
+
+// whether an instance keeps its files in the folder
+bool hasInstance(const QString& folder)
+{
+  const auto& manager        = InstanceManager::singleton();
+  std::vector<QString> paths = manager.globalInstancePaths();
+  for (const QString& p : manager.portableInstancePaths()) {
+    paths.push_back(p);
+  }
+  return std::any_of(paths.begin(), paths.end(), [&](const QString& p) {
+    const QSettings ini(QDir(p).filePath(QStringLiteral("ModOrganizer.ini")),
+                        QSettings::IniFormat);
+    const QString base =
+        ini.value(QStringLiteral("Settings/base_directory")).toString();
+    return QDir::cleanPath(QDir::fromNativeSeparators(base.isEmpty() ? p : base))
+               .compare(QDir::cleanPath(folder), Qt::CaseInsensitive) == 0;
+  });
+}
+
+// what a complete install of the list there says, when no instance uses it: only the
+// instance is left to make
+std::optional<Wabbajack::InstallResult> withoutInstance(const QString& folder,
+                                                        const Wabbajack::ModList& list)
+{
+  auto complete = Wabbajack::completeInstall(folder, list);
+  if (complete && Wabbajack::isFinishedInstall(folder) && hasInstance(folder)) {
+    complete.reset();
+  }
+  return complete;
+}
+
+// an install marked finished before its instance was made, which then couldn't be (up to
+// beta 21): the list's ini was only kept there with the instance. It installs again
+bool finishedWithoutInstance(const QString& folder)
+{
+  return Wabbajack::isFinishedInstall(folder) &&
+         !QFileInfo::exists(
+             QDir(installStateFolder(folder)).filePath("ModOrganizer.ini")) &&
+         !QFileInfo::exists(QDir(installStateFolder(folder)).filePath("complete")) &&
+         !hasInstance(folder);
 }
 
 // the install folder first proposed: beside the downloads, unless that is inside
@@ -1544,13 +1587,17 @@ void WabbajackDialog::startInstall()
           .arg(room)
           .arg(QDir::toNativeSeparators(f.left(f.indexOf(u'/') + 1) + QStringLiteral("Lists")));
     }
+    if (withoutInstance(f, *m_list)) {
+      return {};  // nothing more to write there
+    }
     const QDir dir(f);
     if (dir.exists()) {
       // empty, or an install of this list stopped before
       const QStringList entries =
           dir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
       if (!entries.isEmpty() &&
-          (!QFileInfo::exists(installStateFolder(f)) || Wabbajack::isFinishedInstall(f))) {
+          (!QFileInfo::exists(installStateFolder(f)) ||
+           (Wabbajack::isFinishedInstall(f) && !finishedWithoutInstance(f)))) {
         return tr("The install folder isn't empty.");
       }
       // an unfinished install of another list: going on there would mix the
@@ -1581,9 +1628,13 @@ void WabbajackDialog::startInstall()
   };
   auto refresh = [&] {
     const QString p = problemOf();
-    note->setText(p.isEmpty() ? tr("About %1 will be written there.")
-                                    .arg(localizedByteSize(m_list->installSize))
-                              : p);
+    const QString f =
+        QDir::cleanPath(QDir::fromNativeSeparators(folder->text().trimmed()));
+    note->setText(!p.isEmpty() ? p
+                  : withoutInstance(f, *m_list)
+                      ? tr("The list is already installed there: only its instance is made.")
+                      : tr("About %1 will be written there.")
+                            .arg(localizedByteSize(m_list->installSize)));
     buttons->button(QDialogButtonBox::Ok)->setEnabled(p.isEmpty());
   };
   // the checks look at the disk and the instances: once typing pauses, not
@@ -1621,10 +1672,17 @@ void WabbajackDialog::startInstall()
                              .arg(QDir::toNativeSeparators(m_installFolder)));
     return;
   }
-  // before the install: once it finishes it marks the folder finished, and
-  // sameInstall() no longer knows the instance as this install's
+  // the instance of an install there that didn't finish stays
   m_sameInstall =
       sameInstall(InstanceManager::singleton().instancePath(m_instanceName), m_installFolder);
+
+  // every file is there since an earlier install whose instance wasn't made
+  if (const auto complete = withoutInstance(m_installFolder, *m_list)) {
+    log::info("wabbajack: '{}' is whole in {}, only its instance is made", m_list->name,
+              m_installFolder);
+    finishInstall(*complete);
+    return;
+  }
 
   Wabbajack::InstallPlan plan;
   plan.listPath        = m_path;
@@ -1991,7 +2049,6 @@ bool WabbajackDialog::makeInstance(const Wabbajack::InstallResult& result, QStri
   ci.paths.downloads = QDir::toNativeSeparators(m_queue->folder());
 
   QStringList lines;
-  // known in startInstall(): the finished install now says otherwise
   if (m_sameInstall) {
     // installed again into the folder of an install that didn't finish: its
     // instance stays, with what the list's ini says written again below
@@ -2168,6 +2225,14 @@ bool WabbajackDialog::makeInstance(const Wabbajack::InstallResult& result, QStri
 void WabbajackDialog::onInstalled()
 {
   const Wabbajack::InstallResult r = m_installer->result();
+  m_installer->deleteLater();
+  m_installer = nullptr;
+  updateState();
+  finishInstall(r);
+}
+
+void WabbajackDialog::finishInstall(const Wabbajack::InstallResult& r)
+{
   // MO2 Revamped: Tester mode: how the list's install ended
   TesterEvents::record(QStringLiteral("wabbajack.install"),
                        r.cancelled                ? TesterEvents::Result::Info
@@ -2180,9 +2245,6 @@ void WabbajackDialog::onInstalled()
                                          .arg(r.failed)
                                          .arg(r.error.isEmpty() ? QString()
                                                                 : ": " + r.error));
-  m_installer->deleteLater();
-  m_installer = nullptr;
-  updateState();
 
   QStringList lines;
   lines << tr("%n files installed and verified.", nullptr, r.written);
@@ -2211,6 +2273,10 @@ void WabbajackDialog::onInstalled()
     if (!self) {
       // cov-exclude: MO2 doesn't close the window while makeInstance()'s message box is up (ModalScope)
       return;
+    }
+    // only now: without its instance, the folder is still one to go on with
+    if (made && r.failed == 0) {
+      Wabbajack::markFinished(m_installFolder, m_list->name);
     }
     lines << instanceNotes;
   }

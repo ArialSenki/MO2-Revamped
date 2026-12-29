@@ -1,4 +1,5 @@
 #include "borderlesswindow.h"
+#include "../../revamped/wine/qtstartup.h"
 
 #include "organizercore.h"
 #include "game_features.h"
@@ -118,6 +119,52 @@ bool writeIni(const QString& file, const QString& key, const QString& value)
   const std::wstring v = value.toStdWString();
   return WritePrivateProfileStringW(L"Display", k.c_str(), value == Absent ? nullptr : v.c_str(),
                                     file.toStdWString().c_str()) != FALSE;
+}
+
+// A saved game resolution is a client size, not the outside of its frame.
+// Use the monitor hosting MO2; a command-line launch may have no window.
+QRect wineViewport(const QString& path, bool framed)
+{
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
+  POINT pt{};
+  GetCursorPos(&pt);
+  const HWND main = GetActiveWindow();
+  const auto display = main && IsWindowVisible(main) && !IsIconic(main)
+                           ? MonitorFromWindow(main, MONITOR_DEFAULTTONEAREST)
+                           : MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+  if (!GetMonitorInfoW(display, &mi)) {
+    return {};
+  }
+  const auto& area = framed ? mi.rcWork : mi.rcMonitor;
+  QRect bounds(area.left, area.top, area.right - area.left, area.bottom - area.top);
+  RECT edges{};
+  if (framed) {
+    AdjustWindowRectEx(&edges, WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE, 0);
+    // Allow room for compositor decorations on XWayland as well.
+    bounds.adjust(8, 8, -8, -8);
+  }
+  const QSize maxSize = bounds.size() - QSize(edges.right - edges.left,
+                                               edges.bottom - edges.top);
+  if (maxSize.width() < 320 || maxSize.height() < 240) {
+    return {};
+  }
+  QSize size(readIni(path, QStringLiteral("iSize W")).trimmed().toInt(),
+             readIni(path, QStringLiteral("iSize H")).trimmed().toInt());
+  if (size.width() < 320 || size.height() < 240) {
+    return {};
+  }
+  if (size.width() > maxSize.width() || size.height() > maxSize.height()) {
+    size.scale(maxSize, Qt::KeepAspectRatio);
+    size.setWidth(size.width() & ~1);
+    size.setHeight(size.height() & ~1);
+    if (size.width() < 320 || size.height() < 240) {
+      return {};
+    }
+  }
+  const QPoint origin(bounds.x() + (maxSize.width() - size.width()) / 2,
+                      bounds.y() + (maxSize.height() - size.height()) / 2);
+  return QRect(origin, size);
 }
 
 // a display mode of the primary screen, as the game asks for it full screen
@@ -419,8 +466,14 @@ bool BorderlessWindow::prepareLaunch(OrganizerCore& core, const QFileInfo& binar
   const QString iniPath = profile->absoluteIniFilePath(iniName(game, gameInfo->ini));
   // with the option on or off, and for the launcher too: a size the screen
   // can't show stops the game before its window opens
-  fitToScreen(iniPath);
-  if (!startsTheGame(core, game, *gameInfo, binary)) {
+  const bool launching = startsTheGame(core, game, *gameInfo, binary);
+  const bool wineGame = launching && mo2r::wine::nativeWine() &&
+      (game->gameShortName() == QLatin1String("FalloutNV") ||
+       game->gameShortName() == QLatin1String("SkyrimSE"));
+  if (!wineGame) {
+    fitToScreen(iniPath);
+  }
+  if (!launching) {
     return false;
   }
 
@@ -429,6 +482,16 @@ bool BorderlessWindow::prepareLaunch(OrganizerCore& core, const QFileInfo& binar
   moveInstanceRecords(core, settings);
   const QString key       = savedKey(iniPath);
   const QStringList saved = settings.value(key).toStringList();
+
+  // These two engines read their location from the main INI, not Prefs.
+  const auto place = [&](const QRect& rect) {
+    const auto main = profile->absoluteIniFilePath(iniName(game, gameInfo->native
+        ? QStringLiteral("skyrim.ini") : QStringLiteral("fallout.ini")));
+    if (QFileInfo(main).size() > 0) {
+      writeIni(main, QStringLiteral("iLocation X"), QString::number(rect.x()));
+      writeIni(main, QStringLiteral("iLocation Y"), QString::number(rect.y()));
+    }
+  };
 
   if (!enabled(core)) {
     // turned off: every INI of this game MO2 changed gets its values back
@@ -462,6 +525,22 @@ bool BorderlessWindow::prepareLaunch(OrganizerCore& core, const QFileInfo& binar
       }
     }
     // the values put back can be from a larger screen than the one there now
+    if (wineGame && readIni(iniPath, QStringLiteral("bFull Screen")).trimmed() == u"0") {
+      const bool framed = !gameInfo->native ||
+          readIni(iniPath, QStringLiteral("bBorderless")).trimmed() != u"1";
+      const auto rect = wineViewport(iniPath, framed);
+      if (rect.isValid()) {
+        const auto w = QStringLiteral("iSize W");
+        const auto h = QStringLiteral("iSize H");
+        if (readIni(iniPath, w).toInt() != rect.width() ||
+            readIni(iniPath, h).toInt() != rect.height()) {
+          writeIni(iniPath, w, QString::number(rect.width()));
+          writeIni(iniPath, h, QString::number(rect.height()));
+        }
+        place(rect);
+        return false;
+      }
+    }
     fitToScreen(iniPath);
     return false;
   }
@@ -474,7 +553,8 @@ bool BorderlessWindow::prepareLaunch(OrganizerCore& core, const QFileInfo& binar
     return false;
   }
 
-  const QRect screen = primaryScreen();
+  const QRect selected = wineGame ? wineViewport(iniPath, false) : QRect();
+  const QRect screen = selected.isValid() ? selected : primaryScreen();
   QList<QPair<QString, QString>> values = {
       {QStringLiteral("bFull Screen"), QStringLiteral("0")},
       {QStringLiteral("iSize W"), QString::number(screen.width())},
@@ -548,6 +628,9 @@ bool BorderlessWindow::prepareLaunch(OrganizerCore& core, const QFileInfo& binar
       log::error("borderless window: can't write {} in {}", value.first, iniPath);
       return false;
     }
+  }
+  if (selected.isValid()) {
+    place(selected);
   }
   log::info("borderless window: {} set to {}x{}{}", iniPath, screen.width(), screen.height(),
             gameInfo->native ? ", borderless" : ", windowed");

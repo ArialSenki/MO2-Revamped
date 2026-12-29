@@ -91,6 +91,8 @@ public:
   QString name() const { return m_name; }
   QString absolutePath() const { return m_path; }
   QString installationFile() const { return m_installationFile; }
+  std::set<std::pair<int, int>> ids;
+  auto installedFiles() const { return ids; }
   QUrl parseCustomURL() const { return QUrl(m_url); }
   QString gameName() const { return "skyrimse"; }
   bool isSeparator() const { return m_separator; }
@@ -355,6 +357,7 @@ public:
   {
     fake::note("createSeparator " + (i.isValid() ? one(i) : QString()));
   }
+  void reviewLegacyMods() const { fake::note("reviewLegacyMods"); }
   void checkModsForUpdates() const { fake::note("checkAll"); }
   void setAllMatchingModsEnabled(bool on) const
   {
@@ -414,6 +417,17 @@ public:
 class DownloadManager
 {
 public:
+  enum State { STATE_READY, STATE_INSTALLED, STATE_UNINSTALLED, STATE_PAUSED };
+  struct Entry {
+    QString path, gameName;
+    int modID, fileID;
+    State state = STATE_READY;
+  };
+  std::vector<Entry> files;
+  int numTotalDownloads() const { return int(files.size()); }
+  auto getState(int i) const { return files.at(i).state; }
+  const Entry* getFileInfo(int i) const { return &files.at(i); }
+  QString getFilePath(int i) const { return files.at(i).path; }
   QString folder;
   QString getOutputDirectory() const { return folder; }
 };

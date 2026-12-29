@@ -20,8 +20,11 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QStyleOptionButton>
+#include <QStylePainter>
 #include <QTabWidget>
 #include <QTextDocumentFragment>
 #include <QToolBar>
@@ -51,6 +54,11 @@ struct Row
   // the browser, anything else goes to the window that opened the guide)
   QString button = {};
   QString action = {};
+
+  bool showsButton(bool withActions) const
+  {
+    return !button.isEmpty() && (withActions || action.startsWith(QLatin1String("url:")));
+  }
 };
 
 struct Topic
@@ -126,8 +134,9 @@ std::vector<Topic> topics()
                   "mods. When a script extender is installed, MO2 offers to use it."),
          Text::tr("Executables"), QStringLiteral("executables")},
         {0xEBE8, Text::tr("6. If something goes wrong"),
-         Text::tr("The bell on the command bar lists the problems MO2 found. Create a "
-                  "bug report to share the logs without your private data."),
+         Text::tr("The bell on the command bar lists problems MO2 found. "
+                  "Create a bug report. Check each file for private "
+                  "information before sharing."),
          Text::tr("Create bug report"), QStringLiteral("bugreport")}}},
 
       {QStringLiteral("getting-around"),
@@ -418,9 +427,9 @@ std::vector<Topic> topics()
        Text::tr("Getting help"),
        Text::tr("When something goes wrong."),
        {{0xEBE8, Text::tr("Create bug report"),
-         Text::tr("<b>…</b> &gt; <b>Create bug report</b> shows a report with the logs "
-                  "and versions, without your user name, PC name, e-mail or Nexus "
-                  "keys. Save it as a ZIP or copy its summary."),
+         Text::tr("<b>…</b> &gt; <b>Create bug report</b><br>"
+                  "Preview the logs and versions, save the ZIP or copy the summary. "
+                  "Check each file for private information before sharing."),
          Text::tr("Create bug report"), QStringLiteral("bugreport")},
         {0xE7BA, Text::tr("Report a problem"),
          Text::tr("Opens the MO2 Revamped issue tracker on GitHub. Attach the report "
@@ -496,8 +505,8 @@ std::vector<Topic> topics()
                   "you allow it, as most of their guides advise against it.")},
         {0xE756, Text::tr("Script extender"),
          Text::tr("Install SKSE, F4SE or xNVSE from its archive: MO2 offers <b>Install "
-                  "it in the game folder</b> (recommended), <b>I'll copy the files "
-                  "myself</b> or <b>Install it as a regular mod</b>, for Root Builder. "
+                  "it as a mod</b> (recommended, the game folder stays clean), <b>Install "
+                  "it in the game folder</b> or <b>I'll copy the files myself</b>. "
                   "Then the game starts through it. For Skyrim SE and Fallout 4, MO2 "
                   "checks that it matches the game version and that Address Library is "
                   "installed.")},
@@ -614,26 +623,53 @@ std::vector<Topic> topics()
   };
 }
 
-// gives buttons the width of the widest, measured each time their page shows
-// (the style sheet and the scale set their sizes only then)
+// Keep the full action in text() and the accessibility tree. Only shorten
+// what is drawn when a translation exceeds the available button column.
+class GuideButton final : public QPushButton
+{
+public:
+  using QPushButton::QPushButton;
+
+protected:
+  void paintEvent(QPaintEvent* event) override
+  {
+    const int excess = sizeHint().width() - width();
+    if (excess <= 0) {
+      QPushButton::paintEvent(event);
+      return;
+    }
+    QStyleOptionButton option;
+    initStyleOption(&option);
+    const int available = option.fontMetrics.horizontalAdvance(option.text) - excess;
+    option.text = option.fontMetrics.elidedText(option.text, Qt::ElideRight,
+                                               std::max(0, available));
+    QStylePainter painter(this);
+    painter.drawControl(QStyle::CE_PushButton, option);
+  }
+};
+
+// Share the widest action's width without squeezing the entire page's text.
+// The scroll area stays stable when wrapping toggles the vertical scroll bar.
 class SameWidth : public QObject
 {
 public:
-  SameWidth(QWidget* page, QList<QPushButton*> buttons)
-      : QObject(page), m_buttons(std::move(buttons))
+  SameWidth(QWidget* page, QScrollArea* scroll, QList<QPushButton*> buttons)
+      : QObject(page), m_scroll(scroll), m_buttons(std::move(buttons))
   {
     page->installEventFilter(this);
+    scroll->installEventFilter(this);
   }
 
   bool eventFilter(QObject* watched, QEvent* event) override
   {
-    if (event->type() == QEvent::Show || event->type() == QEvent::StyleChange) {
+    if (event->type() == QEvent::Show || event->type() == QEvent::StyleChange ||
+        event->type() == QEvent::FontChange ||
+        (watched == m_scroll && event->type() == QEvent::Resize)) {
       int width = 0;
       for (QPushButton* button : m_buttons) {
-        button->setMinimumWidth(0);
-        button->setMaximumWidth(QWIDGETSIZE_MAX);
         width = std::max(width, button->sizeHint().width());
       }
+      width = std::min(width, m_scroll->width() * 2 / 5);
       for (QPushButton* button : m_buttons) {
         button->setFixedWidth(width);
       }
@@ -642,6 +678,7 @@ public:
   }
 
 private:
+  QScrollArea* m_scroll;
   QList<QPushButton*> m_buttons;
 };
 
@@ -652,6 +689,7 @@ QWidget* makePage(const Topic& topic, QWidget* parent, bool withActions,
 {
   auto* scroll = new QScrollArea(parent);
   scroll->setObjectName(QStringLiteral("instanceDetailsScroll"));
+  scroll->setAccessibleName(topic.name);
   scroll->setFrameShape(QFrame::NoFrame);
   scroll->setWidgetResizable(true);
   scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -665,6 +703,8 @@ QWidget* makePage(const Topic& topic, QWidget* parent, bool withActions,
 
   auto* title = new QLabel(topic.name, content);
   title->setProperty("wizardPageTitle", true);
+  title->setTextFormat(Qt::PlainText);
+  title->setWordWrap(true);
   auto* subtitle = new QLabel(topic.subtitle, content);
   subtitle->setProperty("wizardPageText", true);
   subtitle->setWordWrap(true);
@@ -703,8 +743,9 @@ QWidget* makePage(const Topic& topic, QWidget* parent, bool withActions,
     rowLayout->addLayout(texts, 1);
 
     const bool link = entry.action.startsWith(QLatin1String("url:"));
-    if (!entry.button.isEmpty() && (link || withActions)) {
-      auto* button = new QPushButton(entry.button, row);
+    if (entry.showsButton(withActions)) {
+      auto* button = new GuideButton(entry.button, row);
+      button->setToolTip(entry.button);
       button->setObjectName(QStringLiteral("revampedGuideRowButton"));
       button->setAutoDefault(false);
       button->setCursor(Qt::PointingHandCursor);
@@ -720,10 +761,8 @@ QWidget* makePage(const Topic& topic, QWidget* parent, bool withActions,
     }
     rows->addWidget(row);
   }
-  // a page's buttons line up in one column of the same width, measured when
-  // the page shows, once the theme has sized them
-  if (buttons.size() > 1) {
-    new SameWidth(content, buttons);
+  if (!buttons.isEmpty()) {
+    new SameWidth(content, scroll, buttons);
   }
   layout->addWidget(card);
   layout->addStretch(1);
@@ -732,11 +771,14 @@ QWidget* makePage(const Topic& topic, QWidget* parent, bool withActions,
 }
 
 // a topic's words, for the search: its name, subtitle and rows without tags
-QString searchText(const Topic& topic)
+QString searchText(const Topic& topic, bool withActions)
 {
   QStringList parts{topic.name, topic.subtitle};
   for (const Row& row : topic.rows) {
     parts << row.title << QTextDocumentFragment::fromHtml(row.text).toPlainText();
+    if (row.showsButton(withActions)) {
+      parts << row.button;
+    }
   }
   return parts.join(QLatin1Char('\n'));
 }
@@ -845,29 +887,65 @@ void show(QWidget* parent, const QString& topic, const Action& action,
     if (entry.id == start) {
       startIndex = tabs->count();
     }
-    tabs->addTab(makePage(entry, tabs, static_cast<bool>(action), onAction), entry.name);
+    const int index = tabs->addTab(
+        makePage(entry, tabs, static_cast<bool>(action), onAction), entry.name);
+    tabs->setTabToolTip(index, entry.name);
     glyphs << entry.glyph;
-    words << searchText(entry);
+    words << searchText(entry, static_cast<bool>(action));
   }
   tabs->setCurrentIndex(startIndex);
-  FluentNavigation::attach(tabs, glyphs);
+  auto* nav = FluentNavigation::attach(tabs, glyphs);
+  // sync() recreates the items. Keep their spoken names independent of
+  // the delegate's visual elision and the tab bar's mnemonic handling.
+  const auto nameTopics = [tabs, nav] {
+    if (nav != nullptr) {
+      for (int i = 0; i < nav->count(); ++i) {
+        nav->item(i)->setData(Qt::AccessibleTextRole, tabs->tabToolTip(i));
+      }
+    }
+  };
+  nameTopics();
 
-  // the search above the pages dims the topics that don't mention it
-  auto* search = new QLineEdit(&dialog);
+  auto* header = new QWidget(&dialog);
+  auto* column = new QVBoxLayout(header);
+  column->setContentsMargins(0, 0, 0, 0);
+  column->setSpacing(4);
+  auto* search = new QLineEdit(header);
   search->setObjectName(QStringLiteral("revampedGuideSearch"));
   search->setPlaceholderText(Text::tr("Search the guide"));
   search->setAccessibleName(Text::tr("Search the guide"));
   search->setClearButtonEnabled(true);
-  FluentNavigation::setNavigationHeader(tabs, search);
-  QObject::connect(search, &QLineEdit::textChanged, tabs, [tabs, words](const QString& query) {
+  search->setToolTip(search->placeholderText());
+  column->addWidget(search);
+  auto* empty = new QLabel(QCoreApplication::translate("FluentDashboard", "None found"),
+                           header);
+  empty->setWordWrap(true);
+  empty->hide();
+  column->addWidget(empty);
+  FluentNavigation::setNavigationHeader(tabs, header);
+  QObject::connect(search, &QLineEdit::textChanged, tabs,
+                   [tabs, words, nameTopics, empty, search](const QString& query) {
     const QString needle = query.trimmed();
-    // Qt moves off a page as it is switched off, and onto one switched on while the
-    // page shown is off
+    const int current = tabs->currentIndex();
+    int firstMatch = -1;
     for (int i = 0; i < tabs->count(); ++i) {
-      tabs->setTabEnabled(
-          i, needle.isEmpty() || words[i].contains(needle, Qt::CaseInsensitive));
+      const bool match = needle.isEmpty() || words[i].contains(needle, Qt::CaseInsensitive);
+      tabs->setTabEnabled(i, match);
+      if (match && firstMatch < 0) {
+        firstMatch = i;
+      }
     }
+    // Re-enabling a topic after a search with no hits can leave a disabled
+    // page visible. Keep the current topic only if it still matches.
+    const bool found = firstMatch >= 0;
+    if (found) {
+      tabs->setCurrentIndex(current >= 0 && tabs->isTabEnabled(current) ? current
+                                                                       : firstMatch);
+    }
+    empty->setVisible(!found);
+    search->setAccessibleDescription(found ? QString() : empty->text());
     FluentNavigation::sync(tabs);
+    nameTopics();
   });
 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
@@ -914,8 +992,9 @@ void applyWhatsThis(Ui::MainWindow* ui)
       "Plugins, archives, the game's files as the game sees them (Data), saves and "
       "downloads. Games without plugins or archives don't show those tabs."));
   ui->logDock->setWhatsThis(Text::tr(
-      "MO2's log. Errors and warnings here help to find a problem; Create bug "
-      "report in the … menu saves them without your private data."));
+      "Errors and warnings in the MO2 log help you find the cause. In the … "
+      "menu, choose “Create bug report”. Check each file for private "
+      "information before sharing."));
 }
 
 }  // namespace RevampedGuide

@@ -30,6 +30,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <QDateTime>
 #include <QGroupBox>
+#include <QScrollArea>
 #include <QHBoxLayout>
 #include <QLocale>
 #include <QToolButton>
@@ -78,6 +79,17 @@ void TransferSavesDialog::buildFluentLayout()
     panel->setProperty("fluentCard", true);
     characters->setItemDelegate(new FluentPanels::RowDelegate(characters, 52, 24));
     characters->setMouseTracking(true);
+    // Keep at least one complete character row and one file visible. Both
+    // lists can scroll independently before the whole workspace needs to.
+    characters->setMinimumHeight(64);
+    saves->setMinimumHeight(42);
+    for (auto* list : {characters, saves}) {
+      auto policy = list->sizePolicy();
+      policy.setVerticalPolicy(QSizePolicy::Ignored);
+      policy.setVerticalStretch(1);
+      list->setSizePolicy(policy);
+    }
+    characters->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     characters->setFrameShape(QFrame::NoFrame);
     saves->setFrameShape(QFrame::NoFrame);
 
@@ -85,6 +97,8 @@ void TransferSavesDialog::buildFluentLayout()
     if (layout == nullptr) {
       return;  // cov-exclude: both cards of the form have a vertical layout
     }
+    layout->setContentsMargins(12, 6, 12, 6);
+    layout->setSpacing(5);
     // the heading gets the folder button at its right
     const int index = layout->indexOf(heading);
     if (index >= 0) {
@@ -128,6 +142,21 @@ void TransferSavesDialog::buildFluentLayout()
         [this] {
           return m_Profile.savePath();
         });
+
+  // Preserve the two cards' layout minima on short screens. Keep the
+  // safety note and Close outside the scrolling region.
+  auto* root = ui->transferSavesMainLayout;
+  root->setSpacing(10);
+  auto* cards = new QWidget;
+  auto* workspace = ui->transferSavesWorkspaceLayout;
+  root->removeItem(workspace);
+  workspace->setContentsMargins(0, 0, 0, 0);
+  cards->setLayout(workspace);
+  auto* scroll = new QScrollArea(this);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setWidgetResizable(true);
+  scroll->setWidget(cards);
+  root->insertWidget(root->count() - 1, scroll, 1);
 }
 
 TransferSavesDialog::~TransferSavesDialog()

@@ -18,6 +18,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "instancemanager.h"
+#include "../../revamped/wine/protonprefix.h"
+#include "../../revamped/wine/linuxsteam.h"
 #include "executableinfo.h"
 #include "filesystemutilities.h"
 #include "plugincontainer.h"
@@ -366,6 +368,23 @@ void Instance::setVariant(const QString& name)
 Instance::SetupResults
 Instance::getGamePlugin(const std::vector<MOBase::IPluginGame*>& games)
 {
+  const auto linuxInstall = [](IPluginGame* game) -> QString {
+    const mo2r::wine::LinuxSteam steam;
+    if (steam.empty()) {
+      return {};
+    }
+    QString candidate;
+    for (const auto& found : steam.find(game->steamAPPId(), game->gameShortName())) {
+      if (!game->looksValid(found.game)) {
+        continue;
+      }
+      if (!candidate.isEmpty() && QFileInfo(candidate) != QFileInfo(found.game)) {
+        return {}; // let the wizard choose between multiple installations
+      }
+      candidate = found.game;
+    }
+    return candidate;
+  };
   if (!m_gameName.isEmpty() && !m_gameDir.isEmpty()) {
     // normal case: both the name and dir are in the ini
 
@@ -390,6 +409,8 @@ Instance::getGamePlugin(const std::vector<MOBase::IPluginGame*>& games)
                       game->gameDirectory().absolutePath());
 
             m_gameDir = game->gameDirectory().absolutePath();
+          } else if (const auto path = linuxInstall(game); !path.isEmpty()) {
+            m_gameDir = path;
           } else {
             // game seems to be gone completely
             log::warn("game plugin {} found no game installation at all",
@@ -437,6 +458,12 @@ Instance::getGamePlugin(const std::vector<MOBase::IPluginGame*>& games)
       if (m_gameName.compare(game->gameName(), Qt::CaseInsensitive) == 0) {
         // plugin found, use its detected installation dir
 
+        if (const auto path = linuxInstall(game); !path.isEmpty() &&
+            (!game->isInstalled() || !game->looksValid(game->gameDirectory()))) {
+          m_plugin = game;
+          m_gameDir = path;
+          return SetupResults::Okay;
+        }
         if (game->isInstalled()) {
           log::warn("found plugin {} that matches name in ini {}, using auto detected "
                     "game dir {}",
@@ -867,6 +894,8 @@ QString InstanceManager::instancePath(const QString& instanceName) const
 
 QString InstanceManager::globalInstancesRootPath() const
 {
+  if (mo2r::wine::nativeWine() && !mo2r::wine::globalRoot().isEmpty())
+    return mo2r::wine::globalRoot();
   if (isPortableMode()) {
     return QDir::fromNativeSeparators(
         QDir(portablePath()).filePath("GlobalInstances"));

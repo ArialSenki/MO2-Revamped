@@ -303,6 +303,9 @@ public:
     }
     m_categoryCalls.push_back({id, active});
   }
+  QString m_url;
+  bool hasCustomURL() const override { return !m_url.isEmpty(); }
+  QString url() const override { return m_url; }
   void setComments(const QString& c) override { m_comments = c; }
   void setNotes(const QString& n) override { m_notes = n; }
   void setNeverEndorse() override {}
@@ -467,10 +470,12 @@ public:
   }
   // what the profile has on disk: refreshModStatus() reads it back
   bool diskWritten = false;
+  std::vector<QString> savedOrder;
   std::map<QString, bool> disk;
   void save()
   {
     diskWritten = true;
+    savedOrder = order;
     disk        = enabled;
   }
   void cancelModlistWrite() override { calls.push_back("cancelWrite"); }
@@ -479,10 +484,14 @@ public:
     calls.push_back("write");
     save();
   }
-  void writeModlistNow(bool only) override
+  bool writeWorks = true;
+  bool writeModlistNow(bool only) override
   {
     calls.push_back(only ? "writeNow(pending)" : "writeNow");
-    save();
+    if (writeWorks) {
+      save();
+    }
+    return writeWorks;
   }
   void refreshModStatus() override
   {
@@ -563,8 +572,10 @@ public:
     askAloneAnswers.pop_front();
     return a;
   }
-  bool askRemove(const QString& n) override
+  QList<bool> singleRemovals;
+  bool askRemove(const QString& n, bool single) override
   {
+    singleRemovals.append(single);
     asked.append("remove:" + n);
     if (askRemoveAnswers.empty()) {
       return true;
@@ -1046,6 +1057,14 @@ void testToolTips()
   CHECK(has(tip("A", C::COL_VERSION), "This mod will be available to check in 1 minute(s) and"));
   a->m_nexusId = 0;
   CHECK(!has(tip("A", C::COL_VERSION), "will be available to check"));
+  // a mod from another site: the notices name that site, not Nexus
+  a->m_url    = "https://mod.io/g/baldursgate3/m/a";
+  a->m_update = true;
+  CHECK(tip("A", C::COL_CONFLICTFLAGS) ==
+        "New version on mod.io: 2.0.0. Double-click to open its page.");
+  CHECK(has(tip("A", C::COL_VERSION), "<br>Newest version on mod.io: 2.0"));
+  a->m_update = false;
+  a->m_url.clear();
 
   // the category
   CHECK(!cellOf(r, "A", C::COL_CATEGORY, Qt::ToolTipRole).isValid());
@@ -1141,7 +1160,7 @@ void testSetData()
   CHECK(set("C", C::COL_NAME, "Charlie"));
   CHECK(ModInfo::getByIndex(2)->name() == "Charlie");
   CHECK(renamed.count() == 1 && renamed.at(0).at(0).toString() == "C" && renamed.at(0).at(1).toString() == "Charlie");
-  CHECK(std::find(r.host.calls.begin(), r.host.calls.end(), "cancelWrite") != r.host.calls.end());
+  CHECK(std::find(r.host.calls.begin(), r.host.calls.end(), "writeNow(pending)") != r.host.calls.end());
   CHECK(set("Charlie", C::COL_NAME, "Charlie"));  // the same name: nothing happens
   CHECK(renamed.count() == 1);
   r.host.messages.clear();
@@ -1162,12 +1181,20 @@ void testSetData()
   CHECK(has(name("x"), "_separator"));
   CHECK(renamed.count() == 1);
 
-  // a rename that fails is told, and the profile writes again
+  // changes that can't be saved first: not renamed, so nothing is given to another mod
+  r.host.calls.clear();
+  r.host.writeWorks = false;
+  CHECK(!set("D", C::COL_NAME, "Delta"));
+  CHECK(r.host.calls == std::vector<QString>({"writeNow(pending)"}));
+  CHECK(ModInfo::getByIndex(3)->name() == "D" && renamed.count() == 1);
+  r.host.writeWorks = true;
+
+  // a rename that fails is told, with the profile's changes saved
   static_cast<TestMod*>(ModInfo::getByIndex(3).data())->m_renameWorks = false;
   r.host.calls.clear();
   CHECK(!set("D", C::COL_NAME, "Delta"));
   CHECK(has(name("x"), "\"D\" couldn't be renamed"));
-  CHECK(r.host.calls == std::vector<QString>({"cancelWrite", "write"}));
+  CHECK(r.host.calls == std::vector<QString>({"writeNow(pending)"}));
   CHECK(renamed.count() == 1);
 
   // a separator keeps its suffix
@@ -1235,6 +1262,32 @@ void testFlags()
   CHECK(modelOk());
 }
 
+void testPriorityBatch()
+{
+  Rig r("modlist-batch");
+  four(r);
+  r.startTester();
+  QSignalSpy prios(r.list.get(), &ModList::modPrioritiesChanged);
+  QSignalSpy layouts(r.list.get(), &QAbstractItemModel::layoutChanged);
+  QSignalSpy before(r.list.get(), &QAbstractItemModel::layoutAboutToBeChanged);
+  QStringList moves;
+  r.list->onModMoved([&](const QString& name, int from, int to) {
+    moves << QString("%1 %2 %3").arg(name).arg(from).arg(to);
+  });
+  CHECK(!r.list->applyPriorityBatch({}, [] { return true; }));
+  CHECK(!r.list->applyPriorityBatch({4}, [] { return true; }));
+  CHECK(!r.list->applyPriorityBatch({2, 3}, [] { return false; }));
+  CHECK(prios.isEmpty() && moves.isEmpty() && layouts.count() == before.count());
+  CHECK(r.list->applyPriorityBatch({2, 3}, [&] {
+    r.host.order = {"C", "A", "D", "B"};
+    return true;
+  }));
+  CHECK(prios.count() == 1 && layouts.count() == 2 && layouts.count() == before.count());
+  CHECK(prios.first().first().value<QModelIndexList>().size() == 2);
+  CHECK(moves == QStringList({"C 2 0", "D 3 2"}));
+  CHECK(modelOk());
+}
+
 void testPriorities()
 {
   Rig r("modlist-priorities");
@@ -1247,6 +1300,7 @@ void testPriorities()
 
   r.list->changeModPriority(0, 2);
   CHECK(r.priorityOrder() == QStringList({"B", "C", "A", "D"}));
+  CHECK(r.host.savedOrder == r.host.order);
   CHECK(prios.count() == 1 && layouts.count() == 1);
   // several at once keep their order
   r.list->changeModPriority(std::vector<int>{3, 1}, 0);  // D and B to the top
@@ -1658,10 +1712,6 @@ void testApi()
   CHECK(r.list->renameMod(info.data(), "Alpha") == info.data());
   CHECK(info->name() == "Alpha");
   CHECK(r.list->renameMod(info.data(), "con") == nullptr);
-  r.list->disconnectSlots();
-  r.host.enabled["Alpha"] = true;
-  r.list->notifyModStateChanged({0});
-  CHECK(told.size() == 1);
   TestMod floating("Floating");
   CHECK(r.list->renameMod(&floating, "Floaty") == &floating);
   CHECK(floating.name() == "Floaty");
@@ -1685,6 +1735,10 @@ void testRemoveRows()
   r.list->onModRemoved([&](const QString& n) { removedNames.append(n); });
 
   CHECK(!r.list->removeRows(40, 1, QModelIndex()));
+  CHECK(!r.list->removeRows(-1, 1, QModelIndex()));
+  CHECK(!r.list->removeRows(0, 0, QModelIndex()));
+  CHECK(!r.list->removeRows(1, INT_MAX, QModelIndex()));
+  CHECK(r.host.singleRemovals.isEmpty());
   r.host.profile = false;
   CHECK(!r.list->removeRows(0, 1, QModelIndex()));
   r.host.profile = true;
@@ -1692,6 +1746,7 @@ void testRemoveRows()
   // a mod the user says no to stays
   r.host.askRemoveAnswers = {false};
   CHECK(r.list->removeRows(0, 1, QModelIndex()));
+  CHECK(r.host.singleRemovals == QList<bool>{true});
   CHECK(r.list->rowCount() == 4 && r.host.asked.last() == "remove:A");
   // yes: it goes, the profile is written, everybody is told
   r.host.askRemoveAnswers = {true};
@@ -1732,7 +1787,9 @@ void testRemoveRows()
   CHECK(cleared.count() == 1);
   // several at once, by name: the rows move as they go
   r.host.askRemoveAnswers = {true, true};
+  r.host.singleRemovals.clear();
   CHECK(r.list->removeRows(0, 2, QModelIndex()));
+  CHECK((r.host.singleRemovals == QList<bool>{false, false}));
   CHECK(ModInfo::getIndex("A") == UINT_MAX && ModInfo::getIndex("C") == UINT_MAX);
   // a mod that is gone when its turn comes (something answering the first one's removal took it)
   four(r);
@@ -1778,6 +1835,14 @@ void testRemoveForce()
   r.startTester();
   QSignalSpy origin(r.list.get(), &ModList::removeOrigin);
   QSignalSpy uninstalled(r.list.get(), &ModList::modUninstalled);
+  // A failed flush must not delete folders or change indices before retry.
+  r.host.writeWorks = false;
+  r.list->removeRowForce(0, QModelIndex());
+  CHECK(r.list->rowCount() == 4 && r.host.enabled["A"]);
+  r.list->removeModsForce({"A", "B"});
+  CHECK(r.list->rowCount() == 4 && r.host.enabled["A"] && r.host.enabled["B"]);
+  CHECK(origin.count() == 0 && uninstalled.count() == 0);
+  r.host.writeWorks = true;
   r.list->removeRowForce(77, QModelIndex());  // no such row
   r.host.profile = false;
   r.list->removeRowForce(0, QModelIndex());
@@ -2042,7 +2107,7 @@ int main(int argc, char** argv)
   });
   app.setProperty("dataPath", kit::scratch("modlist-data"));
 
-  testColumns();testDataBasics();testDataLook();testToolTips();testSetData();testFlags();testPriorities();testActive();testNotifyChange();testDrops();testApi();testRemoveRows();testRemoveForce();testRemoveMods();testRemoveApi();testRemoveOrder();
+  testColumns();testDataBasics();testDataLook();testToolTips();testSetData();testFlags();testPriorities();testPriorityBatch();testActive();testNotifyChange();testDrops();testApi();testRemoveRows();testRemoveForce();testRemoveMods();testRemoveApi();testRemoveOrder();
 
   CHECK(modelOk());
   return kit::finish("modlist_test");

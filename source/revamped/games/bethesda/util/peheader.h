@@ -9,6 +9,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace mo2r::bethesda
@@ -23,5 +24,10 @@ std::uint16_t peMachine(std::span<const std::byte> bytes, std::int64_t* ntOffset
 // the machine field of the executable at path, reading only its headers; 0 if
 // it can't be read or isn't a PE image
 std::uint16_t peMachineOfFile(const QString& path);
+
+// whether the 32-bit executable at path may use more than 2 GB of memory (the
+// "large address aware" bit of its COFF characteristics, what the 4 GB patches
+// set); nothing when it can't be read or isn't a PE image
+std::optional<bool> largeAddressAware(const QString& path);
 
 }  // namespace mo2r::bethesda

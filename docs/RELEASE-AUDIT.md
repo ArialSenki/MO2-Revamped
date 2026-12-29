@@ -1,6 +1,53 @@
 # Release audit
 
-This page records historical test runs. Check [release history](../HISTORY.md), [beta 21 notes](GITHUB-RELEASE-1.1.0-beta.21.md) and [reports by build](KNOWN-ISSUES.md) for later releases.
+## MO2 Revamped 2.0.0 for Windows x64
+
+[Release history](../HISTORY.md) · [Earlier reports](KNOWN-ISSUES.md) · [Changes from RC.7](Windows-2.0.0.md) · [Español](Windows-2.0.0.es.md)
+
+The Windows installer is unsigned. The ZIP for Nexus contains the same EXE
+and checksum file as the GitHub download.
+
+| Artifact | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| MO2-Revamped-Setup-2.0.0.exe | 277,576,192 | `8B2DB6A49861574F7D3C149E5AF59224857BBDAB99CD49DBEBE53C0A7722FEBB` |
+| MO2-Revamped-2.0.0-Windows-x64.zip | 277,576,545 | `BE44F500F3E61C7C411BB15A13518B2A91DB8B7B8F1A15D46A1AE8C07E4AB187` |
+
+### Windows checks
+
+- Updated an existing Windows x64 installation from RC.7 using elevated
+  silent setup. Removed a second test installation with `/keepdata`.
+  Both returned 0. One registered installation remained. The Start menu
+  shortcut and the Nexus link handler pointed to it. All 1,807 manifest
+  files matched their checksums after the game closed.
+- The full package contains 1,807 files and the isolated package contains
+  1,521. Both manifests passed file checks before distribution.
+- In Windows Sandbox, the full and isolated editions each completed
+  RC.7 → 2.0.0 → restore RC.7 → update to 2.0.0 → uninstall with
+  `/keepdata`. All 362 checks passed. Both restores finished without
+  warnings. The tests covered the installation inventory, registration,
+  protected uninstaller, local edits, test mods, profile order and synthetic
+  saves. All 14 processes returned 0.
+- The guest ran as SYSTEM in a noninteractive session with local x86 and
+  x64 redistributables. It called the installer's restore backend directly.
+  The graphical Restore button was outside the scope of this test.
+- Started Skyrim Special Edition from the updated installation. A new game
+  reached the opening cart scene with no user mods. Steam recorded exit
+  code 0. MO2 stayed open and the test left no new saves.
+- Downloaded SkyUI for Skyrim Special Edition once using an already linked
+  Nexus account and a temporary queue in a copy of the installed program.
+  The complete archive matched its expected digest. There were no partial
+  downloads. The test did not install the mod.
+- Compared 126 installer layouts in Spanish, French and German and tested
+  text positioning in 112 combinations of controls, themes and scales.
+  These were offscreen Qt checks on Windows.
+
+### Scope
+
+The game test covered the introduction. It did not cover saving and reloading,
+a long modded session or every supported game. The Nexus test did not cover
+linking a new account or following a browser download link. Windows 10, online
+runtime installation and mixed-DPI displays remain unverified in this round.
+Older results below apply to the versions they name.
 
 ## Pre-release candidate — November 5, 2026 (v1.1.0-beta.3)
 

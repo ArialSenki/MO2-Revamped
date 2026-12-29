@@ -143,6 +143,7 @@ class InstanceManager
 public:
   QString root;
   QStringList global;
+  QStringList portable;
   QStringList switched;
   static InstanceManager& singleton()
   {
@@ -154,6 +155,10 @@ public:
   std::vector<QString> globalInstancePaths() const
   {
     return std::vector<QString>(global.begin(), global.end());
+  }
+  std::vector<QString> portableInstancePaths() const
+  {
+    return std::vector<QString>(portable.begin(), portable.end());
   }
   void setCurrentInstance(const Instance& i) { switched << i.directory; }
 };
@@ -219,6 +224,7 @@ public:
     ini.setValue("selected_profile", QByteArray("Default"));
     ini.setValue("Settings/base_directory", c.paths.base);
     ini.sync();
+    InstanceManager::singleton().global << c.dataPath;
     return true;
   }
 };

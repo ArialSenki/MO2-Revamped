@@ -240,6 +240,15 @@ public:
 
   bool done() const { return steps.empty() && unexpected == 0; }
 
+  void beforeLastAnswer(const std::function<void()>& change)
+  {
+    auto answer  = std::move(steps.back());
+    steps.back() = [change, answer](QWidget* w) {
+      change();
+      answer(w);
+    };
+  }
+
 private:
   QTimer m_timer;
   QPointer<QWidget> m_last;
@@ -271,6 +280,7 @@ struct Rig
     SaveTextAsDialog::text.clear();
     SaveTextAsDialog::throws = false;
     FileDialogMemory::next.clear();
+    FileDialogMemory::whilePicking = {};
     GlobalSettings::credentials  = false;
     GlobalSettings::hideQuestion = false;
     NexusInterface::instance().manager.signedIn = false;
@@ -355,8 +365,10 @@ void testInstall()
   // from a file: at the mod's priority, at the end of the separator's section
   r.actions->installMod("x.zip");
   r.actions->installMod("x.zip", r.at(2));
+  CHECK(r.core.lastSection.isEmpty());
   r.actions->installMod("x.zip", r.at(1));  // separator "one": before "two"
   r.actions->installMod("x.zip", r.at(3));  // the last separator: the end
+  CHECK(r.core.lastSection == QStringList{"two_separator", "asc"});
   CHECK(calls == N{"install x.zip -1 0 - ", "install x.zip 2 0 - ",
                    "install x.zip 3 0 - ", "install x.zip -1 0 - "});
   calls.clear();
@@ -383,6 +395,16 @@ void testInstall()
   r.view->order          = Qt::AscendingOrder;
   r.actions->installMod("", r.at(2));
   CHECK(calls == N{"installArchives a.7z,b.zip,C.zip 2"});
+  calls.clear();
+  FileDialogMemory::next = {"two.zip", "one.zip"};
+  r.actions->installMod("", r.at(1));
+  CHECK(calls == N{"installArchives one.zip,two.zip 3"});
+  calls.clear();
+  r.view->order = Qt::DescendingOrder;
+  FileDialogMemory::next = {"two.zip", "one.zip"};
+  r.actions->installMod("", r.at(3));
+  CHECK(r.core.lastSection == QStringList{"two_separator", "desc"});
+  CHECK(calls == N{"installArchives one.zip,two.zip 2"});
 
   // a failure is shown
   r.core.installThrows = true;
@@ -390,6 +412,95 @@ void testInstall()
   r.actions->installMod("x.zip");
   CHECK(script.done());
   CHECK(!script.texts.isEmpty() && script.texts.last() == "install broke");
+}
+
+void testInsertDuringRefresh()
+{
+  const auto stopped = [](const Script& script) {
+    CHECK(script.done());
+    CHECK(script.texts == N{"The mod list changed. Select the destination again."});
+    CHECK(calls.isEmpty());
+  };
+  // An IPC refresh resets the model while the archive picker is open.
+  // Both the old and new rows have a valid priority.
+  {
+    Rig r;
+    r.add("A");
+    r.add("B");
+    Script script;
+    FileDialogMemory::next = {"pick.zip"};
+    FileDialogMemory::whilePicking = [&] {
+      std::swap(ModInfo::all[0], ModInfo::all[1]);
+      r.core.list.resetRows();
+    };
+    script.press(QMessageBox::Ok);
+    r.actions->installMod("", r.at(1));
+    stopped(script);
+  }
+  // A cancelled choice stays silent. The global command has no target to lose.
+  {
+    Rig r;
+    r.add("A");
+    Script script;
+    FileDialogMemory::whilePicking = [&] { r.core.list.resetRows(); };
+    r.actions->installMod("", r.at(0));
+    CHECK(calls.isEmpty());
+    FileDialogMemory::next = {"global.zip"};
+    r.actions->installMod();
+    CHECK(calls == N{"installArchives global.zip -1"});
+    CHECK(script.done());
+  }
+  // A reset alone invalidates the row, even if the same mod object survived it.
+  {
+    Rig r;
+    r.add("A");
+    Script script;
+    script.name("Mine");
+    script.beforeLastAnswer([&] { r.core.list.resetRows(); });
+    script.press(QMessageBox::Ok);
+    r.actions->createEmptyMod(r.at(0));
+    stopped(script);
+    CHECK(!QDir(g_root + "/mods/Mine").exists());
+  }
+  // The same index can also point at another mod without a model reset.
+  {
+    Rig r;
+    r.add("A");
+    r.add("B");
+    Script script;
+    script.name("Mine");
+    script.beforeLastAnswer([] { std::swap(ModInfo::all[0], ModInfo::all[1]); });
+    script.press(QMessageBox::Ok);
+    r.actions->createEmptyMod(r.at(1));
+    stopped(script);
+  }
+  // Renaming in place during the second dialog must not save a new color.
+  {
+    Rig r;
+    auto mod = r.add("A");
+    auto& colors = r.core.m_settings.m_colors;
+    colors.mode = ColorSettings::NewSeparatorColor::Choose;
+    colors.previous = QColor(1, 2, 3);
+    Script script;
+    script.name("Section");
+    script.color(QColor(4, 5, 6));
+    script.beforeLastAnswer([&] { mod->m_name = "Renamed"; });
+    script.press(QMessageBox::Ok);
+    r.actions->createSeparator(r.at(0));
+    stopped(script);
+    CHECK(colors.previous == QColor(1, 2, 3));
+    CHECK(!QDir(g_root + "/mods/Section_separator").exists());
+  }
+  {
+    Rig r;
+    r.add("A");
+    Script script;
+    script.name("Section");
+    script.beforeLastAnswer([&] { r.view->order = Qt::DescendingOrder; });
+    script.press(QMessageBox::Ok);
+    r.actions->createSeparator(r.at(0));
+    stopped(script);
+  }
 }
 
 void testCreateMod()
@@ -754,6 +865,28 @@ void testCategories()
   CHECK(r.called("notify").isEmpty());
 }
 
+void testCategoriesOfAll()
+{
+  Rig r;
+  GlobalSettings::hideQuestion      = true;
+  CategoryFactory::instance().nexus = {{5, 1}};
+  r.add("A")->m_nexusCategory = 5;
+  // every mod has one: nothing more to say
+  calls.clear();
+  r.actions->assignCategories();
+  CHECK(calls == N{"notify 0-0"});
+
+  // many without one: the first five by name, and how many more
+  for (const char* name : {"J", "I", "H", "G", "F", "E"}) {
+    r.add(name);
+  }
+  calls.clear();
+  r.actions->assignCategories();
+  CHECK(calls.size() == 2 &&
+        calls.last().contains(
+            "6 mod(s) have no Nexus category saved: E, F, G, H, I and 1 more."));
+}
+
 void testSetCategories()
 {
   Rig r;
@@ -1088,12 +1221,12 @@ void testReinstall()
   auto a = r.add("A");
   Script script;
 
-  script.press(QMessageBox::Ok);
+  script.press(QMessageBox::Cancel);
   r.actions->reinstallMod(r.at(0));
   CHECK(!script.texts.isEmpty() && script.texts.last().contains("doesn't know"));
 
   a->m_installationFile = "a.zip";
-  script.press(QMessageBox::Ok);
+  script.press(QMessageBox::Cancel);
   r.actions->reinstallMod(r.at(0));
   CHECK(!script.texts.isEmpty() && script.texts.last().contains("no longer"));
   CHECK(calls.isEmpty());
@@ -1112,6 +1245,76 @@ void testReinstall()
   QFile::remove(g_root + "/elsewhere/a.zip");
   r.actions->reinstallMod(r.at(0));
   CHECK(calls == N{"install " + g_root + "/downloads/a.zip -1 1 A A"});
+  calls.clear();
+  auto& dl = r.core.downloads;
+  const auto path = g_root + "/shared/renamed.7z";
+  const auto other = g_root + "/shared/other.7z";
+  kit::write(path);
+  kit::write(other);
+  a->m_nexusId = 42;
+  a->m_installationFile.clear();
+  a->ids = {{42, 7}};
+  dl.files = {{other, "skyrimse", 42, 8}, {path, "SkyrimSE", 42, 7, DownloadManager::STATE_INSTALLED}};
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls == N{"install " + path + " -1 1 A A"});
+  calls.clear();
+  a->m_installationFile = "old-folder/old.7z";
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls == N{"install " + path + " -1 1 A A"});
+  calls.clear();
+  // A different file on the same page now occupies the old path.
+  const auto old = g_root + "/downloads/a.zip";
+  a->m_installationFile = "a.zip";
+  dl.files[0].path = old;
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls == N{"install " + path + " -1 1 A A"});
+  calls.clear();
+  dl.files[1].state = DownloadManager::STATE_PAUSED;
+  script.press(QMessageBox::Cancel);
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls.isEmpty());
+  a->m_installationFile = old;
+  dl.files[0].fileID = 7;
+  dl.files[0].gameName = "fallout4";
+  script.press(QMessageBox::Cancel);
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls.isEmpty());
+  dl.files[0].gameName = "skyrimse";
+  dl.files[0].state = DownloadManager::STATE_PAUSED;
+  script.press(QMessageBox::Cancel);
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls.isEmpty());
+  dl.files[0].state = DownloadManager::STATE_READY;
+  dl.files[1].state = DownloadManager::STATE_READY;
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls == N{"install " + old + " -1 1 A A"});
+  calls.clear();
+  a->m_installationFile = "old-folder/old.7z";
+  dl.files[0].path = other;
+  dl.files[0].fileID = 7;
+  script.press(QMessageBox::Cancel);
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls.isEmpty());
+  dl.files[0].gameName = "fallout4";
+  dl.files[1].state = DownloadManager::STATE_PAUSED;
+  script.press(QMessageBox::Cancel);
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls.isEmpty());
+  dl.files[1].state = DownloadManager::STATE_READY;
+  a->ids.clear();
+  a->m_installationFile = "old-folder/RENAMED.7z";
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls == N{"install " + path + " -1 1 A A"});
+  calls.clear();
+  a->m_installationFile.clear();
+  script.press(QMessageBox::Open);
+  FileDialogMemory::next.clear();
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls.isEmpty());
+  script.press(QMessageBox::Open);
+  FileDialogMemory::next = {other};
+  r.actions->reinstallMod(r.at(0));
+  CHECK(calls == N{"install " + other + " -1 1 A A"});
   CHECK(script.done());
 }
 
@@ -2121,11 +2324,13 @@ int main(int argc, char** argv)
   kit::captureLog("modlistactions_test");
 
   testInstall();
+  testInsertDuringRefresh();
   testCreateMod();
   testCreateSeparator();
   testEnableAll();
   testUpdates();
   testCategories();
+  testCategoriesOfAll();
   testSetCategories();
   testSorting();
   testRename();

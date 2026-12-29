@@ -38,10 +38,13 @@ from ..basic_features.basic_save_game_info import (
     format_date,
 )
 from ..basic_game import BasicGame
+from .cyberpunk2077 import deploy
 from .cyberpunk2077.content import CyberpunkModDataContent
 from .cyberpunk2077.layout import CyberpunkModDataChecker
 from .cyberpunk2077.util import (
     local_app_data_folder,
+    local_saves,
+    local_settings,
     log_critical,
     log_info,
     log_warning,
@@ -400,6 +403,49 @@ class Cyberpunk2077Game(BasicGame):
             log_warning(f"Cyberpunk 2077: forced loads not set: {error}")
         return loads
 
+    # the real deployment
+
+    def deploymentTargets(self, profile_path: str):
+        """What MO2 Revamped puts in the game folder for a start when the
+        instance uses a real deployment (cyberpunk2077/deploy.py). Without a
+        profile it is only asked whether the game supports one. None: this
+        start keeps the VFS."""
+        if not profile_path:
+            return deploy.support()
+        if not self.isInstalled():
+            return None
+        profile = Path(profile_path)
+        if reason := deploy.vfs_reason(local_saves(profile)):
+            deploy.tell_once(reason)
+            return None
+        settings = self._profile_settings(profile)
+        return deploy.targets(
+            self._game_path(),
+            Path(self.documentsDirectory().absolutePath()),
+            self._active_mod_paths(profile),
+            self._overwrite(),
+            settings,
+        )
+
+    def _profile_settings(self, profile: Path) -> Path | None:
+        """The profile's own UserSettings.json for a deployment, with what
+        the game changed in it last time taken back first; None when the
+        profile uses the game's."""
+        if not local_settings(profile):
+            return None
+        settings = profile / deploy.SETTINGS_FILE
+        if deploy.take_back_settings(self._deploy_state(), settings):
+            log_info("Cyberpunk 2077: the game settings it changed last time are the profile's now")
+        # with a deployment in place, the game's folder has some profile's
+        elif not deploy.in_place(self._deploy_state()) and deploy.fill_empty_settings(
+            Path(self.documentsDirectory().absolutePath()), settings
+        ):
+            log_info("Cyberpunk 2077: the profile's empty game settings start as a copy of the game's")
+        return settings if settings.is_file() else None
+
+    def _deploy_state(self) -> Path:
+        return deploy.state_dir(Path(self._organizer.basePath()), self.gameShortName())
+
     # paths
 
     def _game_path(self) -> Path:
@@ -411,9 +457,13 @@ class Cyberpunk2077Game(BasicGame):
     def _overwrite(self) -> Path:
         return Path(self._organizer.overwritePath())
 
-    def _active_mod_paths(self) -> list[Path]:
-        """The active mods' folders, lowest priority first."""
+    def _active_mod_paths(self, profile: Path | None = None) -> list[Path]:
+        """The active mods' folders, lowest priority first: the current
+        profile's, or those of the profile given (a start with another
+        profile, from its modlist.txt)."""
         mods_path = Path(self._organizer.modsPath())
+        if profile is not None and not _same_path(profile, Path(self._organizer.profilePath())):
+            return _profile_mod_paths(profile, mods_path)
         mod_list = self._organizer.modList()
         paths = []
         for name in mod_list.allModsByProfilePriority():
@@ -442,8 +492,15 @@ class Cyberpunk2077Game(BasicGame):
         redmod = self._redmod_path()
         if _same_path(app_path, redmod):
             return self._manual_redmod_deploy(app_path_str, wd, args)
-        # the game's caches go to Overwrite before anything writes them
-        self._map_cache_files()
+        # with a real deployment still in place the game folder's caches are
+        # the mods', not the game's own
+        if not deploy.in_place(self._deploy_state()):
+            deploy.prune_replaced(self._deploy_state())
+            # on the VFS too the game reads the profile's own settings: with
+            # what it changed in them on a deployment
+            self._profile_settings(Path(self._organizer.profilePath()))
+            # the game's caches go to Overwrite before anything writes them
+            self._map_cache_files()
         is_game = _same_path(app_path, self._game_path() / self.binaryName())
         if is_game and "-modded" in args and self._get_setting("auto_deploy_redmod"):
             if not self._auto_redmod_deploy():
@@ -682,15 +739,24 @@ class Cyberpunk2077Game(BasicGame):
         import filecmp
 
         game_file = data_path / file
-        mapped = self._organizer.findFiles(file.parent.as_posix(), file.name)
-        if not mapped:
+
+        def served(name: str) -> Path | None:
+            # Overwrite wins over every mod, and is looked at on disk: what a
+            # real deployment gave back may not be in MO2's tree yet
+            own = self._overwrite() / file.parent / name
+            if own.is_file():
+                return own
+            found = self._organizer.findFiles(file.parent.as_posix(), name)
+            return Path(found[0]) if found else None
+
+        mapped_file = served(file.name)
+        if mapped_file is None:
             return False
-        mapped_file = Path(mapped[0])
         try:
             if game_file.samefile(mapped_file) or filecmp.cmp(game_file, mapped_file):
                 return False
-            backups = self._organizer.findFiles(file.parent.as_posix(), f"{file.name}.bk")
-            return not (backups and filecmp.cmp(game_file, backups[0]))
+            backup = served(f"{file.name}.bk")
+            return not (backup is not None and filecmp.cmp(game_file, backup))
         except OSError:
             return False
 
@@ -698,9 +764,12 @@ class Cyberpunk2077Game(BasicGame):
         """The cache files the VFS serves from the game folder itself."""
         for file in self._organizer.findFiles("r6/cache", "*"):
             try:
-                yield Path(file).absolute().relative_to(data_path)
+                relative = Path(file).absolute().relative_to(data_path)
             except ValueError:
                 continue
+            # (MO2's tree may be from while a real deployment was in place)
+            if (data_path / relative).is_file() and not (self._overwrite() / relative).exists():
+                yield relative
 
     # Root Builder
 
@@ -732,3 +801,18 @@ class Cyberpunk2077Game(BasicGame):
 
 def _same_path(a: Path, b: Path) -> bool:
     return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def _profile_mod_paths(profile: Path, mods_path: Path) -> list[Path]:
+    """The enabled mods of a profile's modlist.txt (highest priority first in
+    the file), lowest priority first; separators and foreign mods left out."""
+    try:
+        lines = (profile / "modlist.txt").read_bytes().decode("utf-8-sig", "replace").splitlines()
+    except OSError:
+        return []
+    names = [line[1:].strip() for line in lines if line.startswith("+")]
+    return [
+        mods_path / name
+        for name in reversed(names)
+        if name and not name.casefold().endswith("_separator") and (mods_path / name).is_dir()
+    ]

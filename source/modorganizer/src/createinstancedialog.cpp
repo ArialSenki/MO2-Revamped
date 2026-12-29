@@ -9,6 +9,7 @@
 #include "shared/util.h"
 #include "createinstancedialogui.h"
 #include "envshortcut.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "fluentmotion.h"
 #include "fluentswitch.h"
 #include "gameiconutils.h"
@@ -301,9 +302,17 @@ CreateInstanceDialog::CreateInstanceDialog(const PluginContainer& pc, Settings* 
   using namespace cid;
 
   ui->setupUi(this);
-  // one size on every step, about the original wizard's, so the window
-  // doesn't jump between steps; a page taller than the card scrolls
-  setFixedSize(804, 640);
+  // DialogPlacement fits the initial size to the owner's work area and
+  // native frame. Leave it resizable when moving to a smaller monitor.
+  // Only the page scrolls, so navigation stays in the layout.
+  if (mo2r::wine::nativeWine()) {
+    // Tiling compositors can assign a different client area via XWayland.
+    // Keep the initial size but let the layout follow subsequent resizes.
+    setMinimumSize(420, 320);
+    setStyleSheet(styleSheet() + mo2r::wine::wizardText(
+        palette().color(QPalette::Window).lightness() < 128));
+  }
+  resize(804, 640);
   // the Elden Ring plugin leaves the size to the wizard
   setProperty("mo2RevampedFitsPages", true);
   m_originalNext = ui->next->text();
@@ -807,7 +816,9 @@ void CreateInstanceDialog::selectPage(std::size_t i)
 
   // the page is set up before it is painted: it never shows the state it had
   // from another path through the wizard
-  const QPixmap before = ui->pages->isVisible() ? ui->pages->grab() : QPixmap();
+  const bool animate = FluentMotion::enabled() && ui->pages->isVisible() &&
+                       ui->pages->currentIndex() != static_cast<int>(i);
+  const QPixmap before = animate ? ui->pages->grab() : QPixmap();
   setUpdatesEnabled(false);
 
   ui->pages->setCurrentIndex(static_cast<int>(i));

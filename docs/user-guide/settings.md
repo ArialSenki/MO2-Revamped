@@ -80,6 +80,11 @@ The animation level applies when you press **OK**.
 **Toolbar icon size** (Small, Medium, Large), **Toolbar button style** (Icons
 only, Text only, Icons and text), **Show status bar** and **Show log panel**.
 
+Turn on **All mods** for actions such as checking for updates and assigning
+categories. **Add to list** inserts a mod or separator at the selected row.
+Sort by priority and select a single mod or separator first. Each instance
+remembers both choices independently. Both menus start hidden.
+
 ### Highlight colors
 
 **Mod and plugin highlight colors** sets the conflict colors; **Restore default
@@ -102,9 +107,9 @@ All directories must be writable.
 
 ## Nexus
 
-- **Enter API key manually** connects your account in beta 21. Browser
-  sign-in is unavailable in this build. **Disconnect from Nexus** removes
-  the connection.
+- Use **Enter API key manually** to link your account. Browser sign-in is
+  unavailable in this build. **Disconnect from Nexus** removes the connection.
+- The linked account and its **API request usage** (daily and hourly).
 - **Register MO2 for Nexus download links** makes the **Mod manager download**
   buttons on Nexus send files to this MO2.
 - Endorsement and tracked-mod actions, Nexus category mappings, the API request
@@ -139,6 +144,9 @@ Settings for problem cases:
 
 - **Keep core game files enabled**, **Check archive contents for conflicts
   (experimental)** and **Keep MO2 locked while a program runs**.
+- **Put the mods in the game's folders for real** (Baldur's Gate 3, on by
+  default; Cyberpunk 2077, off by default). Off, the game starts on MO2's
+  virtual file system instead.
 - Steam launch settings (user name and App ID override) for games that need
   Steam to start.
 - **Use offline mode**, **Use system HTTP proxy** and **Use custom browser**.

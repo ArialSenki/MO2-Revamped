@@ -83,20 +83,9 @@ public:
    */
   EErrorCode read(const std::filesystem::path& fileName, bool testHashes);
   /**
-   * write the archive to disc
-   * @param fileName name of the file to write to
-   * @return ERROR_NONE on success or an error code
-   */
-  EErrorCode write(const std::filesystem::path& fileName);
-  /**
    * @brief close the archive
    */
   void close();
-  /**
-   * change the archive type
-   * @param type new archive type
-   */
-  void setType(ArchiveType type) { m_Type = type; }
   /**
    * @return type of the archive (supported game)
    */
@@ -106,15 +95,6 @@ public:
    * @return descriptor of the root folder
    */
   Folder::Ptr getRoot() { return m_RootFolder; }
-  /**
-   * extract a file from the archive
-   * @param file descriptor of the file to extract
-   * @param outputDirectory name of the directory to extract to.
-   *                        may be absolute or relative
-   * @return ERROR_NONE on success or an error code
-   */
-  EErrorCode extract(File::Ptr file,
-                     const std::filesystem::path& outputDirectory) const;
   /**
    * @return archive flags
    */
@@ -139,16 +119,6 @@ public:
    * @return true if the file is compressed, false otherwise
    */
   bool compressed(const File::Ptr& file) const;
-  /**
-   * create a new file to be placed in this archive. The new file is NOT
-   * added to a folder, use BSA::Folder::addFile for that
-   * @param name name of the file to be used inside the archive
-   * @param sourceName filename path to the file to add
-   * @param compressed true if the file should be compressed (not supported yet!)
-   * @return pointer to the new file
-   */
-  File::Ptr createFile(const std::string& name, const std::filesystem::path& sourceName,
-                       bool compressed);
 
 private:
   struct Header
@@ -183,12 +153,7 @@ private:
                                                        EErrorCode& result,
                                                        BSAULong& outSize);
 
-  BSAULong typeToID(ArchiveType type);
-
   Folder readFolderRecord(std::fstream& file);
-
-  //  EErrorCode extractDirect(const File &fileInfo, std::ofstream &outFile);
-  //  EErrorCode extractCompressed(const File &fileInfo, std::ofstream &outFile);
 
   bool defaultCompressed() const { return m_ArchiveFlags & FLAG_DEFAULTCOMPRESSED; }
   // starting with FO3 the bsa may prefix the file name to the file blob if archive flag
@@ -198,21 +163,11 @@ private:
     return (m_Type != TYPE_OBLIVION) && ((m_ArchiveFlags & FLAG_NAMEPREFIXED) != 0);
   }
 
-  BSAULong countFiles() const;
-
-  BSAULong determineFileFlags(const std::vector<std::string>& fileList) const;
-
-  void writeHeader(std::fstream& outfile, BSAULong fileFlags, BSAULong numFolders,
-                   BSAULong folderNamesLength, BSAULong fileNamesLength);
-
   DirectX::DDS_HEADER getDDSHeader(File::Ptr file,
                                    DirectX::DDS_HEADER_DXT10& DX10Header,
                                    bool& isDX10) const;
   void getDX10Header(DirectX::DDS_HEADER_DXT10& DX10Header, File::Ptr file,
                      DirectX::DDS_HEADER DDSHeader) const;
-
-  EErrorCode extractDirect(File::Ptr file, std::ofstream& outFile) const;
-  EErrorCode extractCompressed(File::Ptr file, std::ofstream& outFile) const;
 
   void createFolders(const std::filesystem::path& targetDirectory, Folder::Ptr folder);
 

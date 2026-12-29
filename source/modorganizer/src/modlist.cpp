@@ -563,8 +563,12 @@ bool ModList::renameMod(int index, const QString& newName)
 
   QString oldName = modInfo->name();
   if (nameFixed != oldName) {
-    // before we rename, ensure there is no scheduled asynchronous to rewrite
-    m_Host.cancelModlistWrite();
+    // MO2 Revamped: changes still waiting are saved first; the list is read back from
+    // disk after the rename, which lost them. Without them saved it isn't renamed: the
+    // indexes change, and a later write would give the states to other mods
+    if (!m_Host.writeModlistNow(true)) {
+      return false;
+    }
 
     // MO2 Revamped: a failed rename is no longer reported as done
     const bool renamed = modInfo->setName(nameFixed);
@@ -579,8 +583,6 @@ bool ModList::renameMod(int index, const QString& newName)
     notifyChange(-1);
 
     if (!renamed) {
-      // the write cancelled above
-      m_Host.writeModlist();
       m_Host.showMessage(
           tr("\"%1\" couldn't be renamed. Close programs using its files and try "
              "again.")
@@ -773,6 +775,36 @@ QMimeData* ModList::mimeData(const QModelIndexList& indexes) const
   return result;
 }
 
+bool ModList::applyPriorityBatch(const std::vector<unsigned int>& indices,
+                                 const std::function<bool()>& commit)
+{
+  if (!m_Host.hasProfile() || indices.empty()) {
+    return false;
+  }
+  QModelIndexList changed;
+  std::vector<int> before;
+  for (auto id : indices) {
+    if (id >= ModInfo::getNumMods()) {
+      return false;
+    }
+    changed.append(index(id, 0));
+    before.push_back(m_Host.modPriority(id));
+  }
+  {
+    emit layoutAboutToBeChanged();
+    auto finish = qScopeGuard([this] { emit layoutChanged(); });
+    if (!commit()) {
+      return false;
+    }
+  }
+  emit modPrioritiesChanged(changed);
+  for (size_t i = 0; i < indices.size(); ++i) {
+    const auto id = indices[i];
+    m_ModMoved(ModInfo::getByIndex(id)->name(), before[i], m_Host.modPriority(id));
+  }
+  return true;
+}
+
 void ModList::changeModPriority(std::vector<int> sourceIndices, int newPriority)
 {
   if (!m_Host.hasProfile())
@@ -802,10 +834,16 @@ void ModList::changeModPriority(int sourceIndex, int newPriority)
     return;
   emit layoutAboutToBeChanged();
 
-  m_Host.setModPriority(sourceIndex, newPriority);
+  const bool moved = m_Host.setModPriority(sourceIndex, newPriority);
 
   emit layoutChanged();
   emit modPrioritiesChanged({index(sourceIndex, 0)});
+  // Install inside a separator starts with a new mod at the end of the list.
+  // Persist the move before returning to the installer or starting the next
+  // archive. The priority listeners above can also schedule a delayed write.
+  if (moved) {
+    m_Host.writeModlistNow(true);
+  }
 }
 
 bool ModList::modInfoAboutToChange(ModInfo::Ptr info)
@@ -834,12 +872,6 @@ void ModList::modInfoChanged(ModInfo::Ptr info)
     log::error("modInfoChanged not called after modInfoAboutToChange");
   }
   m_ChangeInfo.name = QString();
-}
-
-void ModList::disconnectSlots()
-{
-  m_ModMoved.disconnect_all_slots();
-  m_ModStateChanged.disconnect_all_slots();
 }
 
 int ModList::timeElapsedSinceLastChecked() const
@@ -1292,7 +1324,9 @@ std::optional<bool> ModList::deleteAndForget(unsigned int index,
     wasEnabled = m_Host.modEnabled(index);
     // changes still waiting are saved first: the list on disk is what the other
     // mods are read back from
-    m_Host.writeModlistNow(true);
+    if (!m_Host.writeModlistNow(true)) {
+      return std::nullopt;
+    }
     // off while its folder goes, so its files leave the structure
     m_Host.setModEnabled(index, false);
     m_Host.cancelModlistWrite();
@@ -1422,7 +1456,9 @@ void ModList::removeModsForce(const QStringList& names)
 
   // changes still waiting are saved first: the list on disk is what the mods that
   // stay are read back from
-  m_Host.writeModlistNow(true);
+  if (!m_Host.writeModlistNow(true)) {
+    return;
+  }
   m_Host.setModsEnabled({}, toDisable);
   m_Host.cancelModlistWrite();
 
@@ -1501,7 +1537,9 @@ void ModList::removeModsForce(const QStringList& names)
 
 bool ModList::removeRows(int row, int count, const QModelIndex& parent)
 {
-  if (static_cast<unsigned int>(row) >= ModInfo::getNumMods()) {
+  const auto size = ModInfo::getNumMods();
+  if (row < 0 || count <= 0 || static_cast<unsigned int>(row) >= size ||
+      static_cast<unsigned int>(count) > size - static_cast<unsigned int>(row)) {
     return false;
   }
   if (!m_Host.hasProfile()) {
@@ -1560,7 +1598,7 @@ bool ModList::removeRows(int row, int count, const QModelIndex& parent)
     }
 
     // MO2 Revamped: No is the default, so Enter doesn't remove the mod
-    if (m_Host.askRemove(getDisplayName(modInfo))) {
+    if (m_Host.askRemove(getDisplayName(modInfo), count == 1)) {
       // removeRowForce() disables it, and enables it again if it can't go
       removeRowForce(static_cast<int>(ModInfo::getIndex(name)), parent);
     }

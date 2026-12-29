@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import time
 import urllib.error
 import zipfile
 from pathlib import Path
@@ -68,6 +69,18 @@ class ParseTest(PluginBase):
         entries = lists.read_order_file(self.write("export.json", "\ufeff" + json.dumps(mods)))
         self.assertEqual(len(entries), 1)
         self.assertEqual((entries[0].pak, entries[0].folder, entries[0].version64), ("A.pak", "A_f", 36028797018963968))
+
+    def test_text_export_of_paks_with_parentheses(self):
+        entries = lists.parse_text(
+            "0. Mod A (Mod A (1).pak) https://x/y\n1. Mod (v2) (B (x) (y).pak)\n2. Odd (one (C.pak)\n"
+        )
+        self.assertEqual([(e.name, e.pak) for e in entries],
+                         [("Mod A", "Mod A (1).pak"), ("Mod (v2)", "B (x) (y).pak"), ("Odd (one", "C.pak")])
+        self.assertEqual(entries[0].urls, ["https://x/y"])
+        for text in ("(a)" * 5000, "(" * 10000, "(a(b)" * 3000):  # a long line that isn't one is quick
+            start = time.perf_counter()
+            self.assertEqual(lists.parse_text("0. " + text), [])
+            self.assertLess(time.perf_counter() - start, 2)
 
     def test_text_export(self):
         text = (

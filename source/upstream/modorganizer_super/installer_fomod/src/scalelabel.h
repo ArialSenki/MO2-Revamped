@@ -13,7 +13,6 @@ public:
   explicit ScaleLabel(QWidget* parent = nullptr);
 
   void setScalableResource(const QString& path);
-  void setStatic(bool isStatic);
 signals:
 
 public slots:
@@ -28,7 +27,6 @@ private:
   // the pictures this label read, cost in kilobytes
   QCache<QString, QImage> m_Cache{96 * 1024};
   QSize m_OriginalMovieSize;
-  bool m_isStatic = false;
 };
 
 #endif  // SCALELABEL_H

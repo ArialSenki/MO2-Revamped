@@ -1,4 +1,5 @@
 #include "modlistviewactions.h"
+#include "reinstallarchive.h"
 #include "revampedtheme.h"
 
 #include <map>
@@ -15,6 +16,8 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPersistentModelIndex>
+#include <QPointer>
 #include <QPushButton>
 #include <QColorDialog>
 #include <QCoreApplication>
@@ -66,6 +69,41 @@ namespace {
 QString cancelText()
 {
   return QCoreApplication::translate("QPlatformTheme", "Cancel");
+}
+
+// A modal dialog still processes refresh requests from another MO2 process.
+// After a reset, the same row number may identify a different mod.
+auto checkInsertTarget(ModListView* view, const QModelIndex& index)
+{
+  const QPointer<ModListView> owner(view);
+  const QPersistentModelIndex target(index);
+  const auto column = view->sortColumn();
+  const auto order  = view->sortOrder();
+  const auto role   = index.data(ModList::IndexRole);
+  bool ok           = false;
+  const auto id     = role.toUInt(&ok);
+  const auto mod    = ok && id < ModInfo::getNumMods() ? ModInfo::getByIndex(id)
+                                                       : ModInfo::Ptr();
+  const auto original = mod.toWeakRef();
+  const auto name     = mod ? mod->internalName() : QString();
+  return [=] {
+    if (!owner) {
+      return false;
+    }
+    if (!index.isValid()) {
+      return true;  // A global action has no destination row.
+    }
+    const auto current = original.toStrongRef();
+    if (current && target.isValid() && target == index &&
+        owner->sortColumn() == column && owner->sortOrder() == order &&
+        id < ModInfo::getNumMods() && target.data(ModList::IndexRole) == role &&
+        ModInfo::getByIndex(id) == current && current->internalName() == name) {
+      return true;
+    }
+    reportError(ModListViewActions::tr(
+        "The mod list changed. Select the destination again."));
+    return false;
+  };
 }
 
 QString promptForModListName(QWidget* parent, const QString& windowTitle,
@@ -280,9 +318,18 @@ void ModListViewActions::installMod(const QString& archivePath,
                                     const QModelIndex& index) const
 {
   try {
+    QStringList section;
+    const auto row = index.data(ModList::IndexRole);
+    if (row.isValid() && m_view->sortColumn() == ModList::COL_PRIORITY) {
+      auto target = ModInfo::getByIndex(row.toInt());
+      if (target->isSeparator()) {
+        section = {target->internalName(),
+                   m_view->sortOrder() == Qt::AscendingOrder ? "asc" : "desc"};
+      }
+    }
     if (!archivePath.isEmpty()) {
-      m_core.installMod(archivePath, findInstallPriority(index), false, nullptr,
-                        QString());
+      m_core.installArchive(archivePath, findInstallPriority(index), false, nullptr,
+                            QString(), section);
       return;
     }
 
@@ -293,18 +340,19 @@ void ModListViewActions::installMod(const QString& archivePath,
 
     // MO2 Revamped: several archives can be chosen; they install one after
     // another, in the order shown
+    const auto canInsert = checkInsertTarget(m_view, index);
     QStringList paths = FileDialogMemory::getOpenFileNames(
         "installMod", m_parent, tr("Choose Mod"),
         QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
         tr("Mod Archive").append(QString(" (%1)").arg(extensions.join(" "))), QSize(),
         true);
-    if (paths.isEmpty()) {
+    if (paths.isEmpty() || !canInsert()) {
       return;
     }
     // the dialog gives them in the order they were clicked; by name reads
     // as the folder showed them
     paths.sort(Qt::CaseInsensitive);
-    m_core.installArchives(paths, findInstallPriority(index));
+    m_core.installArchives(paths, findInstallPriority(index), section);
   } catch (const std::exception& e) {
     reportError(e.what());
   }
@@ -312,6 +360,7 @@ void ModListViewActions::installMod(const QString& archivePath,
 
 void ModListViewActions::createEmptyMod(const QModelIndex& index) const
 {
+  const auto canInsert = checkInsertTarget(m_view, index);
   GuessedValue<QString> name;
   name.setFilter(&fixDirectoryName);
 
@@ -324,7 +373,7 @@ void ModListViewActions::createEmptyMod(const QModelIndex& index) const
                     tr("Enter a mod name"), tr("Create mod"),
                     &ok),
                 GUESS_USER);
-    if (!ok) {
+    if (!ok || !canInsert()) {
       return;
     }
   }
@@ -355,12 +404,12 @@ void ModListViewActions::createEmptyMod(const QModelIndex& index) const
     return;
   }
 
+  // Resolve the row before creating any files. createMod can itself ask questions.
+  const int newPriority = findInstallPriority(index);
   if (m_core.createMod(name) == nullptr) {
     return;
   }
 
-  // find the priority before refresh() otherwise the index might not be valid
-  const int newPriority = findInstallPriority(index);
   m_core.refresh();
 
   const auto mIndex = ModInfo::getIndex(name);
@@ -374,6 +423,7 @@ void ModListViewActions::createEmptyMod(const QModelIndex& index) const
 
 void ModListViewActions::createSeparator(const QModelIndex& index) const
 {
+  const auto canInsert = checkInsertTarget(m_view, index);
   GuessedValue<QString> name;
   name.setFilter(&fixDirectoryName);
   while (name->isEmpty()) {
@@ -385,7 +435,7 @@ void ModListViewActions::createSeparator(const QModelIndex& index) const
                        "contain files."),
                     tr("Enter a separator name"), tr("Create separator"), &ok),
                 GUESS_USER);
-    if (!ok) {
+    if (!ok || !canInsert()) {
       return;
     }
   }
@@ -419,7 +469,7 @@ void ModListViewActions::createSeparator(const QModelIndex& index) const
     dialog.setOption(QColorDialog::ShowAlphaChannel);
     polishColorDialog(dialog);
     dialog.setCurrentColor(randomSeparatorColor());
-    if (!dialog.exec() || !dialog.currentColor().isValid()) {
+    if (!dialog.exec() || !dialog.currentColor().isValid() || !canInsert()) {
       return;
     }
     color = dialog.currentColor();
@@ -965,6 +1015,8 @@ void ModListViewActions::displayModInformation(ModInfo::Ptr modInfo,
 
     modInfo->saveMeta();
 
+    // the dialog's tabs keep the mod's origin
+    const OrganizerCore::StructureHold hold(m_core);
     ModInfoDialog dialog(m_core, m_core.pluginContainer(), modInfo, m_view, m_parent);
     connect(&dialog, &ModInfoDialog::originModified, this,
             &ModListViewActions::originModified);
@@ -1382,34 +1434,32 @@ void ModListViewActions::visitNexusOrWebPage(const QModelIndexList& indices) con
 void ModListViewActions::reinstallMod(const QModelIndex& index) const
 {
   ModInfo::Ptr modInfo = ModInfo::getByIndex(index.data(ModList::IndexRole).toInt());
-  QString installationFile = modInfo->installationFile();
-  if (installationFile.length() != 0) {
-    QString fullInstallationFile;
-    QFileInfo fileInfo(installationFile);
-    if (fileInfo.isAbsolute()) {
-      if (fileInfo.exists()) {
-        fullInstallationFile = installationFile;
-      } else {
-        fullInstallationFile =
-            m_core.downloadManager()->getOutputDirectory() + "/" + fileInfo.fileName();
-      }
-    } else {
-      fullInstallationFile =
-          m_core.downloadManager()->getOutputDirectory() + "/" + installationFile;
+  auto& downloads = *m_core.downloadManager();
+  auto path = ReinstallArchive::resolve(*modInfo, downloads);
+  if (path.isEmpty()) {
+    const auto reason = modInfo->installationFile().isEmpty()
+        ? tr("MO2 doesn't know which download this mod came from, so it can't "
+             "reinstall it.")
+        : tr("The download this mod was installed from is no "
+             "longer in the downloads folder.");
+    const auto title = tr("Choose Mod") + " - " + modInfo->name();
+    if (QMessageBox::information(m_parent, title, reason,
+                                 QMessageBox::Open | QMessageBox::Cancel,
+                                 QMessageBox::Cancel) != QMessageBox::Open) {
+      return;
     }
-    if (QFile::exists(fullInstallationFile)) {
-      m_core.installMod(fullInstallationFile, -1, true, modInfo, modInfo->name());
-    } else {
-      QMessageBox::information(m_parent, tr("Failed"),
-                               tr("The download this mod was installed from is no "
-                                  "longer in the downloads folder."));
+    auto extensions = m_core.installationManager()->getSupportedExtensions();
+    for (auto& ext : extensions) {
+      ext.prepend("*.");
     }
-  } else {
-    QMessageBox::information(
-        m_parent, tr("Failed"),
-        tr("MO2 doesn't know which download this mod came from, so it can't "
-           "reinstall it."));
+    path = FileDialogMemory::getOpenFileName(
+        "reinstallMod", m_parent, title, downloads.getOutputDirectory(),
+        tr("Mod Archive").append(QString(" (%1)").arg(extensions.join(" "))));
+    if (!QFileInfo(path).isFile()) {
+      return;
+    }
   }
+  m_core.installMod(path, -1, true, modInfo, modInfo->name());
 }
 
 namespace

@@ -115,7 +115,6 @@ bool refreshProfiles(const QString& iniPath, QString* error);
 QString cleanPath(const QString& path);
 bool samePaths(const QString& a, const QString& b);
 QString iniValue(const QSettings& s, const QString& key);
-void copyIniGroup(const QSettings& from, QSettings& to, const QString& group);
 
 // what an instance made from Nolvus' MO2 ini carries over so its first start
 // asks nothing Nolvus already answered: the MO2 version it was made with (no

@@ -1128,49 +1128,44 @@ void testSaveLoadOrder()
   CHECK(r.list->saveLoadOrder(*r.tree));
   CHECK(when("ModA", "A.esp") == before);
 
-  // a plugin open in another program is left, the others are dated
+  // a plugin open in another program, or read-only as its archive had it, is dated like
+  // the others
   r.list->setLoadOrder({"Skyrim.esm", "Update.esm", "D.esp", "C.esp", "A.esp", "B.esp"});
   HANDLE h = holdFile(r.modDir("ModB") + "/C.esp");
   CHECK(h != INVALID_HANDLE_VALUE);
   lockedNames.clear();
-  kit::logLines().clear();
-  CHECK(!r.list->saveLoadOrder(*r.tree, &lockedNames));
-  CHECK(lockedNames == QStringList({"C.esp"}));
-  CHECK(logged("can't set the file time of"));
-  CHECK(!r.list->saveLoadOrder(*r.tree));  // nobody to tell: the same result
+  QFile::setPermissions(r.modDir("ModA") + "/A.esp", QFileDevice::ReadOwner);
+  CHECK(r.list->saveLoadOrder(*r.tree, &lockedNames));
+  CHECK(lockedNames.isEmpty());
   CloseHandle(h);
-  CHECK(r.list->saveLoadOrder(*r.tree));
+  QFile::setPermissions(r.modDir("ModA") + "/A.esp",
+                        QFileDevice::ReadOwner | QFileDevice::WriteOwner);
   CHECK(when("ModB", "D.esp").daysTo(when("ModB", "C.esp")) == 1);
+  CHECK(when("ModB", "C.esp").daysTo(when("ModA", "A.esp")) == 1);
+  CHECK(when("ModA", "A.esp").daysTo(when("ModA", "B.esp")) == 1);
 
-  // any other failure is an error
-  r.list->setLoadOrder({"Skyrim.esm", "Update.esm", "A.esp", "B.esp", "C.esp", "D.esp"});
-  QFile::setPermissions(r.modDir("ModB") + "/D.esp", QFileDevice::ReadOwner);
-  bool threw = false;
-  try {
-    r.list->saveLoadOrder(*r.tree);
-  } catch (const windows_error&) {
-    threw = true;
-  }
-  CHECK(threw);
-  QFile::setPermissions(r.modDir("ModB") + "/D.esp", QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-  CHECK(r.list->saveLoadOrder(*r.tree));
-
-  // a time the file system can't hold: an error, and the plugin is only dated, never
-  // written
+  // one that can't be dated is named and the others are dated; none is ever written
   {
     r.list->setLoadOrder({"Skyrim.esm", "Update.esm", "D.esp", "C.esp", "B.esp", "A.esp"});
     const QByteArray content = read(r.modDir("ModB") + "/D.esp");
     faultseam::FailImport<BOOL, HANDLE, const FILETIME*, const FILETIME*, const FILETIME*>
         times("SetFileTime", nullptr, FALSE, ERROR_INVALID_PARAMETER);
-    threw = false;
-    try {
-      r.list->saveLoadOrder(*r.tree);
-    } catch (const windows_error&) {
-      threw = true;
-    }
-    CHECK(threw && times.failed() == 1);
+    const auto before = when("ModB", "D.esp");
+    lockedNames.clear();
+    kit::logLines().clear();
+    CHECK(!r.list->saveLoadOrder(*r.tree, &lockedNames));
+    CHECK(lockedNames.size() == times.failed() && lockedNames.size() > 1);
+    CHECK(logged("can't set the file time of"));
+    CHECK(when("ModB", "D.esp") == before);
+    CHECK(!r.list->saveLoadOrder(*r.tree));  // nobody to tell: the same result
     CHECK(read(r.modDir("ModB") + "/D.esp") == content);
   }
+  // a plugin that is gone from the disk
+  QFile::rename(r.modDir("ModB") + "/D.esp", r.modDir("ModB") + "/D.away");
+  lockedNames.clear();
+  CHECK(!r.list->saveLoadOrder(*r.tree, &lockedNames));
+  CHECK(lockedNames == QStringList({"D.esp"}));
+  QFile::rename(r.modDir("ModB") + "/D.away", r.modDir("ModB") + "/D.esp");
   CHECK(r.list->saveLoadOrder(*r.tree));
 
   // plugins the structure doesn't have are skipped
@@ -1259,15 +1254,6 @@ void testRefreshGuards()
   CHECK(has(tip(r, "A.esp"), "Origin"));
   r.list->notifyStatesChanged();
   CHECK(refreshed == 7);
-  // a plugin that asked for the changes is let go
-  int moved = 0, told = 0;
-  r.list->onPluginMoved([&](const QString&, int, int) { ++moved; });
-  r.list->onPluginStateChanged([&](const std::map<QString, PS>&) { ++told; });
-  r.list->disconnectSlots();
-  r.list->setEnabledAll(true);
-  r.list->sendToPriority({ix(r, "D.esp")}, 0);
-  r.list->notifyStatesChanged();
-  CHECK(refreshed == 7 && moved == 0 && told == 0);
   CHECK(g_modelFailures == 0);
 }
 

@@ -45,11 +45,96 @@ Describe 'Test-RuntimeQtFile' {
         @{ Path = 'dlls\imageformats\qgif.dll'; Expected = $true }, @{ Path = 'dlls\tls\q.dll'; Expected = $true }, @{ Path = 'platforms\qwindows.dll'; Expected = $true },
         @{ Path = 'styles\a.dll'; Expected = $true }, @{ Path = 'qml\QtQml\qmldir'; Expected = $true }, @{ Path = 'QtWebEngineProcess.exe'; Expected = $true },
         @{ Path = 'resources\qtwebengine_resources.pak'; Expected = $true }, @{ Path = 'resources\icudtl.dat'; Expected = $true }, @{ Path = 'resources\v8_context_snapshot.bin'; Expected = $true },
+        @{ Path = 'translations\qtmultimedia_pt_BR.qm'; Expected = $true }, @{ Path = 'translations/qtbase_es.qm'; Expected = $true },
         @{ Path = 'translations\qt_de.qm'; Expected = $true }, @{ Path = 'translations\qtwebengine_locales\en-US.pak'; Expected = $true },
         @{ Path = 'dlls\7z.dll'; Expected = $false }, @{ Path = 'resources\mo_icon.png'; Expected = $false }, @{ Path = 'translations\organizer_de.qm'; Expected = $false },
         @{ Path = 'uibase.dll'; Expected = $false }
     ) {
         Test-RuntimeQtFile -RelativePath $Path | Should -Be $Expected
+    }
+}
+
+Describe 'Copy-ThirdPartyRuntime' {
+    BeforeAll {
+        $script:vendor = New-Stage 'third-party'
+        $script:vendorList = Join-Path $script:root 'third-party.sha256'
+        $script:vendorFiles = @('dlls/liblz4.dll', 'explorer++/Explorer++ Help.chm',
+            'plugins/basic_games/lib/a/b.pyd', 'plugins/installer_wizard/lib/b.py')
+        $script:manifestLines = @(foreach ($entry in $script:vendorFiles) {
+            $path = Join-Path $script:vendor $entry
+            Write-TestFile $path $entry
+            (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant() + '  ' + $entry
+        })
+        foreach ($extra in 'plugins\custom.dll', 'plugins\basic_games\lib\local-data.txt',
+                'plugins\installer_wizard\ui\wizardinstallerpage.py', 'exports\local.txt', 'ModOrganizer.exe') {
+            Write-TestFile (Join-Path $script:vendor $extra)
+        }
+    }
+    BeforeEach {
+        $script:target = New-Stage ('vendor-' + [Guid]::NewGuid().ToString('N'))
+        [IO.File]::WriteAllLines($script:vendorList, [string[]]$script:manifestLines)
+        $script:vendorArgs = @{ SourceRoot = $script:vendor; DestinationRoot = $script:target
+            Manifest = $script:vendorList; ExpectedCount = $script:vendorFiles.Count }
+    }
+    It 'pins the complete set of third-party inputs' {
+        $manifest = Join-Path $script:InstallerDir 'third-party-runtime.sha256'
+        $lines = [IO.File]::ReadAllLines($manifest)
+        $lines.Count | Should -Be 169
+        @($lines | Where-Object { $_ -cnotmatch '^[a-f0-9]{64}  [^\\:]+$' }).Count | Should -Be 0
+        @($lines | ForEach-Object { $_.Substring(66) } | Sort-Object -Unique).Count | Should -Be 169
+    }
+    It 'stages only the checked bytes even if the input contains extra files' {
+        Copy-ThirdPartyRuntime @vendorArgs
+        Get-Files $script:target | Should -Be ($script:vendorFiles.Replace('/', '\') | Sort-Object)
+        foreach ($entry in $script:vendorFiles) {
+            [IO.File]::ReadAllText((Join-Path $script:target $entry)) | Should -BeExactly $entry
+        }
+    }
+    It 'leaves the stage empty if the final file differs' {
+        $lines = [string[]]$script:manifestLines.Clone()
+        $lines[-1] = '0' * 64 + '  ' + $script:vendorFiles[-1]
+        [IO.File]::WriteAllLines($script:vendorList, $lines)
+        { Copy-ThirdPartyRuntime @vendorArgs } | Should -Throw '*SHA-256 mismatch*'
+        @(Get-Files $script:target).Count | Should -Be 0
+    }
+    It 'rejects a missing dependency without staging a partial set' {
+        $lines = [string[]]$script:manifestLines.Clone()
+        $lines[-1] = '0' * 64 + '  dlls/missing.dll'
+        [IO.File]::WriteAllLines($script:vendorList, $lines)
+        { Copy-ThirdPartyRuntime @vendorArgs } | Should -Throw
+        @(Get-Files $script:target).Count | Should -Be 0
+    }
+    It 'rejects incomplete or empty manifests' {
+        foreach ($count in 0, 3) {
+            [IO.File]::WriteAllLines($script:vendorList, [string[]]@($script:manifestLines | Select-Object -First $count))
+            { Copy-ThirdPartyRuntime @vendorArgs } | Should -Throw '*Expected 4*'
+        }
+        @(Get-Files $script:target).Count | Should -Be 0
+    }
+    It 'rejects a duplicate regardless of case' {
+        $lines = [string[]]$script:manifestLines.Clone()
+        $lines[-1] = $lines[0].Replace('liblz4', 'LIBLZ4')
+        [IO.File]::WriteAllLines($script:vendorList, $lines)
+        { Copy-ThirdPartyRuntime @vendorArgs } | Should -Throw '*Ambiguous*'
+        @(Get-Files $script:target).Count | Should -Be 0
+    }
+    It 'rejects invalid manifest path <Path>' -ForEach @(
+        @{ Path = 'dlls/../outside.dll' }, @{ Path = 'dlls//name' }, @{ Path = 'dlls/name.' },
+        @{ Path = 'dlls/dir /name' }, @{ Path = 'profiles/default/settings.ini' },
+        @{ Path = 'dlls/name:stream' }, @{ Path = 'C:\outside' }, @{ Path = 'plugins/other/mine.py' }
+    ) {
+        Write-TestFile $script:vendorList ('0' * 64 + '  ' + $Path)
+        { Copy-ThirdPartyRuntime @vendorArgs } | Should -Throw '*third-party runtime*'
+        @(Get-Files $script:target).Count | Should -Be 0
+    }
+    It 'rejects a junction in an approved path' {
+        $linked = Join-Path $script:vendor 'dlls\linked'
+        New-Item -ItemType Junction -Path $linked -Target (Join-Path $script:vendor 'plugins') | Out-Null
+        try {
+            Write-TestFile $script:vendorList ('0' * 64 + '  dlls/linked/custom.dll')
+            { Copy-ThirdPartyRuntime @vendorArgs } | Should -Throw '*Linked third-party runtime*'
+            @(Get-Files $script:target).Count | Should -Be 0
+        } finally { [IO.Directory]::Delete($linked) }
     }
 }
 
@@ -74,6 +159,22 @@ Describe 'Copy-RuntimeTree' {
         $destination = New-Stage 'runtime-skip'
         Copy-RuntimeTree -SourceRoot $script:source -DestinationRoot $destination -SkipPlugins -SkipRuntimeQt -Exclude @('keep\one.txt') -ExcludePrefix @('SKIPME\')
         Get-Files $destination | Should -Be @('dlls\7z.dll', 'keep\two.txt')
+    }
+    It 'does not reintroduce retired modules from an older Complete runtime' {
+        $older = New-Stage 'runtime-retired'
+        $destination = New-Stage 'runtime-clean'
+        $retired = @(
+            'basic_games\games\quarantine\game_masseffectlegendary.py', 'data\PYCFGDialog.py',
+            'installer_wizard\ui\__init__.py', 'installer_wizard\ui\wizardinstallercomplete.py',
+            'installer_wizard\ui\wizardinstallerdialog.py', 'installer_wizard\ui\wizardinstallererror.py',
+            'installer_wizard\ui\wizardinstallerpage.py', 'installer_wizard\ui\wizardinstallerrequires.py',
+            'installer_wizard\ui\__pycache__\wizardinstallerpage.cpython-312.opt-2.pyc'
+        )
+        $kept = @('basic_games\games\quarantine\other.py', 'data\settings.json',
+            'installer_wizard\dialog.py', 'installer_wizard\ui\other.py', 'other\pyCfgDialog.py')
+        foreach ($file in $retired + $kept) { Write-TestFile (Join-Path $older "plugins\$file") $file }
+        Copy-RuntimeTree -SourceRoot $older -DestinationRoot $destination -SkipRuntimeQt
+        Get-Files (Join-Path $destination 'plugins') | Should -Be $kept
     }
 }
 
@@ -121,6 +222,24 @@ Describe 'the translations' {
         $saved = $script:lrelease
         $script:lrelease = $failing
         try { { Copy-Mo2Translations -DestinationRoot (New-Stage 'qm-fails') } | Should -Throw '*Compiling the MO2 translation failed: organizer_de.ts*' } finally { $script:lrelease = $saved }
+    }
+    It 'gives lrelease the MinGW runtime without changing the caller PATH' {
+        $previousTool = $script:lrelease
+        $previousRuntime = $script:translationRuntime
+        $previousPath = $env:PATH
+        try {
+            $script:lrelease = Join-Path $script:root 'tools\lrelease-mingw.exe'
+            $script:translationRuntime = Join-Path $script:root 'Qt SDK\Tools\mingw1310_64\bin'
+            New-FakeTool $script:fake $script:lrelease @(
+                ('require-first-path' + [char]9 + $script:translationRuntime), ('write-after' + [char]9 + '-qm'))
+            $destination = New-Stage 'qm in spaces'
+            Copy-Mo2Translations -DestinationRoot $destination
+            Get-Files $destination | Should -Be @('translations\organizer_de.qm', 'translations\organizer_es.qm')
+            $env:PATH | Should -BeExactly $previousPath
+        } finally {
+            $script:lrelease = $previousTool
+            $script:translationRuntime = $previousRuntime
+        }
     }
 }
 
@@ -240,6 +359,8 @@ Describe 'Move-WebEngineProcessToDlls, Copy-OpenSslRuntime and Copy-PythonRuntim
         $stage = New-Stage 'openssl-stage'
         Copy-OpenSslRuntime -RuntimeSource $openssl -DestinationRoot $stage
         Get-Files $stage | Should -Be @('dlls\libcrypto-3-x64.dll', 'dlls\libssl-3-x64.dll', 'libcrypto-3-x64.dll', 'libssl-3-x64.dll')
+        New-VersionedDll (Join-Path $openssl 'bin\libssl-3-x64.dll') '3.5.90.0'
+        { Copy-OpenSslRuntime -RuntimeSource $openssl -DestinationRoot $stage } | Should -Throw "*OpenSSL 3.5.9 is required for this release; found '3.5.90.0'*"
         New-VersionedDll (Join-Path $openssl 'bin\libssl-3-x64.dll') '3.5.8.0'
         { Copy-OpenSslRuntime -RuntimeSource $openssl -DestinationRoot (New-Stage 'openssl-old') } | Should -Throw "*OpenSSL 3.5.9 is required for this release; found '3.5.8.0'*"
         Remove-Item (Join-Path $openssl 'bin\libssl-3-x64.dll')
@@ -248,9 +369,9 @@ Describe 'Move-WebEngineProcessToDlls, Copy-OpenSslRuntime and Copy-PythonRuntim
     It 'copies the Python runtime overlay its manifest lists and checks the hashes' {
         $overlay = New-Stage 'pyoverlay'
         New-VersionedDll (Join-Path $overlay 'dlls\python312.dll') '3.12.15.0'
-        foreach ($file in 'libs\pythoncore.zip', 'libs\_ssl.pyd', 'libs\_hashlib.pyd') { Write-TestFile (Join-Path $overlay $file) $file }
+        foreach ($file in 'libs\pythoncore.zip', 'libs\_ssl.pyd', 'libs\_hashlib.pyd', 'libs\_sqlite3.pyd', 'libs\sqlite3.dll') { Write-TestFile (Join-Path $overlay $file) $file }
         $files = [ordered]@{}
-        foreach ($file in 'dlls/python312.dll', 'libs/pythoncore.zip', 'libs/_ssl.pyd', 'libs/_hashlib.pyd') {
+        foreach ($file in 'dlls/python312.dll', 'libs/pythoncore.zip', 'libs/_ssl.pyd', 'libs/_hashlib.pyd', 'libs/_sqlite3.pyd', 'libs/sqlite3.dll') {
             $files[$file] = (Get-FileHash -LiteralPath (Join-Path $overlay $file.Replace('/', '\')) -Algorithm SHA256).Hash.ToLowerInvariant()
         }
         $write = { param($manifest) [IO.File]::WriteAllText((Join-Path $overlay 'runtime-manifest.json'), ($manifest | ConvertTo-Json -Depth 4)) }
@@ -260,6 +381,12 @@ Describe 'Move-WebEngineProcessToDlls, Copy-OpenSslRuntime and Copy-PythonRuntim
         Copy-PythonRuntime -RuntimeSource $overlay -DestinationRoot $stage
         Get-Files $stage | Should -Contain 'plugins\plugin_python\dlls\python312.dll'
         Get-Files $stage | Should -Contain 'plugins\plugin_python\libs\_ssl.pyd'
+
+        Get-Files $stage | Should -Contain 'plugins\plugin_python\libs\sqlite3.dll'
+        $withoutSqlite = [ordered]@{}
+        foreach ($k in $files.Keys) { if ($k -ne 'libs/sqlite3.dll') { $withoutSqlite[$k] = $files[$k] } }
+        & $write ([ordered]@{ format = 1; python_version = '3.12.15'; openssl_version = '3.5.9'; files = $withoutSqlite })
+        { Copy-PythonRuntime -RuntimeSource $overlay -DestinationRoot $stage } | Should -Throw '*required file: libs/sqlite3.dll*'
 
         # a manifest of another version, without a required file, with an unexpected one or a wrong hash
         & $write ([ordered]@{ format = 2; python_version = '3.12.15'; openssl_version = '3.5.9'; files = $files })
@@ -289,5 +416,9 @@ Describe 'Move-WebEngineProcessToDlls, Copy-OpenSslRuntime and Copy-PythonRuntim
         $files['dlls/python312.dll'] = (Get-FileHash -LiteralPath (Join-Path $overlay 'dlls\python312.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
         & $write ([ordered]@{ format = 1; python_version = '3.12.15'; openssl_version = '3.5.9'; files = $files })
         { Copy-PythonRuntime -RuntimeSource $overlay -DestinationRoot $stage } | Should -Throw '*expected 3.12.15, found 3.12.14*'
+        New-VersionedDll (Join-Path $overlay 'dlls\python312.dll') '3.12.150.0'
+        $files['dlls/python312.dll'] = (Get-FileHash -LiteralPath (Join-Path $overlay 'dlls\python312.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+        & $write ([ordered]@{ format = 1; python_version = '3.12.15'; openssl_version = '3.5.9'; files = $files })
+        { Copy-PythonRuntime -RuntimeSource $overlay -DestinationRoot $stage } | Should -Throw '*expected 3.12.15, found 3.12.150.0*'
     }
 }

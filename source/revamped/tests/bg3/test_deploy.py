@@ -5,9 +5,11 @@ pruned."""
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
+from unittest import mock
 
 from basic_games.games.baldursgate3 import deploy as deploy_module
 from test_plugin import NAME, PluginBase
@@ -38,6 +40,21 @@ class DeployTest(PluginBase):
         self.install()
         self.organizer.enabled_plugins.add("RootBuilder")
         self.assertIsNone(self.game.deploymentTargets(str(self.organizer.profile)))
+
+    def test_support_asked_without_a_profile(self):
+        # Settings only asks whether the game has it: no mods read, no file
+        # copied to the profile, no start taken for a deployed one; the same
+        # answer with Root Builder on, or the switch would be gone
+        self.install()
+        own = self.docs / "Mods"
+        own.mkdir(parents=True, exist_ok=True)
+        (own / "Modio.pak").write_bytes(b"pak")
+        self.organizer.enabled_plugins.add("RootBuilder")
+        self.assertEqual(
+            self.game.deploymentTargets(""), {"executables": deploy_module.EXECUTABLES}
+        )
+        self.assertFalse(self.game.deployed_run)
+        self.assertFalse((self.organizer.profile / deploy_module.USER_PAKS).exists())
 
     def test_targets(self):
         game_dir = self.install()
@@ -88,6 +105,8 @@ class DeployTest(PluginBase):
         self.assertEqual(se["technique"], "copy")
         self.assertEqual(se["from"], ["Script Extender", "SE_CONFIG"])
         self.assertIn({"pattern": "*.log", "action": "leave"}, se["rules"])
+        # a mod that writes its log as Script Extender/<mod>/log.txt
+        self.assertIn({"pattern": "*/log.txt", "action": "leave"}, se["rules"])
 
         profile = t["profile"]
         self.assertEqual(Path(profile["path"]), self.docs / "PlayerProfiles" / "Public")
@@ -186,6 +205,92 @@ class DeployTest(PluginBase):
         self.assertTrue(after_game.take_back_collected(self.game, since))
         self.assertEqual(self.game.modsettings_path.read_bytes(), changed)
         self.assertFalse(after_game.take_back_collected(self.game, since))
+
+    def test_the_order_goes_back_to_the_profile_of_the_start(self):
+        # started with one profile, another one selected while the game ran
+        from basic_games.games.baldursgate3 import after_game
+
+        self.install()
+        self.pak_mod("A", UA)
+        self.assertTrue(self.run_game())
+        since = after_game.now()
+        first = self.organizer.profile
+        written = (first / "modsettings.lsx").read_bytes()
+        other = first.parent / "Other"
+        other.mkdir()
+        (other / "modsettings.lsx").write_bytes(b"the other one's")
+        self.organizer.profile = other
+        changed = written.replace(b"</save>", b"<!-- game --></save>")
+        new = deploy_module.state_dir(self.game) / "collected" / "20261215-000000-000" / "profile" / "modsettings.lsx"
+        new.parent.mkdir(parents=True)
+        new.write_bytes(changed)
+        self.assertTrue(after_game.take_back_collected(self.game, since))
+        self.assertEqual((first / "modsettings.lsx").read_bytes(), changed)
+        # the same with the files still in place
+        real = self.game.real_modsettings_path
+        real.parent.mkdir(parents=True, exist_ok=True)
+        real.write_bytes(written)
+        self.assertTrue(deploy_module.take_back_modsettings(self.game))
+        self.assertEqual((first / "modsettings.lsx").read_bytes(), written)
+        self.assertEqual((other / "modsettings.lsx").read_bytes(), b"the other one's")
+        self.assertTrue(list((first / "modsettings-backups").iterdir()))
+        # that profile is gone: the selected one
+        self.organizer.setPersistent(self.game.name(), "run_profile", str(first / "gone"))
+        self.assertEqual(self.game.run_profile, other)
+        # an MO2 that keeps nothing between starts
+        with mock.patch.object(self.organizer, "setPersistent", side_effect=TypeError("no")):
+            self.game.keep_run_profile()
+        with mock.patch.object(self.organizer, "persistent", side_effect=TypeError("no")):
+            self.assertEqual(self.game.run_profile, other)
+
+    def test_a_tools_order_goes_to_the_profile_in_place(self):
+        # the game ran with one profile; a tool runs with another one
+        self.install()
+        self.pak_mod("A", UA)
+        self.assertTrue(self.run_game())
+        first = self.organizer.profile
+        mine = (first / "modsettings.lsx").read_bytes()
+        other = first.parent / "Other"
+        other.mkdir()
+        (other / "modsettings.lsx").write_bytes(b"the other one's")
+        self.organizer.profile = other
+        real = self.game.real_modsettings_path
+        real.parent.mkdir(parents=True, exist_ok=True)
+        real.write_bytes(b"the tool's")
+        journal = deploy_module.state_dir(self.game) / "journal.jsonl"
+        self.assertIsNone(deploy_module.deployed_profile(self.game))
+
+        def item(src, dest=real, op="item"):
+            return json.dumps({"op": op, "src": Path(src).as_posix(), "dest": Path(dest).as_posix()})
+
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        lines = [
+            item(first / "modsettings.lsx"),
+            item(other / "modsettings.lsx"),
+            item(first / "modsettings.lsx", other / "modsettings.lsx"),
+            item(first / "modsettings.lsx", op='aside "item"'),
+            '["item", "modsettings.lsx"]',
+            '{"op":"item","src":"modsettings.lsx',
+        ]
+        journal.write_text("\n".join(lines), encoding="utf-8")
+        self.assertEqual(deploy_module.deployed_profile(self.game), other)
+        self.game.deployed_run = True
+        self.game.launch().after_run("C:/tools/BG3ModManager.exe")
+        self.assertEqual((other / "modsettings.lsx").read_bytes(), b"the tool's")
+        self.assertEqual((first / "modsettings.lsx").read_bytes(), mine)
+        # that profile is gone meanwhile: the start's
+        journal.write_text(item(first / "gone" / "modsettings.lsx"), encoding="utf-8")
+        self.assertIsNone(deploy_module.deployed_profile(self.game))
+
+    def test_a_start_whose_order_failed_is_still_its_profiles(self):
+        self.install()
+        other = self.organizer.profile.parent / "Other"
+        other.mkdir()
+        self.organizer.setPersistent(self.game.name(), "run_profile", str(other))
+        launch = self.game.launch()
+        with mock.patch.object(launch, "_before_run", side_effect=RuntimeError("odd")):
+            self.assertTrue(launch.before_run("C:/games/BG3/bin/bg3.exe"))
+        self.assertEqual(self.game.run_profile, self.organizer.profile)
 
     def test_local_saves_by_junction_to_the_profile(self):
         self.install()
@@ -317,7 +422,9 @@ class DeployTest(PluginBase):
         self.assertTrue(self.run_game())
         tool = str(self.tmp / "BG3MM" / "BG3ModManager.exe")
         # a tool started on the deployment: asked for it, no load order made
-        self.game._on_about_to_run(tool)
+        # Test load order independently of the host's .NET Desktop Runtime.
+        with mock.patch("basic_games.games.baldursgate3.dotnet.missing_dotnet_major", return_value=None):
+            self.game._on_about_to_run(tool)
         self.declared()
         real = self.game.real_modsettings_path
         real.parent.mkdir(parents=True, exist_ok=True)
@@ -367,6 +474,39 @@ class DeployTest(PluginBase):
             deploy_module.CACHE_SECONDS = original
 
 
+class TranslationsTest(PluginBase):
+    def test_the_texts_are_under_the_plugins_own_context(self):
+        # the questions about the game's paks were under another game's: in English
+        import ast
+        import xml.etree.ElementTree as ElementTree
+
+        from basic_games.games.baldursgate3 import util
+
+        here = Path(__file__).resolve().parents[2]
+        games = here / "plugins" / "basic_games" / "games"
+        texts = set()
+        for file in (games / "game_baldursgate3.py", *(games / "baldursgate3").rglob("*.py")):
+            source = file.read_text(encoding="utf-8")
+            if "util import" not in source or "tr" not in source:
+                continue
+            for node in ast.walk(ast.parse(source)):
+                if (
+                    isinstance(node, ast.Call)
+                    and getattr(node.func, "id", "") == "tr"
+                    and isinstance(node.args[0], ast.Constant)
+                ):
+                    texts.add(node.args[0].value)
+        self.assertIn("Mods installed by the game", texts)
+        for file in (here / "translations").glob("revamped_*.ts"):
+            own = {
+                message.findtext("source")
+                for context in ElementTree.parse(file).getroot().iter("context")
+                if context.findtext("name") == util.TR_CONTEXT
+                for message in context.iter("message")
+            }
+            self.assertEqual(sorted(texts - own), [], file.name)
+
+
 class PendingImportTest(PluginBase):
     def test_paks_a_deployment_held_are_imported_as_mo2_opens(self):
         from basic_games.games.baldursgate3 import after_game
@@ -383,11 +523,15 @@ class PendingImportTest(PluginBase):
         original = after_game.import_paks
         after_game.import_paks = lambda organizer, paks, guessed, *rest: imported.extend(paks)
         try:
-            self.game._on_ui(None)
+            # it asks: not while MO2's window is being shown
+            with mock.patch("PyQt6.QtCore.QTimer.singleShot") as later:
+                self.game._on_ui(None)
+                self.assertEqual(imported, [])
+                later.call_args.args[1]()
             self.assertEqual([p.name for p in imported], ["Modio.pak"])
             self.assertIsNone(self.game.import_since)
             imported.clear()
-            self.game._on_ui(None)
+            self.game._import_pending()
             self.assertEqual(imported, [])
         finally:
             after_game.import_paks = original

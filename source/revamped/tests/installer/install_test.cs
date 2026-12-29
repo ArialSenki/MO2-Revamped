@@ -18,6 +18,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -53,23 +54,73 @@ internal static partial class UninstallTest
         Run("migrate", Migrate);
         Run("migrate mods in place", MigrateModsInPlace);
         Run("update", Update);
+        Run("restore preflight", RestorePreflight);
+        Run("restore locked files", RestoreLocked);
+        Run("long backup restore", LongBackupRestore);
+        Run("long backup directory", LongBackupDirectory);
+        Run("long inventory", LongInventory);
+        Run("long backup saves", LongBackupSaves);
+        Run("restore without registry entry", RestoreWithoutEntry);
+        Run("restore a copy without version metadata", RestoreCopiedVersion);
+        Run("restore a completed record despite a stale entry", RestoreCompletedVersion);
         Run("update failures", UpdateFailures);
         Run("changed program files", ChangedProgramFiles);
+        Run("replaced edits across updates", ReplacedEditsAcrossUpdates);
+        Run("file changed while closing", ChangedWhileClosing);
+        Run("local file at a new package path", ReplacedUntrackedFile);
+        Run("local file at a retired package path", ReintroducedPlugin);
+        Run("local PyQt type stub", LocalPyQtStub);
+        Run("local obsolete binaries", ObsoleteLocalBinaries);
+        Run("uninstall with a replaced edit", UninstallReplacedEdits);
+        Run("cleanup with a replaced edit", GoneReplacedEdits);
+        Run("stale Windows entry without a readable inventory", RegisteredGoneInventory);
         Run("older installations", OlderInstallations);
         Run("reinstall", Reinstall);
         Run("results", Results);
         Run("wine", Wine);
         Run("execute", ExecuteGroup);
         Run("record writes", RecordWrites);
+        Run("recovery records", RecoveryRecords);
+        Run("existing deep installations", ExistingDeepInstallations);
         Run("backups", Backup);
         Run("uninstall entry", UninstallEntry);
         Run("unreadable record", UnreadableRecord);
+        Run("missing factory hashes", MissingFactoryHashes);
         Run("entries before", EntriesBefore);
         Run("gone installations", GoneInstallations);
         Run("long paths", LongPaths);
         Run("protected targets", ProtectedTargets);
         Run("protected uninstaller", ProtectedUninstaller);
+        Run("drive root", DriveRoot);
         BackendGroups();
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool DefineDosDevice(uint flags, string deviceName, string targetPath);
+
+    // an installation that sits in the root of a drive (an earlier setup allowed it): an update
+    // is refused, nothing written. The drive is a letter pointing at a folder of the test's
+    private static void DriveRoot()
+    {
+        string folder = P("dr", "root");
+        Write(Path.Combine(folder, "ModOrganizer.exe"), "x");
+        Write(Path.Combine(folder, "MO2-Revamped.install"), "MO2-REVAMPED-INSTALLATION-MARKER");
+        string letter = null;
+        for (char c = 'Y'; c >= 'G' && letter == null; c--)
+            if (!Directory.Exists(c + ":\\") && !DriveInfo.GetDrives().Any(d => d.Name[0] == c)) letter = c + ":";
+        if (letter == null || !DefineDosDevice(0, letter, folder))
+        {
+            log.WriteLine("note: no free drive letter, the update of a drive's root was not tried");
+            return;
+        }
+        try
+        {
+            Expect(File.Exists(letter + "\\ModOrganizer.exe"), "the letter points at the folder");
+            Exception error = ExecuteThrows(Req(letter + "\\", "Update"));
+            Expect(error is InvalidOperationException && Contains(error.Message, "raíz de una unidad") && Directory.GetFileSystemEntries(folder).Length == 2,
+                "an update of an installation in a drive's root: refused, nothing written: " + (error == null ? "no error" : error.Message));
+        }
+        finally { DefineDosDevice(2, letter, folder); }
     }
 
     // ---- the uninstaller Windows' entry runs as administrator: a copy below
@@ -95,6 +146,14 @@ internal static partial class UninstallTest
         Expect(others(programFiles) == null, "Program Files as Windows has it: only administrators may change it");
         string open = P("pu", "open");
         Directory.CreateDirectory(open);
+        // An elevated process may otherwise create this fixture with the
+        // Administrators group as owner and a different writable SID.
+        DirectorySecurity userFolder = Directory.GetAccessControl(open);
+        if (userFolder.GetOwner(typeof(SecurityIdentifier)).Value != me)
+        {
+            userFolder.SetOwner(WindowsIdentity.GetCurrent().User);
+            Directory.SetAccessControl(open, userFolder);
+        }
         Expect(Contains(others(open), me), "a folder of the user's: the user may change it: " + others(open));
         Expect(Contains(prepare(Path.Combine(open, "x")), "is not in"), "a folder outside Program Files: refused");
         string made = Path.Combine(uninstallers, "check");
@@ -181,7 +240,11 @@ internal static partial class UninstallTest
         string listed = Path.GetDirectoryName(Protected(listedTarget)), odd = Path.Combine(uninstallers, "not a key"), link = Path.Combine(uninstallers, "00000000000000000000000000000001");
         foreach (string folder in new[] { unlisted, busy, listed, odd }) Write(Path.Combine(folder, "unins000.exe"), "x");
         File.SetAttributes(Path.Combine(unlisted, "unins000.exe"), FileAttributes.ReadOnly);
+        Write(Path.Combine(unlisted, @"sub\x.txt"), "x");
         Write(P("pu", "behind the link", "keep.txt"), "the user's");
+        Junction(Path.Combine(unlisted, "inner link"), P("pu", "behind the link"));
+        string stuck = Path.Combine(uninstallers, "00000000000000000000000000000003");
+        Write(Path.Combine(stuck, "unins000.exe"), "x");
         Junction(link, P("pu", "behind the link"));
         EntryValues("MO2Revamped-" + Path.GetFileName(listed), "InstallLocation", listedTarget, "DisplayName", "MO2 Revamped");
         using (ManualResetEvent taken = new ManualResetEvent(false))
@@ -199,15 +262,46 @@ internal static partial class UninstallTest
             });
             holder.Start();
             taken.WaitOne();
-            Call("RemoveOrphanUninstallEntries");
+            using (Lock(Path.Combine(stuck, "unins000.exe")))
+                Call("RemoveOrphanUninstallEntries");
             release.Set();
             holder.Join();
         }
+        Expect(Directory.Exists(stuck) && File.Exists(Path.Combine(stuck, "unins000.exe")), "a copy that can't be removed (in use): logged, left, the others still go");
         Expect(!Directory.Exists(unlisted) && Directory.Exists(busy) && File.Exists(Path.Combine(listed, "unins000.exe")) && Directory.Exists(odd),
             "an unlisted copy goes (read-only too); a listed one, one being worked on and a folder that isn't a copy stay");
         Expect(!Directory.Exists(link) && File.Exists(P("pu", "behind the link", "keep.txt")), "a link among them goes as a link, nothing behind it touched");
         Call("RemoveOrphanUninstallEntries");
-        Expect(!Directory.Exists(busy), "once nothing works on it, it goes too");
+        Expect(!Directory.Exists(busy) && !Directory.Exists(stuck), "once nothing works on it, it goes too");
+
+        // Windows can't say where Program Files is, or the folder of the copies can't be listed
+        folderOverride[Environment.SpecialFolder.ProgramFiles] = "throw";
+        Expect(Call("ProtectedUninstallersRoot") == null, "no Program Files: no folder for the copies");
+        folderOverride.Remove(Environment.SpecialFolder.ProgramFiles);
+        Directory.CreateDirectory(uninstallers);
+        Deny(uninstallers);
+        Expect(Throws("RemoveUnlistedProtectedUninstallers") == null, "a folder of copies that can't be listed: logged, nothing thrown");
+        Allow(uninstallers);
+        // a copy of an installation whose entry can't be looked for: logged, left
+        string unreadableTarget = P("pu", "registry-less");
+        string unreadableCopy = Protected(unreadableTarget);
+        Write(unreadableCopy, "x");
+        registryThrows = true;
+        Expect(Throws("RemoveProtectedUninstallerIfUnlisted", unreadableTarget) == null && File.Exists(unreadableCopy), "no registry: the copy stays, logged");
+        registryThrows = false;
+        Directory.Delete(Path.GetDirectoryName(unreadableCopy), true);
+        // the copy this uninstall runs from, when its removal can't be queued: said, the next setup removes it
+        string runningFolder = Path.Combine(uninstallers, "00000000000000000000000000000002");
+        Write(Path.Combine(runningFolder, "unins000.exe"), "x");
+        Call("HoldUninstaller", Path.Combine(runningFolder, "unins000.exe"), 1);
+        scheduleResult = false;
+        scheduled.Clear();
+        Call("RemoveProtectedUninstallerFolder", runningFolder);
+        scheduleResult = true;
+        Call("HoldUninstaller", null, 0);
+        Expect(scheduled.Count == 1 && File.Exists(Path.Combine(runningFolder, "unins000.exe")), "its removal couldn't be queued: left, said");
+        scheduled.Clear();
+        Directory.Delete(runningFolder, true);
 
         // a Program Files others can change: installed, no entry (an earlier one goes), said
         string fourth = P("pu", "fourth");
@@ -218,7 +312,8 @@ internal static partial class UninstallTest
         Package(false, "2.0.1", Release2);
         result = Execute(UpdateOf(fourth));
         folderOverride.Remove(Environment.SpecialFolder.ProgramFiles);
-        Expect((bool)Get(result, "Success") && (string)Get(result, "Message") == "La instalación terminó, pero sin entrada de desinstalación." &&
+        Expect((bool)Get(result, "Success") && (string)Get(result, "Message") == "La instalación terminó, pero no se pudo crear la entrada de desinstalación." &&
+            Contains((string)Get(result, "Details"), "restaurar esta operación") &&
             Contains((string)Get(result, "Details"), "copia protegida") && EntryValue(fourth, "UninstallString") == null && !Directory.Exists(Path.Combine(open, "MO2 Revamped Setup")),
             "Program Files the user can change: updated, the entry that ran the folder's uninstaller removed, said: " + Get(result, "Details"));
         Package(false, "2.0.2", Release2);
@@ -247,6 +342,14 @@ internal static partial class UninstallTest
     // ---- an installation whose files' paths are longer than 300 characters
     private static void LongPaths()
     {
+        // Windows only allows them with LongPathsEnabled, off on a new Windows
+        // (the setup warns about such a path: see ProtectedTargets)
+        object enabled = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled", 0);
+        if (!(enabled is int) || (int)enabled != 1)
+        {
+            log.WriteLine("note: long paths not tried, LongPathsEnabled is off in this Windows");
+            return;
+        }
         Package(false, "2.0.0", Release2.Concat(new[] { @"plugins\basic_games\games\eldenring\__pycache__\saves.cpython-312.opt-2.pyc" }).ToArray());
         string target = P("lp", new string('l', 110), new string('m', 110));
         string deepest = Path.Combine(target, @"plugins\basic_games\games\eldenring\__pycache__\saves.cpython-312.opt-2.pyc");
@@ -306,6 +409,11 @@ internal static partial class UninstallTest
         }
         finally { networkSeam.SetValue(null, realNetwork); }
         Expect(!(bool)((Func<string, bool>)realNetwork)(Path.GetPathRoot(root)), "the test's drive is no network drive");
+        Expect(!(bool)Call("WindowsNetworkDrive", "1:\\"), "a drive name that is none: no network drive");
+        Expect(problem(@"C:\" + new string('a', 40000)) == "Indica una carpeta válida.", "a path too long for Windows: no folder");
+        usersThrows = true;
+        Expect(problem(P("pt", "ok")) == null, "Windows can't say where Users is: nothing is a profile then");
+        usersThrows = false;
 
         // refused by Execute itself, before anything is written
         Exception error = ExecuteThrows(Fresh(@"D:\PruebaMO2R\a|b", "Portable"));
@@ -554,7 +662,7 @@ internal static partial class UninstallTest
         Expect(Contains(Throws("ValidateManifest", new object[] { null }).Message, "vacío"), "no list: refused");
         Expect(Contains(Throws("ValidateManifest", Manifest(0)).Message, "vacío"), "an empty list: refused");
         foreach (string bad in new[] { "", @"..\x.dll", @"C:\x.dll", @"a\\b", @"a\.\b", "a:b" })
-            Expect(Contains(Throws("ValidateManifest", Manifest(1, bad, 1, sha)).Message, "ruta inválida"), "a bad path is refused: " + bad);
+            Expect(Contains(Throws("ValidateManifest", Manifest(1, bad, 1, sha)).Message, "ruta no válida"), "a bad path is refused: " + bad);
         Expect(Contains(Throws("ValidateManifest", Manifest(2, "a.dll", 1, sha, "A.DLL", 1, sha)).Message, "duplicada"), "the same path twice is refused");
         Expect(Contains(Throws("ValidateManifest", Manifest(-1, "a.dll", -1, sha)).Message, "datos de archivo"), "a negative size is refused");
         Expect(Contains(Throws("ValidateManifest", Manifest(1, "a.dll", 1, "abc")).Message, "datos de archivo"), "a short hash is refused");
@@ -624,7 +732,8 @@ internal static partial class UninstallTest
         Expect(((IList)Call("WineRuntimeCopies", new object[] { null })).Count == 0, "no list: no Wine copies");
         Expect(((IList)Call("WineRuntimeCopies", Manifest(3, @"vcruntime-wine\msvcp140.dll", 1, sha, @"vcruntime-wine\sub\x.dll", 1, sha,
             @"vcruntime-wine\readme.txt", 1, sha))).Count == 2, "a Wine DLL goes beside MO2 and in dlls\\; folders and other files don't");
-        Expect((string)Call("EscapePowerShellLiteral", "it's") == "it''s" && (string)Call("EscapePowerShellLiteral", new object[] { null }) == "", "PowerShell quoting");
+        Expect(!(bool)Call("ScheduleWithWindows", P("w", "unins000.exe"), null, null, null),
+            "never queue a path-based cleanup after exit");
         Expect((int)Call("InstallOrder", "mo2-revamped.install") == 0 && (int)Call("InstallOrder", "ModOrganizer.exe") == 1 &&
             (int)Call("InstallOrder", "uibase.dll") == 2, "the marker first, then the program, then the rest");
     }
@@ -638,22 +747,24 @@ internal static partial class UninstallTest
         Expect(Text(file) == "one" && !File.Exists(file + ".mo2setup.tmp"), "written whole; the half copy of a cut-short run goes");
         string source = Write(P("w", "src.txt"), "two");
         Write(file + ".mo2setup.tmp", "left");
-        Call("CopyFileAtomically", source, file);
-        Expect(Text(file) == "two" && !File.Exists(file + ".mo2setup.tmp"), "copied over the earlier file");
-        Call("CopyFileAtomically", source, P("w", "b", "new.txt"));
+        Call("CopyFileAtomically", source, file, Hash(source), true);
+        Expect(Text(file) == "two" && Text(file + ".mo2setup.tmp") == "left", "copied over the earlier file");
+        Call("CopyFileAtomically", source, P("w", "b", "new.txt"), Hash(source), false);
         Expect(Text(P("w", "b", "new.txt")) == "two", "copied into a new folder");
         byte[] zip = ZipOf("e.txt", "three");
         using (ZipArchive archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read))
         {
             Write(file + ".mo2setup.tmp", "left");
-            Call("WriteZipEntry", archive.Entries[0], file);
+            Expect(Throws("WriteZipEntry", archive.Entries[0], file, Hash(source)) != null, "reject a wrong digest");
+            Expect(Text(file) == "two" && !File.Exists(file + ".mo2setup.tmp"), "a failed verification preserves the old file");
+            Call("WriteZipEntry", archive.Entries[0], file, Hash(Write(P("w", "expected.txt"), "three")));
             Expect(Text(file) == "three" && !File.Exists(file + ".mo2setup.tmp"), "a package file replaces the earlier one");
             // open by a program that lets it be deleted only: Windows can't swap it, so it is deleted and moved
             using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Delete))
                 Call("WriteBytesAtomically", Encoding.UTF8.GetBytes("four"), file);
             Expect(Text(file) == "four", "a file Windows won't swap is replaced all the same");
             using (Lock(file))
-                Expect(Throws("WriteZipEntry", archive.Entries[0], file) != null, "a file in use: the copy fails");
+                Expect(Throws("WriteZipEntry", archive.Entries[0], file, null) != null, "a file in use: the copy fails");
             Expect(Text(file) == "four", "and the file stays as it was");
         }
     }
@@ -1082,7 +1193,7 @@ internal static partial class UninstallTest
         object entry = Entry("uibase.dll", true, null, null);
         object state = Restorable(target, backup, Entry(@"..\bad.dll", true, null, null), Entry("data.txt", true, null, null), Entry("absent.dll", true, null, null), entry);
         Set(FileOf(state, "data.txt"), "IsUserData", true);
-        foreach (string status in new[] { "Preparing", "Installing", "RollingBack", "Failed", "Restoring" })
+        foreach (string status in new[] { "Preparing", "Installing", "RollingBack", "Failed", "Restoring", "RestoreNeedsAttention" })
         {
             Set(state, "Status", status);
             Expect((bool)Call("IsUnfinishedUpdate", state, target), "unfinished: " + status);
@@ -1202,6 +1313,74 @@ internal static partial class UninstallTest
         Expect(error != null && Text(destination) == "the user's", "a file whose new copy can't be moved stays: " + error);
         Call("ReplaceFile", temp, destination);
         Expect(Text(destination) == "new" && !File.Exists(temp), "and is replaced once it can");
+    }
+
+    private static void ExistingDeepInstallations()
+    {
+        string parent = P("existing-deep");
+        foreach (int length in new[] { 247, 260, 310 })
+        {
+            // A short TEMP can leave more than 255 characters for a single
+            // component. Exercise the total path length with valid names.
+            string target = parent;
+            while (length - target.Length - 1 > 255)
+                target = Path.Combine(target, new string('d', 128));
+            target = Path.Combine(target, new string('d', Math.Max(1, length - target.Length - 1)));
+            Write(Path.Combine(target, "ModOrganizer.exe"), "program");
+            Write(Path.Combine(target, "unins000.exe"), "uninstaller");
+            string copy = Write(Path.Combine(Backups(target), "20260101-000000-000", "uibase.dll"), "earlier");
+            object state = Restorable(target, "", Entry("uibase.dll", true, null, null));
+            Set(state, "Status", "Completed");
+            Call("SaveState", state);
+            Expect(!(bool)Call("IsGoneInstallation", target), "the installation is present at " + target.Length);
+            Call("RemoveGoneInstallationRecords");
+            Call("RemoveGoneInstallationData", target);
+            Expect(Text(copy) == "earlier" && Call("LoadState", target) != null,
+                "the record and backup of an existing installation stay at " + target.Length);
+        }
+    }
+
+    private static void RecoveryRecords()
+    {
+        string target = P("recovery-records", "gone");
+        string record = StateFile(target);
+        string legacy = (string)Call("LegacyStatePathFor", target);
+        string old = Write(Path.Combine((string)Call("LegacyBackupRoot", target), "20260101-000000-000", "uibase.dll"), "earlier");
+        string newer = Write(Path.Combine(Backups(target), "20261201-000000-000", "uibase.dll"), "local edit");
+        Call("SaveState", Restorable(target, Path.GetDirectoryName(old), Entry("uibase.dll", true, null, null)));
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy));
+        File.Move(record, legacy);
+        Write(record, "{ not json");
+        Call("RemoveGoneInstallationRecords");
+        Expect(File.Exists(record) && File.Exists(legacy) && Text(old) == "earlier",
+            "a legacy record cannot authorize cleanup when the active record is unreadable");
+        string other = P("recovery-records", "other");
+        Call("SaveState", State(other, new Dictionary<string, string>()));
+        File.Copy(StateFile(other), record, true);
+        File.Delete(StateFile(other));
+        Call("RemoveGoneInstallationRecords");
+        Expect(Call("LoadState", target) == null && File.Exists(record) && File.Exists(legacy) && Text(old) == "earlier",
+            "a record for another installation cannot be bypassed by a legacy inventory");
+        File.Delete(record);
+        Call("RemoveGoneInstallationRecords");
+        Expect(!File.Exists(legacy) && !File.Exists(old), "the valid legacy record permits cleanup of its own backup");
+        Expect(Text(newer) == "local edit", "the legacy record cannot retire an unidentified modern backup");
+
+        target = P("recovery-records", "in-use");
+        Package(false, "1.1.0", Release1);
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "installed before locking its record");
+        UserData(target);
+        old = Write(Path.Combine(Backups(target), "20260101-000000-000", "uibase.dll"), "earlier");
+        Dictionary<string, string> before = Snapshot(target), backups = Snapshot(Backups(target));
+        record = StateFile(target);
+        string inventory = Text(record);
+        Package(false, "2.0.0", Release2);
+        Exception error;
+        using (Lock(record)) error = ExecuteThrows(UpdateOf(target));
+        Expect(error != null && Text(record) == inventory && Differs(before, Snapshot(target)) == "" &&
+            Differs(backups, Snapshot(Backups(target))) == "" && Text(old) == "earlier",
+            "failure to publish Preparing discards only the new backup");
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "an update can be retried after releasing the record");
     }
 
     // ---- 16. backups: only this folder's, and an old one is kept when the record can't say
@@ -1426,7 +1605,7 @@ internal static partial class UninstallTest
         EntryValues("MO2Revamped-" + (string)Call("TargetKey", savedGone), "InstallLocation", savedGone, "DisplayName", "MO2 Revamped");
         foreach (string location in new[] { deleted, emptied, unplugged, savedGone })
         {
-            Write(StateFile(location), "{}");
+            Call("SaveState", State(location, new Dictionary<string, string>()));
             Write(Path.Combine(Backups(location), "20260101-000000-000", "uibase.dll"), "backup");
         }
         Write(Path.Combine(Backups(savedGone), "20260101-000000-000", @"Elden Ring Shared Saves\ER0000.sl2"), "save");
@@ -1520,6 +1699,27 @@ internal static partial class UninstallTest
         Expect(!File.Exists(StateFile(updatedSave)) && !Directory.Exists(Backups(updatedSave)), "a record without an entry, of a folder that is gone: removed with its backups");
         Expect(File.Exists(misnamed), "a record whose name isn't the key of the folder it names: left");
         File.Delete(misnamed);
+        // a record that can't be read says nothing: left, and the others still checked
+        string unreadable = Path.Combine(Local(), @"MO2 Revamped Installer\state", "unreadable.json");
+        Write(unreadable, "{ not json");
+        Call("RemoveOrphanUninstallEntries");
+        Expect(File.Exists(unreadable), "a record that isn't JSON: left as it is");
+        File.Delete(unreadable);
+        // Windows can't say where the records are: nothing, logged
+        folderOverride[Environment.SpecialFolder.LocalApplicationData] = "throw";
+        Expect(Throws("RemoveGoneInstallationRecords") == null, "no folder for the records: logged, nothing thrown");
+        folderOverride.Remove(Environment.SpecialFolder.LocalApplicationData);
+        // a shortcut of the gone installation that is in use: left, logged, nothing thrown
+        string goneFolder = P("go", "gone for shortcuts");
+        string lockedLink = Path.Combine(startMenu, "Locked.lnk");
+        Shortcut(lockedLink, Path.Combine(goneFolder, "ModOrganizer.exe"));
+        object goneState = New("InstallState");
+        Set(goneState, "ShortcutPaths", new List<string> { lockedLink });
+        using (Lock(lockedLink))
+            Expect(Throws("RemoveRecordedShortcuts", goneFolder, goneState) == null, "a shortcut in use: logged, nothing thrown");
+        Expect(File.Exists(lockedLink), "and it stays");
+        Call("RemoveRecordedShortcuts", goneFolder, goneState);
+        Expect(!File.Exists(lockedLink), "once it is free it goes");
         // a gone folder Windows still lists while its entry can't be read: its record stays
         object listed = New("InstallState");
         Set(listed, "TargetDirectory", updated);
@@ -1575,7 +1775,8 @@ internal static partial class UninstallTest
         object result = Execute(Request(deleted, "Uninstall", false, false, false));
         Expect((bool)Get(result, "Success") && !HasEntry("MO2Revamped-" + (string)Call("TargetKey", deleted)) && !File.Exists(shortcut) && !Directory.Exists(deleted),
             "uninstalling a folder that is gone: its entry and shortcut go: " + Get(result, "Details"));
-        Expect(!Directory.Exists(Backups(deleted)), "and its backups");
+        Expect(Text(Path.Combine(Backups(deleted), "20260101-000000-000", "uibase.dll")) == "backup",
+            "an entry without a readable inventory cannot authorize deleting backups");
         // no entry of its own: refused as before, nothing changed
         Exception error = ExecuteThrows(Request(P("go", "never"), "Uninstall", false, false, false));
         Expect(error != null && Contains(error.Message, "identificada"), "a folder Windows doesn't list: refused");
@@ -1602,13 +1803,91 @@ internal static partial class UninstallTest
     {
         string target = Earlier("damaged", "1.1.0-beta.18");
         string older = Write(Path.Combine(Backups(target), "20200101-000000-000", "uibase.dll"), "the only copy of the version before");
+        Write(Path.Combine(target, "uibase.dll"), "edit in the live folder");
         Write(StateFile(target), "");
         Package(false, "2.0.0", Release2);
         object result = Execute(UpdateOf(target));
-        Expect((bool)Get(result, "Success") && File.Exists(older), "updated, and the earlier backup is still there");
+        string uncertain = Path.Combine((string)Get(Call("LoadState", target), "BackupDirectory"), "uibase.dll");
+        Expect((bool)Get(result, "Success") && File.Exists(older) && Text(uncertain) == "edit in the live folder",
+            "updated, and both the earlier backup and the doubtful original are still there");
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            result = Execute(UpdateOf(target));
+            Expect((bool)Get(result, "Success") && Directory.GetDirectories(Backups(target)).Length == 3 &&
+                Text(older) == "the only copy of the version before" && Text(uncertain) == "edit in the live folder",
+                "later updates rotate only the named backup, not the one with a lost record");
+        }
+        result = Execute(Req(target, "Restore"));
+        Expect((bool)Get(result, "Success") && File.Exists(older) && File.Exists(uncertain) && Directory.GetDirectories(Backups(target)).Length == 2,
+            "restore retires its own backup without touching unidentified copies");
         result = Execute(UpdateOf(target));
-        Expect((bool)Get(result, "Success") && Directory.GetDirectories(Backups(target)).Length == 1, "the next update, with a record that reads, prunes as always");
+        Expect((bool)Get(result, "Success") && File.Exists(older), "the restored record retains the same limit");
+        result = Execute(UninstallOf(target, false));
+        Expect((bool)Get(result, "Success") && Text(older) == "the only copy of the version before" &&
+            Text(uncertain) == "edit in the live folder" && Directory.GetDirectories(Backups(target)).Length == 2,
+            "keep data only retires the named backup");
+
+        foreach (bool damaged in new[] { false, true })
+        {
+            string backup, saved;
+            target = ReplacedEditForRemoval(damaged ? "gone-corrupt" : "gone-missing", out backup, out saved);
+            if (damaged) Write(StateFile(target), "");
+            else File.Delete(StateFile(target));
+            string moved = P(damaged ? "corrupt-moved" : "missing-moved");
+            if (!Inside(target) || !Inside(moved)) Abort("move outside test folder");
+            Directory.Move(target, moved);
+            Call("RemoveGoneInstallationData", target);
+            Expect(File.Exists(backup) && Text(backup) == "local edit before update" && !File.Exists(saved),
+                "a stale Windows entry alone cannot authorize deleting an unknown backup: " + damaged);
+        }
     }
+    private static void MissingFactoryHashes()
+    {
+        const string relative = @"plugins\shipped.dll";
+        foreach (string op in new[] { "rotate", "keep", "restore", "move", "same", "stock", "remove-all" })
+        {
+            string target = P("unknown", op);
+            Package(false, "1.0.0", Release1);
+            Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "installed before losing the record: " + op);
+            string live = Path.Combine(target, relative);
+            if (op != "stock") Write(live, "edited file without a reference");
+            string original = Hash(live);
+            if (op == "rotate" || op == "move") File.Delete(StateFile(target));
+            else Write(StateFile(target), "");
+            if (op != "same" && op != "stock") Package(false, "2.0.0", Release2);
+            object result = Execute(UpdateOf(target));
+            object state = Call("LoadState", target);
+            string folder = (string)Get(state, "BackupDirectory");
+            string backup = Path.Combine(folder, relative);
+            bool review = op != "stock";
+            Expect((bool)Get(result, "Success") && Hash(backup) == original && (bool)Get(state, "BackupNeedsReview") == review &&
+                Contains((string)Get(result, "Details"), "revisión manual") == review &&
+                Contains((string)Get(result, "Details"), folder), "review only a differing file with no baseline: " + op);
+            if (op == "rotate" || op == "same" || op == "stock")
+            {
+                Package(false, "3.0.0", Release2);
+                Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "another successful update: " + op);
+            }
+            if (op == "restore")
+                Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Hash(live) == original, "restored the edit");
+            if (op == "move")
+            {
+                string moved = P("move-unknown");
+                if (!Inside(target) || !Inside(moved)) Abort("move outside test folder");
+                Directory.Move(target, moved);
+                Call("RemoveGoneInstallationData", target);
+            }
+            if (op == "keep" || op == "restore" || op == "remove-all")
+            {
+                object request = UninstallOf(target, false);
+                if (op == "remove-all") Set(request, "RemoveAllRemainingContents", true);
+                Expect((bool)Get(Execute(request), "Success"), "uninstall: " + op);
+            }
+            Expect(op == "stock" || op == "remove-all" ? !File.Exists(backup) :
+                File.Exists(backup) && Hash(backup) == original, "only an unverified edit requires a retained copy: " + op);
+        }
+    }
+
     // ---- 7. a new installation
     private static object Fresh(string target, string kind)
     {
@@ -1748,7 +2027,7 @@ internal static partial class UninstallTest
         error = ExecuteThrows(Fresh(target, "Portable"));
         held.Dispose();
         atProgress = null;
-        Expect(error != null && Contains(error.Message, "Revisión de recuperación") && Contains(error.Message, "ModOrganizer.exe"), "a file it couldn't take back is named: " + error);
+        Expect(error != null && Contains(error.Message, "Notas de recuperación") && Contains(error.Message, "ModOrganizer.exe"), "a file it couldn't take back is named: " + error);
         Expect((bool)Call("HasRetryableRecord", target) && File.Exists(Path.Combine(target, "ModOrganizer.exe")) && !File.Exists(Path.Combine(target, "uibase.dll")),
             "its record stays, everything else went");
         object result = Call("ReverseInstall", Request(target, "Uninstall", false, false, false), null);
@@ -1944,11 +2223,11 @@ internal static partial class UninstallTest
     }
 
     // ---- 9. updates
-    private static string Earlier(string name, string version)
+    private static string Earlier(string name, string version, params string[] extraFiles)
     {
         Directory.CreateDirectory(P("u"));
         string target = P("u", name);
-        Package(false, version, Release1);
+        Package(false, version, Release1.Concat(extraFiles).ToArray());
         object request = Fresh(target, "Portable");
         Set(request, "DesktopShortcut", true);
         Expect((bool)Get(Execute(request), "Success"), "the earlier release installed: " + name);
@@ -1972,12 +2251,831 @@ internal static partial class UninstallTest
         Write(Path.Combine(target, @"overwrite\x.ini"), "generated");
     }
 
+    // A non-elevated fixture can have no trusted Program Files owner.
+    // In that case simulate the successful registration step in the same
+    // private test key. The restore must keep that command and its target.
+    private static string UpdatedEntryForRestore(string target)
+    {
+        if (!Registered(target))
+            Call("RegisterUninstallEntry", target, "2.0.0", 0L, false, Protected(target));
+        string command = EntryValue(target, "UninstallString");
+        Expect(DisplayVersion(target) == "2.0.0" && EntryValue(target, "InstallLocation") == target &&
+            !String.IsNullOrEmpty(command) && EntryValue(target, "QuietUninstallString") == command + " /S",
+            "the update registered its own version and uninstall commands");
+        return command;
+    }
+
+    private static void RestoreCopiedVersion()
+    {
+        string source = P("v", "original-rc7");
+        string target = P("v", "copied-rc7");
+        Package(false, "2.0.0-rc.7", Release1);
+        Expect((bool)Get(Execute(Fresh(source, "Portable")), "Success"), "install the original RC.7");
+        Write(Path.Combine(source, @"mods\Local\sample.esp"), "local mod");
+        var original = Snapshot(source);
+        foreach (string relative in original.Keys)
+        {
+            string copy = Path.Combine(target, relative);
+            if (!Inside(copy)) Abort("copy outside test folder");
+            Directory.CreateDirectory(Path.GetDirectoryName(copy));
+            File.Copy(Path.Combine(source, relative), copy);
+        }
+        Expect(Record(target) == null && !Registered(target) && (string)Call("InstalledReleaseVersion", target) == "" &&
+            Differs(original, Snapshot(target)) == "", "the copy has the files but no inventory or Windows entry");
+        Package(false, "2.0.0", Release2);
+        object result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && (string)Get(Record(target), "Version") == "2.0.0" &&
+            String.IsNullOrEmpty((string)Get(Record(target), "PreviousDisplayVersion")) &&
+            Text(Path.Combine(target, "ModOrganizer.exe")) == Content("2.0.0", "ModOrganizer.exe"),
+            "the updated copy has no reliable prior release number");
+        string command = UpdatedEntryForRestore(target);
+        result = Execute(Req(target, "Restore"));
+        object restored = Record(target);
+        Expect((bool)Get(result, "Success") && Differs(original, Snapshot(target)) == "" &&
+            Text(Path.Combine(target, "ModOrganizer.exe")) == Content("2.0.0-rc.7", "ModOrganizer.exe") &&
+            Differs(original, Snapshot(source)) == "", "restore returns the RC.7 bytes without touching the source");
+        Expect(restored != null && (string)Get(restored, "Status") == "Completed" &&
+            String.IsNullOrEmpty((string)Get(restored, "Version")) && (string)Call("InstalledReleaseVersion", target) == "",
+            "an unknown restored version does not inherit the update's version");
+        using (RegistryKey machine = Machine())
+        using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target)))
+            Expect(entry != null && entry.GetValue("DisplayVersion") == null && entry.GetValue("VersionMajor") == null &&
+                entry.GetValue("VersionMinor") == null, "remove all three versions of the update from the copied installation's entry");
+        Expect(EntryValue(target, "InstallLocation") == target && EntryValue(target, "UninstallString") == command &&
+            EntryValue(target, "QuietUninstallString") == command + " /S", "keep the copied installation's uninstall commands");
+    }
+
+    private static void RestoreCompletedVersion()
+    {
+        const string previous = "1.1.0-beta.21";
+        string target = P("v", "valid-completed");
+        Package(false, previous, Release1);
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install a known previous version");
+        var original = Snapshot(target);
+        Call("RegisterUninstallEntry", target, "2.0.0", 0L, false, Protected(target));
+        object valid = Record(target);
+        Expect((string)Get(valid, "Status") == "Completed" && (string)Get(valid, "Version") == previous &&
+            DisplayVersion(target) == "2.0.0" && (string)Call("InstalledReleaseVersion", target) == previous,
+            "a stale matching entry disagrees with a completed inventory");
+        Package(false, "2.0.0", Release2);
+        object result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && (string)Get(Record(target), "PreviousDisplayVersion") == previous,
+            "the update records the verified prior version rather than the stale entry");
+        string command = UpdatedEntryForRestore(target);
+        result = Execute(Req(target, "Restore"));
+        Expect((bool)Get(result, "Success") && Differs(original, Snapshot(target)) == "" &&
+            (string)Get(Record(target), "Version") == previous && (string)Call("InstalledReleaseVersion", target) == previous,
+            "the restored files and version agree with the completed inventory");
+        using (RegistryKey machine = Machine())
+        using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target)))
+            Expect(entry != null && (string)entry.GetValue("DisplayVersion") == previous &&
+                Object.Equals(entry.GetValue("VersionMajor"), 1) && Object.Equals(entry.GetValue("VersionMinor"), 1) &&
+                (string)entry.GetValue("UninstallString") == command, "Windows shows the restored version and keeps the uninstall command");
+
+        // A legacy record never restored with an unknown version may still
+        // use the matching Windows entry when it has no version of its own.
+        object legacy = Record(target);
+        Set(legacy, "Version", "");
+        Call("SaveState", legacy);
+        Expect((string)Call("InstalledReleaseVersion", target) == DisplayVersion(target) &&
+            !String.IsNullOrEmpty(DisplayVersion(target)), "a versionless legacy inventory can still use its own entry");
+    }
+
+    private static void RestoreWithoutEntry()
+    {
+        string target = Earlier("unlisted", "1.0.2");
+        using (RegistryKey machine = Machine()) machine.DeleteSubKeyTree(UninstallKey(target), false);
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update without an uninstall entry");
+        Expect((string)Get(Call("LoadState", target), "PreviousDisplayVersion") == "1.0.2", "fallback to local version");
+        object restored = Call("ReverseInstall", Request(target, "Restore", false, false, false), null);
+        Expect((bool)Get(restored, "Success") && (string)Call("InstalledReleaseVersion", target) == "1.0.2",
+            "restore keeps the version even without an earlier uninstall entry");
+
+        // A local edit is all that kept the restore from completing. The
+        // program and its inventory baseline belong to the earlier release.
+        foreach (bool staleEntry in new[] { false, true })
+        {
+            target = Earlier(staleEntry ? "stale-version" : "missing-version", "1.0.2");
+            Package(false, "2.0.0", Release2);
+            Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update before a local edit");
+            string local = Write(Path.Combine(target, @"plugins\shipped.dll"), "local edit");
+            restored = Execute(Req(target, "Restore"));
+            Expect(!(bool)Get(restored, "Success") && (string)Get(Call("LoadState", target), "Status") == "RestoreNeedsAttention",
+                "restore preserved the edit");
+            using (RegistryKey machine = Machine())
+            {
+                if (!staleEntry) machine.DeleteSubKeyTree(UninstallKey(target), false);
+                else using (RegistryKey key = machine.CreateSubKey(UninstallKey(target)))
+                {
+                    key.SetValue("InstallLocation", target);
+                    key.SetValue("DisplayVersion", "2.0.0");
+                }
+            }
+            Expect((string)Call("RegisteredDisplayVersion", target) == (staleEntry ? "2.0.0" : null) &&
+                Text(Path.Combine(target, "ModOrganizer.exe")) == Content("1.0.2", "ModOrganizer.exe"),
+                "earlier executable, stale or absent Windows entry");
+            Package(false, "2.0.1", Release2);
+            Expect((bool)Get(Execute(UpdateOf(target)), "Success") && (string)Get(Call("LoadState", target), "PreviousDisplayVersion") == "1.0.2",
+                "update records the restored version despite a missing or stale entry");
+            Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Text(local) == "local edit" &&
+                (string)Call("InstalledReleaseVersion", target) == "1.0.2", "restoring again keeps the edit and the release version");
+        }
+    }
+
+    private static void LongBackupRestore()
+    {
+        // Only the backup crosses MAX_PATH. SafeFiles writes it even with
+        // LongPathsEnabled off, so inspection and recovery must find it too.
+        string target = Earlier("deep", "1.1.0-beta.18");
+        string prefix = @"plugins\__pycache__\";
+        string sample = Path.Combine(Backups(target), "20260101-000000-000", prefix + ".pyc");
+        string relative = prefix + new string('a', Math.Max(8, 261 - sample.Length)) + ".pyc";
+        string cache = Write(Path.Combine(target, relative), "old cache");
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update before long backup restore");
+        object state = Call("LoadState", target);
+        string backup = Path.Combine((string)Get(state, "BackupDirectory"), relative);
+        Expect(backup.Length >= 260 && cache.Length < 260, "only the backup needs long paths");
+
+        // Model a pending recovery where this is the only original file.
+        IList files = ListOf("InstallFileState");
+        files.Add(FileOf(state, relative));
+        Set(state, "Files", files);
+        Set(state, "Status", "Installing");
+        Call("SaveState", state);
+        Expect((bool)Call("IsUnfinishedUpdate", state, target), "long backup protects a pending update");
+        var info = (Dictionary<string, object>)CallOn(SetupType("InstallerBackend"), "Inspect", target);
+        Expect((bool)info["validBackup"], "the restore option is offered for a long backup");
+        Write(cache, "regenerated");
+        object result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null);
+        Expect((bool)Get(result, "Success") && Text(cache) == "old cache", "long backup restored");
+    }
+
+    private static void LongBackupDirectory()
+    {
+        // Put only the dated backup directory beyond MAX_PATH. The inventory
+        // and the installation still fit even when Windows long paths are off.
+        string stamp = "20260101-000000-000";
+        string sample = Path.Combine(Backups(P("u", "deep-folder")), stamp);
+        string local = Path.Combine(Local(), new string('b', Math.Max(1, 260 - sample.Length - 1)));
+        folderOverride[Environment.SpecialFolder.LocalApplicationData] = local;
+        Directory.CreateDirectory(local);
+        string target = Earlier("deep-folder", "1.1.0-beta.18");
+        UserData(target);
+        var before = Snapshot(target);
+        Package(false, "2.0.0", Release2);
+
+        FailAt("Instalando componentes (5 /");
+        Exception stopped = ExecuteThrows(UpdateOf(target));
+        atProgress = null;
+        Expect(stopped != null && Contains(stopped.Message, "se revirtieron") &&
+            Differs(before, Snapshot(target)) == "", "a stopped update restores from the deep folder");
+        Expect(!Directory.Exists(Backups(target)) || Directory.GetDirectories(Backups(target)).Length == 0,
+            "a clean rollback removes the deep folder");
+
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update with a deep backup folder");
+        object state = Call("LoadState", target);
+        string backup = (string)Get(state, "BackupDirectory");
+        Expect(backup.Length >= 260 && StateFile(target).Length < 260, "the backup folder itself needs long paths");
+        Set(state, "Status", "Installing");
+        Call("SaveState", state);
+        Set(state, "BackupDirectory", backup + "-missing");
+        Expect(!(bool)Call("IsUnfinishedUpdate", state, target), "a missing deep folder is not a backup");
+        Set(state, "BackupDirectory", backup);
+        Expect((bool)Call("IsUnfinishedUpdate", state, target), "the deep folder protects a pending update");
+        var info = (Dictionary<string, object>)CallOn(SetupType("InstallerBackend"), "Inspect", target);
+        Expect((bool)info["validBackup"], "the restore option is offered for a deep folder");
+        object result = Execute(Req(target, "Restore"));
+        Expect((bool)Get(result, "Success") && Differs(before, Snapshot(target)) == "",
+            "restore from the deep folder brings every file back");
+        Expect(!Directory.Exists(Backups(target)), "restore cleans up the backup tree");
+    }
+
+    private static void LongInventory()
+    {
+        string sample = Path.GetDirectoryName(StateFile(P("u", "deep-state")));
+        string local = Path.Combine(Local(), new string('i', Math.Max(1, 260 - sample.Length - 1)));
+        folderOverride[Environment.SpecialFolder.LocalApplicationData] = local;
+        Directory.CreateDirectory(ExtendedPath(local));
+        string target = Earlier("deep-state", "1.1.0-beta.18");
+        string record = StateFile(target);
+        Expect(Path.GetDirectoryName(record).Length >= 260 && Call("LoadState", target) != null,
+            "a new installation can write, replace and read its deep inventory");
+        UserData(target);
+        var before = Snapshot(target);
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update with a deep inventory");
+        object state = Call("LoadState", target);
+        Set(state, "Status", "Installing");
+        Call("SaveState", state);
+        Expect(ExecuteThrows(UpdateOf(target)) != null, "a deep pending record still blocks another update");
+        Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Differs(before, Snapshot(target)) == "",
+            "a restore with a deep record brings every file back");
+        Expect(!Directory.Exists(ExtendedPath(Backups(target))) && Call("LoadState", target) != null,
+            "restore retires the deep backup and keeps the restored version's record");
+
+        string older = Write(Path.Combine(Backups(target), "older", "uibase.dll"), "earlier");
+        Write(record, "");
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && File.Exists(ExtendedPath(older)),
+            "an unreadable deep record protects earlier backups");
+        string review = (string)Get(Call("LoadState", target), "BackupDirectory");
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && Directory.GetDirectories(ExtendedPath(Backups(target))).Length == 3 &&
+            Directory.Exists(ExtendedPath(review)) && Text(ExtendedPath(older)) == "earlier",
+            "the deep inventory protects the unidentified backup and its first unverified baseline");
+        string legacy = (string)Call("LegacyStatePathFor", target);
+        Write(legacy, File.ReadAllText(ExtendedPath(record)));
+        File.Delete(ExtendedPath(record));
+        Expect(Call("LoadState", target) != null, "an earlier-name inventory is readable at depth");
+        Call("SaveState", Call("LoadState", target));
+        Call("DeleteState", target);
+        Expect(!Directory.Exists(ExtendedPath(Path.GetDirectoryName(record))) &&
+            !Directory.Exists(ExtendedPath(Path.GetDirectoryName(legacy))), "both empty inventory folders go");
+    }
+
+    private static void LongBackupSaves()
+    {
+        // The root fits MAX_PATH but the folder below it does not. A partial
+        // directory listing must never let automatic cleanup erase a save.
+        string target = P("u", "gone-deep");
+        string local = Path.Combine(Local(), new string('s', Math.Max(1, 256 - Backups(target).Length - 1)));
+        folderOverride[Environment.SpecialFolder.LocalApplicationData] = local;
+        Call("SaveState", State(target, new Dictionary<string, string>()));
+        string folder = Path.Combine(Backups(target), "20260101-000000-000");
+        string save = ExtendedPath(Write(Path.Combine(folder, @"profiles\Default\_saves\partida.ess"), "save"));
+        Call("RemoveGoneInstallationData", target);
+        Expect(Text(save) == "save" && File.Exists(ExtendedPath(StateFile(target))),
+            "a save in a deep folder protects both the backup and the record");
+        if (!File.Exists(save)) return;
+        File.Delete(save);
+        Write(Path.Combine(folder, "uibase.dll"), "program");
+        Call("RemoveGoneInstallationData", target);
+        Expect(!Directory.Exists(ExtendedPath(Backups(target))) && !File.Exists(ExtendedPath(StateFile(target))),
+            "without saves the obsolete deep backup and record go");
+    }
+
+    private static void RestorePreflight()
+    {
+        string target = Earlier("preflight", "1.1.0-beta.18");
+        UserData(target);
+        var before = Snapshot(target);
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update before restore checks");
+        string backup = (string)Get(Call("LoadState", target), "BackupDirectory");
+
+        // A single missing or damaged source must not restore the other files
+        // first, nor mark an untouched installation as partially restored.
+        var installed = Snapshot(target);
+        string previousInventory = Text(StateFile(target));
+        string originalDll = Path.Combine(backup, "uibase.dll");
+        byte[] intact = File.ReadAllBytes(originalDll);
+        File.WriteAllText(originalDll, "damaged");
+        Exception damaged = ExecuteThrows(Req(target, "Restore"));
+        Expect(damaged != null && Contains(damaged.Message, "uibase.dll") &&
+            Differs(installed, Snapshot(target)) == "" && Text(StateFile(target)) == previousInventory,
+            "a damaged backup leaves the entire installation and inventory intact");
+        File.Delete(originalDll);
+        Exception missing = ExecuteThrows(Req(target, "Restore"));
+        Expect(missing != null && Contains(missing.Message, "uibase.dll") &&
+            Differs(installed, Snapshot(target)) == "" && Text(StateFile(target)) == previousInventory,
+            "a missing backup leaves the entire installation and inventory intact");
+        File.WriteAllBytes(originalDll, intact);
+
+        Expect((bool)Get(Execute(Req(target, "Restore")), "Success") &&
+            Differs(before, Snapshot(target)) == "", "the repaired backup restores normally");
+    }
+
+    private static void RestoreLocked()
+    {
+        string target = P("u", "restore-locked");
+        string[] extra = Enumerable.Range(0, 50).Select(i => @"resources\r" + i + ".txt").ToArray();
+        Package(false, "1.1.0", Release1.Concat(extra).ToArray());
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "installed before restore tests");
+        UserData(target);
+        var before = Snapshot(target);
+        Package(false, "2.0.0", Release2.Concat(extra).ToArray());
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "updated before restore tests");
+        string added = @"mods\B\b.esp";
+        before[added] = Hash(Write(Path.Combine(target, added), "added after update"));
+        string backup = (string)Get(Call("LoadState", target), "BackupDirectory");
+        var saved = Snapshot(backup);
+        object result;
+        using (Lock(Path.Combine(target, "uibase.dll")))
+            result = Execute(Req(target, "Restore"));
+        Expect(!(bool)Get(result, "Success") && Contains((string)Get(result, "Details"), "uibase.dll") &&
+            (string)Get(Call("LoadState", target), "Status") == "RestoreNeedsAttention", "the open DLL needs another restore");
+        var mixed = Snapshot(target);
+        Expect(mixed["uibase.dll"] != before["uibase.dll"] && mixed["ModOrganizer.exe"] == before["ModOrganizer.exe"],
+            "the open DLL left the folder mixing both releases");
+        string record = Text(StateFile(target));
+        Exception error = ExecuteThrows(UpdateOf(target));
+        Expect(error != null && Contains(error.Message, "no terminó") && Text(StateFile(target)) == record &&
+            Differs(mixed, Snapshot(target)) == "" && Differs(saved, Snapshot(backup)) == "",
+            "a further update cannot replace the original backup with the mixture");
+        Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Differs(before, Snapshot(target)) == "",
+            "released DLL: the earlier files and the new mod");
+
+        // Hold the record after preflight and the first forty restored files.
+        // Only the final record write fails. The entire backup must survive.
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "updated again");
+        backup = (string)Get(Call("LoadState", target), "BackupDirectory");
+        saved = Snapshot(backup);
+        FileStream held = null;
+        atProgress = delegate(string message)
+        {
+            if (held == null && message.StartsWith("Restaurando archivos", StringComparison.Ordinal))
+                held = Lock(StateFile(target));
+        };
+        try { result = Execute(Req(target, "Restore")); }
+        finally { if (held != null) held.Dispose(); atProgress = null; }
+        Expect(held != null && !(bool)Get(result, "Success") && Differs(before, Snapshot(target)) == "" &&
+            Differs(saved, Snapshot(backup)) == "" && (bool)Call("IsUnfinishedUpdate", Call("LoadState", target), target),
+            "a locked final record leaves the backup for another restore");
+        Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Differs(before, Snapshot(target)) == "" &&
+            (string)Get(Call("LoadState", target), "Version") == "1.1.0", "the retry commits the earlier version");
+
+        // Once the restored record is saved, a file in use during cleanup
+        // only leaves a warning. The completed record must stay in place.
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update before cleanup warning");
+        backup = (string)Get(Call("LoadState", target), "BackupDirectory");
+        using (Lock(Path.Combine(backup, "uibase.dll")))
+            result = Execute(Req(target, "Restore"));
+        object restored = Call("LoadState", target);
+        Expect((bool)Get(result, "Success") && (bool)Get(result, "HasWarnings") &&
+            Contains((string)Get(result, "Details"), "archivos de recuperación") && Differs(before, Snapshot(target)) == "" &&
+            (string)Get(restored, "Version") == "1.1.0" && (string)Get(restored, "Status") == "Completed" &&
+            String.IsNullOrEmpty((string)Get(restored, "BackupDirectory")), "cleanup warning keeps the completed restore");
+
+        // A modified file alone must not block all future updates, but a
+        // release-specific file that could not be removed must still block one.
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update before local changes");
+        const string edited = @"plugins\shipped.dll";
+        string local = Write(Path.Combine(target, edited), "local edit");
+        using (Lock(Path.Combine(target, @"plugins\new.dll")))
+            result = Execute(Req(target, "Restore"));
+        error = ExecuteThrows(UpdateOf(target));
+        Expect(!(bool)Get(result, "Success") && error != null && Contains(error.Message, "no terminó") &&
+            Text(local) == "local edit", "the new DLL still needs removal despite a local edit");
+        result = Execute(Req(target, "Restore"));
+        Expect(!(bool)Get(result, "Success") && Text(local) == "local edit" &&
+            !(bool)Call("IsUnfinishedUpdate", Call("LoadState", target), target), "only a preserved change is left");
+        using (new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.None))
+            Expect((bool)Call("IsUnfinishedUpdate", Call("LoadState", target), target),
+                "an unreadable file cannot be assumed to be a local edit");
+        Package(false, "2.0.1", Release2.Where(file => file != edited).ToArray());
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && Text(local) == "local edit",
+            "the next release can update without removing a locally edited plugin it dropped");
+
+        // An update can replace a local edit if it ships the same file.
+        // Restore must recover the edit without calling it a stock file.
+        target = P("u", "restore-local");
+        Package(false, "1.1.0", Release1);
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "installed before editing two plugins");
+        local = Write(Path.Combine(target, edited), "edited and replaced");
+        string dropped = Write(Path.Combine(target, @"plugins\changed.dll"), "edited and dropped");
+        before = Snapshot(target);
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update replaces one edit and leaves the other");
+        object update = Call("LoadState", target);
+        object plugin = FileOf(update, edited);
+        Expect((bool)Get(plugin, "OwnedByRevamped") && (string)Get(plugin, "OriginalSha256") == before[edited] &&
+            Hash(Path.Combine((string)Get(update, "BackupDirectory"), edited)) == before[edited] &&
+            (string)Get(plugin, "InstalledSha256") == Hash(local) && Text(local) == Content("2.0.0", edited) &&
+            Text(dropped) == "edited and dropped", "installed and backup hashes still describe the right files");
+        Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Differs(before, Snapshot(target)) == "",
+            "all original bytes including both edits restored");
+        plugin = FileOf(Call("LoadState", target), edited);
+        Expect((bool)Get(plugin, "OwnedByRevamped") && (bool)Get(plugin, "KeptAsChanged") &&
+            (string)Get(plugin, "InstalledSha256") == Hash64(Content("1.1.0", edited)),
+            "the restored edit is compared against the earlier package");
+        result = Execute(UninstallOf(target, false));
+        Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 2 &&
+            Text(local) == "edited and replaced" && Text(dropped) == "edited and dropped",
+            "the default uninstall preserves both edits after restore");
+    }
+
+    private static void ChangedWhileClosing()
+    {
+        foreach (bool added in new[] { false, true })
+        {
+            string target = P("u", added ? "added-on-close" : "edited-on-close");
+            string relative = added ? @"plugins\new.dll" : @"stylesheets\x.qss";
+            string live = Path.Combine(target, relative);
+            Package(false, "1.0.0", Release1);
+            Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success") && File.Exists(live) != added,
+                "initial file presence before closing: " + relative);
+            string record = Hash(StateFile(target));
+            Package(false, "2.0.0", Release2);
+            Dictionary<string, string> expected = null;
+            // EnsureMo2Closed asks this seam after inventorying the target and
+            // before copying it. No actual process is started or stopped.
+            processes["eldenring"] = delegate {
+                if (expected == null) {
+                    Write(live, "saved while closing");
+                    expected = Snapshot(target);
+                }
+                return new Process[0];
+            };
+            Exception error;
+            try { error = ExecuteThrows(UpdateOf(target)); }
+            finally { processes.Remove("eldenring"); }
+            Expect(expected != null && error != null && Contains(error.Message, relative) &&
+                Differs(expected, Snapshot(target)) == "" && Hash(StateFile(target)) == record &&
+                (!Directory.Exists(Backups(target)) || Directory.GetDirectories(Backups(target)).Length == 0),
+                "the update refused the late change before committing: " + relative);
+            if (error == null || expected == null) continue;
+            Expect((bool)Get(Execute(UpdateOf(target)), "Success") &&
+                Text(Path.Combine((string)Get(Call("LoadState", target), "BackupDirectory"), relative)) == "saved while closing",
+                "retry backs up the final bytes: " + relative);
+        }
+    }
+
+    private static void ReplacedEditsAcrossUpdates()
+    {
+        const string edited = @"plugins\shipped.dll";
+        const string dropped = @"plugins\changed.dll";
+        string target = P("u", "edits");
+        string saved = Path.Combine(Local(), @"MO2 Revamped Installer\preserved-edits", (string)Call("TargetKey", target));
+        string copy = Path.Combine(saved, edited);
+        Package(false, "1.0.0", Release1);
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install before two updates");
+        UserData(target);
+        string local = Write(Path.Combine(target, edited), "first edit");
+        string game = Write(Path.Combine(target, @"profiles\Default\saves\demo.ess"), "sample save");
+        Package(false, "2.0.0", Release2);
+        object first = Execute(UpdateOf(target));
+        string backup = (string)Get(Call("LoadState", target), "BackupDirectory");
+        string original = Path.Combine(backup, edited);
+        Expect((bool)Get(first, "Success") && Text(original) == "first edit" && !Directory.Exists(saved),
+            "only the ordinary restore copy is needed after the first update");
+        Expect((bool)Get(first, "HasWarnings") && Contains((string)Get(first, "Details"), "habías modificado") &&
+            Contains((string)Get(first, "Details"), backup), "first update identifies the local change and its backup");
+        string mod = Write(Path.Combine(target, @"mods\B\b.esp"), "later mod");
+        var middle = Snapshot(target);
+        var previous = Snapshot(backup);
+        string record = Hash(StateFile(target));
+        Package(false, "3.0.0", Release2);
+        Exception error;
+        using (new FileStream(original, FileMode.Open, FileAccess.Read, FileShare.None))
+            error = ExecuteThrows(UpdateOf(target));
+        Expect(error != null && Contains(error.Message, edited) && Hash(StateFile(target)) == record &&
+            Differs(middle, Snapshot(target)) == "" && Differs(previous, Snapshot(backup)) == "",
+            "a locked local edit stops the update before changing the installation, inventory or previous backup");
+        if (error == null) return;
+        Write(original, "corrupt");
+        error = ExecuteThrows(UpdateOf(target));
+        Expect(error != null && Hash(StateFile(target)) == record && !File.Exists(copy) && Text(original) == "corrupt",
+            "a backup with the wrong hash cannot be published as a local edit");
+        Write(original, "first edit");
+        object second = Execute(UpdateOf(target));
+        Expect((bool)Get(second, "Success") && (bool)Get(second, "HasWarnings") &&
+            Contains((string)Get(second, "Details"), saved) && Text(copy) == "first edit",
+            "the second update saves the edit separately and reports its location");
+        Expect(!Directory.Exists(backup) && Directory.GetDirectories(Backups(target)).Length == 1 &&
+            Snapshot(saved).Count == 1 && Text(Path.Combine(target, dropped)) == "the user changed it" &&
+            Text(mod) == "later mod" && Text(game) == "sample save", "one restore point and only the replaced edit saved separately");
+        Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Differs(middle, Snapshot(target)) == "" &&
+            !Directory.Exists(Backups(target)) && Text(copy) == "first edit", "restore gets the intermediate version and keeps the edit");
+
+        Write(local, "first edit");
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "the same edit was applied again");
+        using (Lock(copy))
+            Expect((bool)Get(Execute(UpdateOf(target)), "Success") && Snapshot(saved).Count == 1,
+                "an identical copy is reused without writing it again");
+        Write(local, "second edit");
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "a different edit has a new restore point");
+        record = Hash(StateFile(target));
+        middle = Snapshot(target);
+        previous = Snapshot(Backups(target));
+        error = ExecuteThrows(UpdateOf(target));
+        Expect(error != null && Contains(error.Message, copy) && Text(copy) == "first edit" &&
+            Hash(StateFile(target)) == record && Differs(middle, Snapshot(target)) == "" &&
+            Differs(previous, Snapshot(Backups(target))) == "", "a different saved edit is never overwritten");
+        string moved = P("kept-edit.txt");
+        File.Move(copy, moved);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && Text(moved) == "first edit" && Text(copy) == "second edit",
+            "moving the saved edit allows the update to finish");
+        object repair = Execute(UpdateOf(target));
+        Expect((bool)Get(repair, "Success") && !Contains((string)Get(repair, "Details"), saved) &&
+            !Contains((string)Get(repair, "Details"), "habías modificado") && Snapshot(saved).Count == 1 &&
+            Directory.GetDirectories(Backups(target)).Length == 1, "an ordinary repair makes no extra copy or edit warning");
+    }
+
+    private static void ReplacedUntrackedFile()
+    {
+        const string relative = @"plugins\new.dll";
+        string target = P("u", "untracked");
+        string key = (string)Call("TargetKey", target);
+        string path = Path.Combine(@"MO2 Revamped Installer\preserved-edits", key, relative);
+        string local = Path.Combine(Local(), new string('u', Math.Max(1, 268 - Path.Combine(Local(), path).Length - 1)));
+        folderOverride[Environment.SpecialFolder.LocalApplicationData] = local;
+        Directory.CreateDirectory(ExtendedPath(local));
+        string copy = Path.Combine(local, path);
+        Package(false, "1.0.0", Release1);
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success") && copy.Length >= 260, "long local edit destination");
+        string plugin = Write(Path.Combine(target, relative), "third party");
+        Package(false, "2.0.0", Release2);
+        object result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && Contains((string)Get(result, "Details"), "habías modificado o añadido") &&
+            !(bool)Get(FileOf(Call("LoadState", target), relative), "OwnedByRevamped"), "a local plugin was replaced, without taking ownership");
+        Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Text(plugin) == "third party" &&
+            !File.Exists(ExtendedPath(copy)), "an immediate restore returns the original without an extra copy");
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update over local plugin again");
+        string backup = (string)Get(Call("LoadState", target), "BackupDirectory");
+        Package(false, "3.0.0", Release2);
+        FailAt("Instalando componentes (5 /");
+        Exception stopped;
+        try { stopped = ExecuteThrows(UpdateOf(target)); }
+        finally { atProgress = null; }
+        Expect(stopped != null && Contains(stopped.Message, "se revirtieron") &&
+            (string)Get(Call("LoadState", target), "BackupDirectory") == backup &&
+            Text(ExtendedPath(Path.Combine(backup, relative))) == "third party" && Text(ExtendedPath(copy)) == "third party",
+            "rollback leaves the deep saved file and the previous restore point intact");
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && Text(ExtendedPath(copy)) == "third party",
+            "the retry reuses the saved third-party file");
+        Package(false, "4.0.0", Release2);
+        result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && !Contains((string)Get(result, "Details"), "preserved-edits") &&
+            Text(plugin) == Content("4.0.0", relative) && Text(ExtendedPath(copy)) == "third party",
+            "later updates do not try to save stock files over the local plugin");
+    }
+
+    private static void LocalPyQtStub()
+    {
+        const string relative = @"plugins\plugin_python\libs\PyQt6\LocalTypes.pyi";
+        foreach (bool restore in new[] { false, true })
+        {
+            string target = P("u", restore ? "stub-restore" : "stub-keep");
+            string file = Path.Combine(target, relative);
+            Package(false, "2.0.0-rc.7", Release1);
+            Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install before adding a local type stub");
+            Write(file, "class LocalTool: ...");
+            string original = Hash(file);
+            Package(false, "2.0.0", Release2);
+            object result = Execute(UpdateOf(target));
+            Expect((bool)Get(result, "Success") && File.Exists(file) && Hash(file) == original &&
+                FileOf(Call("LoadState", target), relative) == null, "a local stub never belonged to either package");
+            if (restore)
+                Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && File.Exists(file) &&
+                    Hash(file) == original, "restore keeps the local type stub");
+            result = Execute(UninstallOf(target, false));
+            Expect((bool)Get(result, "Success") && !File.Exists(Path.Combine(target, "ModOrganizer.exe")) &&
+                File.Exists(file) && Hash(file) == original, "keep-data uninstall preserves the local stub, restore=" + restore);
+        }
+    }
+
+    private static void ObsoleteLocalBinaries()
+    {
+        const string edited = @"plugins\plugin_python\libs\PyQt6\QtPdf.pyd";
+        const string stock = @"plugins\plugin_python\libs\PyQt6\QtSensors.pyd";
+        const string tls = @"dlls\tls\qopensslbackend.dll";
+        const string omod = @"plugins\installer_omod\RtfPipe.dll";
+        const string cache = @"plugins\__pycache__\x.cpython-312.pyc";
+        string[] local = { edited, tls, omod };
+        string[] retired = { edited, tls, omod, stock, cache };
+        foreach (string action in new[] { "keep", "rotate", "restore" })
+        {
+            string target = P("u", "obsolete-" + action);
+            Package(false, "1.1.0-beta.18", Release1.Concat(new[] { edited, stock }).ToArray());
+            Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install obsolete binaries");
+            foreach (string path in local) Write(Path.Combine(target, path), "local " + path);
+            Write(Path.Combine(target, cache), "regenerated");
+            var before = Snapshot(target);
+            Package(false, "2.0.0", Release2);
+            object result = Execute(UpdateOf(target));
+            object state = Call("LoadState", target);
+            string backup = ExtendedPath((string)Get(state, "BackupDirectory"));
+            Expect((bool)Get(result, "Success") && retired.All(path => !File.Exists(Path.Combine(target, path)) &&
+                Hash(Path.Combine(backup, path)) == before[path]), "all obsolete files retired and backed up " + action);
+            Expect(retired.All(path => ((IList)Get(state, "Files")).Cast<object>().Count(file =>
+                String.Equals((string)Get(file, "Path"), path, StringComparison.OrdinalIgnoreCase)) == 1),
+                "one record per obsolete file " + action);
+            Expect((bool)Get(result, "HasWarnings") && Contains((string)Get(result, "Details"), "habías modificado o añadido"),
+                "obsolete local files named as replacements " + action);
+            if (action == "restore")
+            {
+                Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Differs(before, Snapshot(target)) == "",
+                    "restore gives all obsolete files back in place");
+                state = Call("LoadState", target);
+                Expect(FileOf(state, tls) == null && FileOf(state, omod) == null &&
+                    (string)Get(FileOf(state, edited), "InstalledSha256") == Hash64(Content("1.1.0-beta.18", edited)),
+                    "restored local binaries do not become factory files");
+                result = Execute(UninstallOf(target, false));
+                Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 1 &&
+                    local.All(path => Text(Path.Combine(target, path)) == "local " + path) &&
+                    !File.Exists(Path.Combine(target, stock)) && !File.Exists(Path.Combine(target, cache)),
+                    "keep-data uninstall after restore protects all three obsolete local files");
+                continue;
+            }
+            if (action == "rotate")
+                Expect((bool)Get(Execute(UpdateOf(target)), "Success") && !Directory.Exists(backup),
+                    "a repair retires the earlier restore point");
+            result = Execute(UninstallOf(target, false));
+            string saved = ExtendedPath(Path.Combine(Local(), @"MO2 Revamped Installer\preserved-edits", (string)Call("TargetKey", target)));
+            Expect((bool)Get(result, "Success") && !Directory.Exists(backup) &&
+                retired.All(path => !File.Exists(Path.Combine(target, path))), "retired binaries stay out of the installation " + action);
+            Expect(local.All(path => Text(Path.Combine(saved, path)) == "local " + path) &&
+                !File.Exists(Path.Combine(saved, stock)) && !File.Exists(Path.Combine(saved, cache)),
+                "only obsolete local binaries exported " + action);
+        }
+    }
+
+    private static void ReintroducedPlugin()
+    {
+        const string relative = @"plugins\old.dll";
+        foreach (bool uninstall in new[] { false, true })
+        {
+            string target = P("u", uninstall ? "retired-remove" : "retired-update");
+            string file = Path.Combine(target, relative);
+            Package(false, "1.0.0", Release1);
+            Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install the original plugin");
+            Package(false, "2.0.0", Release2);
+            Expect((bool)Get(Execute(UpdateOf(target)), "Success") && !File.Exists(file) &&
+                (bool)Get(FileOf(Call("LoadState", target), relative), "RemovedByUpdate"), "the second release retired the plugin");
+            Write(file, "user replacement");
+            Package(false, "3.0.0", Release1);
+            object result = Execute(UpdateOf(target));
+            Expect((bool)Get(result, "Success") && !(bool)Get(FileOf(Call("LoadState", target), relative), "OwnedByRevamped") &&
+            Contains((string)Get(result, "Details"), "habías modificado o añadido"), "a replacement at a retired path belongs to the user");
+            if (uninstall)
+            {
+                Execute(UninstallOf(target, false));
+                Expect(Text(file) == "user replacement" && !File.Exists(Path.Combine(target, "ModOrganizer.exe")),
+                    "uninstall returns the local plugin when the path was previously retired");
+            }
+            else
+            {
+                string copy = Path.Combine(Local(), @"MO2 Revamped Installer\preserved-edits", (string)Call("TargetKey", target), relative);
+                Package(false, "4.0.0", Release1);
+                Expect((bool)Get(Execute(UpdateOf(target)), "Success") && Text(copy) == "user replacement",
+                    "a later update keeps the user's copy when a retired path ships again");
+            }
+        }
+    }
+
+    private static string ReplacedEditForRemoval(string name, out string backup, out string preserved)
+    {
+        const string relative = @"plugins\shipped.dll";
+        string target = P("u", name);
+        Package(false, "1.0.0", Release1);
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install " + name);
+        Write(Path.Combine(target, relative), "local edit before update");
+        Write(Path.Combine(target, @"profiles\Demo\saves\demo.ess"), "sample save");
+        Package(false, "2.0.0", Release2);
+        object result = Execute(UpdateOf(target));
+        backup = Path.Combine((string)Get(Call("LoadState", target), "BackupDirectory"), relative);
+        preserved = Path.Combine(Local(), @"MO2 Revamped Installer\preserved-edits", (string)Call("TargetKey", target), relative);
+        Expect((bool)Get(result, "Success") && Text(backup) == "local edit before update" &&
+            !File.Exists(preserved), "the previous edit is in the restore point only");
+        return target;
+    }
+
+    private static void UninstallReplacedEdits()
+    {
+        string backup, saved;
+        string target = ReplacedEditForRemoval("keep-edit", out backup, out saved);
+        string game = Path.Combine(target, @"profiles\Demo\saves\demo.ess");
+        object result = Execute(UninstallOf(target, false));
+        Expect((bool)Get(result, "Success") && Text(game) == "sample save" && Text(saved) == "local edit before update" &&
+            !Directory.Exists(Backups(target)) && !File.Exists(StateFile(target)), "keep data also keeps the replaced program edit");
+        Expect((bool)Get(result, "HasWarnings") && Contains((string)Get(result, "Details"), "preserved-edits"),
+            "uninstall names the saved copy");
+
+        target = ReplacedEditForRemoval("conflict-edit", out backup, out saved);
+        Write(saved, "another edit");
+        string record = Hash(StateFile(target));
+        var installed = Snapshot(target);
+        Exception error = ExecuteThrows(UninstallOf(target, false));
+        Expect(error != null && Contains(error.Message, saved) && Text(saved) == "another edit" &&
+            Text(backup) == "local edit before update" && Differs(installed, Snapshot(target)) == "" && Hash(StateFile(target)) == record,
+            "conflict stops the uninstall before files or the inventory change");
+        if (error != null)
+        {
+            string moved = P("older-personal-copy.txt");
+            File.Move(saved, moved);
+            Expect((bool)Get(Execute(UninstallOf(target, false)), "Success") && Text(saved) == "local edit before update" &&
+                Text(moved) == "another edit", "move the previous saved copy and retry");
+        }
+
+        target = ReplacedEditForRemoval("pending-edit", out backup, out saved);
+        string current = Write(Path.Combine(target, @"plugins\shipped.dll"), "local edit after update");
+        result = Execute(Req(target, "Restore"));
+        Expect(!(bool)Get(result, "Success") && Text(current) == "local edit after update" &&
+            Text(backup) == "local edit before update" && !File.Exists(saved), "partial restore keeps both edits without exporting");
+        result = Execute(UninstallOf(target, false));
+        Expect(!(bool)Get(result, "Success") && Text(current) == "local edit after update" &&
+            Text(saved) == "local edit before update", "the pending uninstall protects the previous edit");
+        result = Execute(UninstallOf(target, true));
+        Expect((bool)Get(result, "Success") && Text(saved) == "local edit before update" && !File.Exists(current) &&
+            RemovedCopies().Any(file => Text(file) == "local edit after update"), "the requested removal preserves both changes separately");
+
+        target = ReplacedEditForRemoval("all-edit", out backup, out saved);
+        object all = UninstallOf(target, false);
+        Set(all, "RemoveAllRemainingContents", true);
+        result = Execute(all);
+        Expect((bool)Get(result, "Success") && !File.Exists(saved) && !Directory.Exists(Backups(target)) &&
+            !File.Exists(Path.Combine(target, @"profiles\Demo\saves\demo.ess")), "explicit removal of everything still removes the copy");
+
+        target = P("u", "unowned-edit");
+        Package(false, "1.0.0", Release1);
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install before adding an untracked plugin");
+        const string added = @"plugins\new.dll";
+        string plugin = Write(Path.Combine(target, added), "my extra plugin");
+        saved = Write(Path.Combine(Local(), @"MO2 Revamped Installer\preserved-edits", (string)Call("TargetKey", target), added), "older file");
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && Text(plugin) == Content("2.0.0", added),
+            "a newly supplied file replaced a third-party plugin");
+        result = Execute(UninstallOf(target, false));
+        Expect((bool)Get(result, "Success") && Text(plugin) == "my extra plugin" && Text(saved) == "older file" &&
+            !Contains((string)Get(result, "Details"), "preserved-edits"), "restore a third-party file in place without an unnecessary conflict");
+    }
+
+    private static void GoneReplacedEdits()
+    {
+        string backup, saved;
+        string target = ReplacedEditForRemoval("gone-edit", out backup, out saved);
+        string moved = P("elsewhere");
+        if (!Inside(target) || !Inside(moved)) Abort("move outside test folder");
+        Directory.Move(target, moved);
+        string record = Hash(StateFile(target));
+        Write(saved, "older edit");
+        Call("RemoveGoneInstallationData", target);
+        Expect(Text(saved) == "older edit" && Text(backup) == "local edit before update" &&
+            Hash(StateFile(target)) == record, "automatic cleanup leaves a conflicting edit and the recovery record intact");
+        File.Move(saved, P("previously-saved.txt"));
+        Call("RemoveGoneInstallationData", target);
+        Expect(Text(saved) == "local edit before update" && !Directory.Exists(Backups(target)) && !File.Exists(StateFile(target)) &&
+            Text(Path.Combine(moved, @"profiles\Demo\saves\demo.ess")) == "sample save",
+            "automatic cleanup preserves the edit before removing the obsolete restore point");
+
+        target = ReplacedEditForRemoval("orphan-edit", out backup, out saved);
+        using (RegistryKey machine = Machine()) machine.DeleteSubKeyTree(UninstallKey(target), false);
+        moved = P("second-location");
+        if (!Inside(target) || !Inside(moved)) Abort("move outside test folder");
+        Directory.Move(target, moved);
+        using (new FileStream(backup, FileMode.Open, FileAccess.Read, FileShare.None))
+            Call("RemoveGoneInstallationRecords");
+        Expect(!File.Exists(saved) && Text(backup) == "local edit before update" && File.Exists(StateFile(target)),
+            "automatic discovery leaves a locked edit and its inventory for a retry");
+        Call("RemoveGoneInstallationRecords");
+        Expect(Text(saved) == "local edit before update" && !File.Exists(StateFile(target)) && !Directory.Exists(Backups(target)),
+            "automatic discovery secures the edit once the lock is released");
+    }
+
+    private static void RegisteredGoneInventory()
+    {
+        Type safeFiles = setup.GetType("Mo2RevampedSetup.SafeFiles", true);
+        FieldInfo available = safeFiles.GetField("available", BindingFlags.NonPublic | BindingFlags.Static);
+        if ((bool)safeFiles.GetProperty("Active", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null, null))
+        {
+            string target = P("handles-unavailable", "gone");
+            string backup = Write(Path.Combine(Backups(target), "20261201-000000-000", "uibase.dll"), "original");
+            Call("SaveState", State(target, new Dictionary<string, string>()));
+            object current = available.GetValue(null);
+            try
+            {
+                available.SetValue(null, (bool?)false);
+                Call("RemoveGoneInstallationData", target);
+                Expect(File.Exists(StateFile(target)) && File.Exists(backup),
+                    "automatic cleanup leaves recovery data alone when Windows cannot check file handles");
+            }
+            finally { available.SetValue(null, current); }
+            Call("RemoveGoneInstallationData", target);
+            Expect(!File.Exists(StateFile(target)) && !File.Exists(backup), "cleanup resumes once Windows checks are available");
+        }
+        foreach (string kind in new[] { "missing", "damaged", "locked" })
+        {
+            string backup, saved;
+            string target = ReplacedEditForRemoval("registered-" + kind, out backup, out saved);
+            string moved = P("moved-" + kind), record = StateFile(target);
+            Register(target, "MO2 Revamped", target);
+            if (!Inside(target) || !Inside(moved) || !Inside(record)) Abort("outside test folder");
+            Directory.Move(target, moved);
+            if (kind == "missing") File.Delete(record);
+            if (kind == "damaged") Write(record, "unreadable");
+            string before = File.Exists(record) ? Hash(record) : null;
+            using (kind == "locked" ? new FileStream(record, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+                Call("RemoveOrphanUninstallEntries");
+            Expect(!Registered(target) && Text(Path.Combine(moved, @"profiles\Demo\saves\demo.ess")) == "sample save",
+                kind + " inventory: only the stale Windows entry goes");
+            Expect(Text(backup) == "local edit before update" && !File.Exists(saved) &&
+                (File.Exists(record) ? Hash(record) : null) == before,
+                kind + " inventory: leave the recovery files untouched");
+            if (kind == "locked")
+            {
+                Call("RemoveGoneInstallationRecords");
+                Expect(Text(saved) == "local edit before update" && !File.Exists(record) && !Directory.Exists(Backups(target)),
+                    "after unlocking the inventory cleanup can preserve the edit and finish");
+            }
+        }
+    }
+
     private static void Update()
     {
-        string target = Earlier("beta18", "1.1.0-beta.18");
+        // A shipped stub must still be removed and restorable.
+        string target = Earlier("beta18", "1.1.0-beta.18", @"plugins\plugin_python\libs\PyQt6\QtCore.pyi");
         UserData(target);
         // what releases before 1.1.0-beta.20 left that none ships any more
-        Write(Path.Combine(target, @"plugins\plugin_python\libs\PyQt6\QtCore.pyi"), "stub");
         Write(Path.Combine(target, @"dlls\tls\qopensslbackend.dll"), "openssl");
         Write(Path.Combine(target, @"plugins\installer_omod\RtfPipe.dll"), "omod");
         Write(Path.Combine(target, @"plugins\__pycache__\x.cpython-312.pyc"), "cache");
@@ -2107,7 +3205,7 @@ internal static partial class UninstallTest
         error = ExecuteThrows(UpdateOf(target));
         held.Dispose();
         atProgress = null;
-        Expect(error != null && Contains(error.Message, "Revisión de recuperación") && Contains(error.Message, "uibase.dll"), "the file it couldn't put back is named: " + error);
+        Expect(error != null && Contains(error.Message, "Notas de recuperación") && Contains(error.Message, "uibase.dll"), "the file it couldn't put back is named: " + error);
         object state = Call("LoadState", target);
         Expect((string)Get(state, "Status") == "Failed" && (bool)Call("IsUnfinishedUpdate", state, target), "the record keeps the backup");
         Dictionary<string, string> mixed = Snapshot(target);
@@ -2448,8 +3546,9 @@ internal static partial class UninstallTest
         registryThrows = false;
         folderOverride.Clear();
         string details = (string)Get(result, "Details");
-        Expect((bool)Get(result, "Success") && (bool)Get(result, "HasWarnings") && (string)Get(result, "Message") == "La instalación terminó, pero sin entrada de desinstalación.",
+        Expect((bool)Get(result, "Success") && (bool)Get(result, "HasWarnings") && (string)Get(result, "Message") == "La instalación terminó, pero no se pudo crear la entrada de desinstalación.",
             "installed, with warnings: " + details);
+        Expect(!Contains(details, "restaurar esta operación"), "a fresh install has no previous version to restore");
         Expect(Contains(details, "Acceso en menú Inicio, Acceso en escritorio") && Contains(details, "Falta Visual C++") && Contains(details, "someone-else") &&
             Contains(details, "No se pudieron asociar") && Get(result, "LaunchPath") == null, "each one said; MO2 isn't started without Visual C++: " + details);
         Call("ReverseInstall", Request(target, "Uninstall", false, false, false), null);
@@ -2469,8 +3568,20 @@ internal static partial class UninstallTest
         Expect((string)Get(result, "Message") == "La instalación terminó, pero sin acceso directo.", "no shortcut");
         vcRestart = true;
         target = P("w", "restart");
-        result = Execute(Fresh(target, "Portable"));
+        request = Fresh(target, "Portable");
+        Set(request, "LaunchWhenDone", true);
+        result = Execute(request);
         Expect((bool)Get(result, "HasWarnings") && Contains((string)Get(result, "Details"), "reiniciar"), "Windows asks for a restart");
+        Expect(Get(result, "LaunchPath") == null && !(bool)Get(result, "MissingVcRuntime"), "defer launch until the requested restart");
+        vcAnswer = "Falta Visual C++ (test).";
+        request = Fresh(P("w", "restart-and-missing"), "Portable");
+        Set(request, "LaunchWhenDone", true);
+        result = Execute(request);
+        details = (string)Get(result, "Details");
+        Expect(Contains(details, "reiniciar") && Contains(details, "Falta Visual C++") &&
+            (bool)Get(result, "MissingVcRuntime") && Get(result, "LaunchPath") == null,
+            "report both a restart and an incomplete prerequisite");
+        vcAnswer = null;
         vcRestart = false;
 
         // Nexus links of another program

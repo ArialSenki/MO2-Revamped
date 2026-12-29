@@ -249,6 +249,17 @@ void testButtons()
   QPushButton* github = button(dialog, "updateGitHubButton");
   g_opened.clear();
   CHECK(github->toolTip().contains("https://example.invalid/releases/v1.2"));
+  dialog.setMinimumSize(747, 419);
+  dialog.resize(747, 419);
+  github->setText("Abrir en GitHub");
+  button(dialog, "updateNexusButton")->setText("Abrir en Nexus");
+  button(dialog, "updateSkipButton")->setText("Omitir esta versión");
+  QApplication::processEvents();
+  CHECK(dialog.findChild<QFrame*>("updateListCard")->width() < 280);
+  for (auto* action : {github, button(dialog, "updateNexusButton"),
+                       button(dialog, "updateSkipButton")}) {
+    CHECK(action->width() >= action->minimumSizeHint().width());
+  }
   github->click();
   CHECK(g_opened == QStringList{"https://example.invalid/releases/v1.2"});
 

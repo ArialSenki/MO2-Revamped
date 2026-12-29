@@ -420,6 +420,13 @@ public:
     kit::write(store().mods + "/" + modName + "/installed.txt", archive.toUtf8());
     return modName;
   }
+  int cancels = 0;
+  bool extracting = true;  // what cancelInstall() finds
+  bool cancelInstall() override
+  {
+    ++cancels;
+    return extracting;
+  }
   std::optional<CreatedMod> createMod(const QString& name, const QStringList& approved,
                                       bool finishReplace) override
   {

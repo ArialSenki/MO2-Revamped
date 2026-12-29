@@ -65,6 +65,7 @@ PluginListView::PluginListView(QWidget* parent)
 {
   setVerticalScrollBar(m_Scrollbar);
   MOBase::setCustomizableColumns(this);
+  header()->setTextElideMode(Qt::ElideRight);
   installEventFilter(new CopyEventFilter(this));
 }
 
@@ -231,6 +232,20 @@ void PluginListView::fitColumnsToWidth()
     const int spare = h->sectionSize(i) - least;
     if (spare > 0) {
       const int give = std::min(spare, missing);
+      h->resizeSection(i, h->sectionSize(i) - give);
+      missing -= give;
+    }
+  }
+
+  // still short of names (long titles in some languages): the titles end in "…",
+  // the icons and numbers under them stay whole
+  for (int i = 1; i < h->count() && missing > 0; ++i) {
+    if (h->isSectionHidden(i)) {
+      continue;
+    }
+    const int give =
+        std::min(h->sectionSize(i) - std::max(72, sizeHintForColumn(i) + 8), missing);
+    if (give > 0) {
       h->resizeSection(i, h->sectionSize(i) - give);
       missing -= give;
     }
@@ -517,18 +532,19 @@ bool PluginListView::event(QEvent* event)
 
     if ((keyEvent->modifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier &&
         (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
-      if (selectionModel()->hasSelection() &&
-          selectionModel()->selectedRows().count() == 1) {
-        QModelIndex idx =
-            selectionModel()->currentIndex().siblingAtColumn(PluginList::COL_NAME);
-        QString fileName = idx.data().toString();
-
-        if (ModInfo::getIndex(m_core->pluginList()->origin(fileName)) == UINT_MAX) {
+      // Ctrl+click can leave the current cell outside the selected row.
+      const auto rows = selectionModel()->selectedRows(PluginList::COL_NAME);
+      if (rows.size() == 1) {
+        const QString fileName = rows.front().data().toString();
+        const auto modIndex = ModInfo::getIndex(m_core->pluginList()->origin(fileName));
+        if (modIndex == UINT_MAX) {
           return false;
         }
 
-        auto modIndex = ModInfo::getIndex(m_core->pluginList()->origin(fileName));
-        m_modActions->openExplorer({m_core->modList()->index(modIndex, 0)});
+        const auto mod = m_core->modList()->index(modIndex, 0);
+        if (mod.isValid()) {
+          m_modActions->openExplorer({mod});
+        }
         return true;
       }
     } else if (keyEvent->modifiers() == Qt::ControlModifier &&

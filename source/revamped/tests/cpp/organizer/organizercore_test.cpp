@@ -11,6 +11,7 @@
 // instance manager's paths and the VFS's process list. Everything is in a temporary folder.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests organizercore_test
 #include "organizercore.h"
+#include "organizercore_games.h"
 
 #include "../fault_seam.h"
 
@@ -57,8 +58,27 @@
 
 #include <Aclapi.h>
 #include <sddl.h>
+#include <DbgHelp.h>
 
 #include "wabbajackinstance.h"
+
+#include "installationdecisions.h"
+
+// installationdecisions.cpp isn't built here (installdecisions_test runs it): what an
+// installed mod's paths are asked
+namespace InstallDecisions
+{
+bool g_longPathsAllowed = true;
+int g_longPaths         = 0;
+bool windowsAllowsLongPaths()
+{
+  return g_longPathsAllowed;
+}
+LongPaths longPaths(const QString& folder, int)
+{
+  return {g_longPaths, folder + "/first.dds"};
+}
+}  // namespace InstallDecisions
 
 // wabbajackinstance.cpp isn't built here (wabbajackinstance_test runs it): what the
 // organizer's notification asks of it
@@ -101,6 +121,20 @@ public:
   // the profile the plugins switched by hand were switched in
   static QString& handProfile(OrganizerCore& c) { return c.m_HandProfile; }
   static QString& deployState(OrganizerCore& c) { return c.m_DeployState; }
+  static void refreshAfterGiveBack(OrganizerCore& c) { c.refreshAfterGiveBack(); }
+  static size_t heldStructures(OrganizerCore& c) { return c.m_HeldStructures.size(); }
+  static bool refreshing(OrganizerCore& c) { return c.m_DirectoryUpdate; }
+  static auto& deployPids(OrganizerCore& c) { return c.m_DeployPids; }
+  static void candidate(OrganizerCore& c, DWORD pid, qint64 parentStart,
+                        bool declaredName = false)
+  {
+    c.registerDeploymentCandidate(pid, "helper.exe", parentStart, declaredName);
+  }
+  static QTimer* deployTimer(OrganizerCore& c) { return c.m_DeployTimer; }
+  static void watch(OrganizerCore& c) { c.watchDeployment(); }
+  static bool giveBackForVfs(OrganizerCore& c) { return c.giveBackDeploymentForVfs(); }
+  static bool restoreDeployments(OrganizerCore& c) { return c.restoreDeployments(); }
+  static bool refreshForGameArchives(OrganizerCore& c) { return c.refreshForGameArchives(); }
   static QStringList& deployExes(OrganizerCore& c) { return c.m_DeployExes; }
   static QString deployStateDir(OrganizerCore& c) { return c.deployStateDir(); }
   static std::atomic<int>& deployCopies(OrganizerCore& c) { return c.m_DeployCopiesForLinks; }
@@ -141,6 +175,8 @@ QString InstanceManager::globalInstancesRootPath() const
   return g_root + "/global";
 }
 
+#include "no_current_instance.inc"
+
 bool InstanceManager::isEldenRingOnlyPortableMode() const
 {
   return g_eldenRingOnly;
@@ -180,6 +216,12 @@ QString FileDialogMemory::getExistingDirectory(const QString&, QWidget*, const Q
 bool ModOrganizerCanCloseNow()
 {
   return g_canCloseNow;
+}
+
+bool ModOrganizerExiting()
+{
+  // The test application stays alive even when a test allows closing.
+  return false;
 }
 
 QString nexusKeyRefusedMessage()
@@ -225,9 +267,11 @@ namespace
 
 // ---- the game and its features
 
-class Game : public uitest::FakeGame
+template <class Base>
+class GameOn : public Base
 {
 public:
+  using LoadOrderMechanism = IPluginGame::LoadOrderMechanism;
   QString m_name  = "Skyrim Special Edition";
   QString m_short = "SkyrimSE";
   QString m_dir, m_data, m_binary = "SkyrimSE.exe", m_documents;
@@ -236,7 +280,6 @@ public:
   // gameShortName() fails: a mod can't be made
   bool m_throws = false;
 
-  Game() : FakeGame("Skyrim Special Edition") {}
   QString gameName() const override { return m_name; }
   QString name() const override { return m_name; }
   QString gameShortName() const override
@@ -259,6 +302,7 @@ public:
   QString binaryName() const override { return m_binary; }
   LoadOrderMechanism loadOrderMechanism() const override { return m_mechanism; }
 };
+using Game = GameOn<OcDeployingGame>;
 
 class Archives : public DataArchives
 {
@@ -404,6 +448,8 @@ public:
   // the answers of QInputDialog: the text, none to cancel
   std::deque<std::optional<QString>> names;
   QStringList texts;
+  // run when a window is up, before it is answered
+  std::function<void()> before;
 
   Answerer()
   {
@@ -412,6 +458,9 @@ public:
       QWidget* w = QApplication::activeModalWidget();
       if (w == nullptr) {
         return;
+      }
+      if (before) {
+        before();
       }
       if (auto* input = qobject_cast<QInputDialog*>(w)) {
         texts << "input: " + input->labelText() + " [" + input->textValue() + "]";
@@ -1579,6 +1628,30 @@ void installing()
   }
   w.settle();
 
+  // paths this Windows doesn't allow: in the log each time, said once, and not in the
+  // middle of a collection
+  {
+    const auto says = [&] {
+      Answerer answers;
+      kit::logHas("", true);
+      core.installArchive(archive);
+      const bool said = answers.saw("longer than Windows allows");
+      w.settle();
+      return said;
+    };
+    InstallDecisions::g_longPaths = 2;
+    CHECK(!says() && !kit::logHas("LongPathsEnabled is off"));
+    InstallDecisions::g_longPathsAllowed = false;
+    qApp->setProperty("mo2r.collectionInstall", true);
+    CHECK(!says() && kit::logHas("2 files of this mod"));
+    qApp->setProperty("mo2r.collectionInstall", QVariant());
+    CHECK(says() && kit::logHas("2 files of this mod"));
+    CHECK(!says() && kit::logHas("2 files of this mod"));
+    InstallDecisions::g_longPaths = 0;
+    CHECK(!says() && !kit::logHas("LongPathsEnabled is off"));
+    InstallDecisions::g_longPathsAllowed = true;
+  }
+
   // names from a plugin: only ones that can be a folder; an installed mod's own
   // name stays as it is
   kit::write(w.mods + "/Two  spaces/two.esp");
@@ -1662,6 +1735,12 @@ void installing()
     return found;
   };
   CHECK(cancelledSays("If this was prior to a FOMOD setup"));
+  // cut by a collection's pause: only the log has it
+  qApp->setProperty("mo2r.collectionInstall", true);
+  kit::logHas("", true);
+  CHECK(!cancelledSays("If this was prior to a FOMOD setup"));
+  CHECK(kit::logHas("install cut by the collection's pause"));
+  qApp->setProperty("mo2r.collectionInstall", QVariant());
   w.installer().newRemoved = true;
   CHECK(cancelledSays("Nothing was installed."));
   w.installer().mergeUntouched = true;
@@ -1754,7 +1833,7 @@ void downloadsInstall()
   CHECK(w.dls().watcherDisabled == 0);
   w.settle();
 
-  // an update: the installed mod (not its backup) is suggested
+  // An older download without an entry name keeps the only non-backup choice.
   mod->setNexusID(100);
   mod->saveMeta();
   mod.reset();
@@ -1769,6 +1848,30 @@ void downloadsInstall()
   CHECK(oc_fakes::called("install second.7z [First] 0"));
   CHECK(oc_fakes::called("start second.7z 0 First"));
   CHECK(oc_fakes::called("remove #1 0"));
+  w.settle();
+
+  // A different file on the same page must not target First. A reinstall
+  // of that file should keep its local name even with multiple siblings.
+  const int extra = w.addDownload("patch.7z", 100, 33);
+  w.dls().downloads.at(extra).info.name = "Optional patch";
+  w.installsAs("My patch");
+  clearFakes();
+  auto patch = core.installDownload(extra);
+  CHECK(patch != nullptr);
+  CHECK(oc_fakes::called("install patch.7z [Optional patch] 0"));
+  patch->setNexusID(100);
+  patch->addInstalledFile(100, 33);
+  patch->saveMeta();
+  patch.reset();
+  core.refresh();
+  w.settle();
+  const int same = w.addDownload("again.7z", 100, 33);
+  w.dls().downloads.at(same).info.name = "Optional patch";
+  w.installsAs("My patch", true);
+  clearFakes();
+  CHECK(core.installDownload(same) != nullptr);
+  CHECK(oc_fakes::called("install again.7z [My patch] 0"));
+  CHECK(oc_fakes::called("start again.7z 0 My patch"));
   w.settle();
 
   // the download left the list while the installer's windows were open
@@ -1880,6 +1983,29 @@ void queue()
   CHECK(w.profile()->getModPriority(w.mod("Q one")) == 1);
   CHECK(w.profile()->getModPriority(w.mod("Q two")) == 2);
   CHECK(!qApp->property("mo2r.installQueueQuiet").isValid());
+
+  // A merge or replacement of the row chosen for insertion keeps its
+  // priority. The next new mod must still be inserted before that row.
+  w.installer().onInstall = [&](const QString& file, GuessedValue<QString>& name) {
+    const QString base = QFileInfo(file).completeBaseName();
+    InstallationResult r;
+    r.isMerged   = base == "1-merge";
+    r.isReplaced = base == "3-replace";
+    const QString target = r.mergedOrReplaced() ? QStringLiteral("Q one") : base;
+    name.update(target, GUESS_USER);
+    kit::write(w.mods + "/" + target + "/" + base + ".esp");
+    return r;
+  };
+  core.installArchives({w.downloads + "/1-merge.7z", w.downloads + "/2-new.7z",
+                        w.downloads + "/3-replace.7z", w.downloads + "/4-new.7z",
+                        w.downloads + "/5-new.7z"},
+                       1);
+  w.settle();
+  CHECK(w.profile()->getModPriority(w.mod("2-new")) == 1);
+  CHECK(w.profile()->getModPriority(w.mod("4-new")) == 2);
+  CHECK(w.profile()->getModPriority(w.mod("5-new")) == 3);
+  CHECK(w.profile()->getModPriority(w.mod("Q one")) == 4);
+  CHECK(w.profile()->getModPriority(w.mod("Q two")) == 5);
   core.modList()->onChangePriority = nullptr;
 
   // INI tweaks aren't asked about between two installs of a queue
@@ -2914,6 +3040,48 @@ void overwriteSync()
   oc_fakes::acceptSync = false;
 }
 
+// windows that keep pointers into the files' structure: it outlives them
+void structureHolds()
+{
+  World w("holds");
+  OrganizerCore& core = *w.core;
+  Ui ui;
+  ui.attach(core);
+  w.load();
+  auto* structure = core.directoryStructure();
+  auto* origin    = &structure->getOriginByName(L"ModA");
+  const auto name = origin->getName();
+  {
+    const OrganizerCore::StructureHold dialog(core);
+    core.refreshDirectoryStructure();
+    w.settle();
+    CHECK(core.directoryStructure() != structure);
+    CHECK(OrganizerProxy::heldStructures(core) == 1);
+    CHECK(origin->getName() == name);
+    {
+      // one window over another
+      const OrganizerCore::StructureHold second(core);
+      core.refreshDirectoryStructure();
+      w.settle();
+    }
+    CHECK(OrganizerProxy::heldStructures(core) == 2);
+    // the files of a deployment came back: that refresh waits
+    OrganizerProxy::refreshAfterGiveBack(core);
+    CHECK(!OrganizerProxy::refreshing(core));
+  }
+  CHECK(OrganizerProxy::heldStructures(core) == 0);
+  CHECK(OrganizerProxy::refreshing(core));
+  w.settle();
+  {
+    // nothing was replaced and nothing waits
+    const OrganizerCore::StructureHold dialog(core);
+  }
+  CHECK(!OrganizerProxy::refreshing(core));
+  OrganizerProxy::refreshAfterGiveBack(core);
+  CHECK(OrganizerProxy::refreshing(core));
+  w.settle();
+}
+
 void problems()
 {
   World w("problems");
@@ -3179,6 +3347,16 @@ void running()
   core.afterRun(exe, 0);
   CHECK(!QFile::exists(loadorder));
   w.settle();
+  // a plugin that couldn't be dated: the file times aren't the order, the list is
+  w.esps().locked = {"a.esp"};
+  core.savePluginList();
+  kit::write(loadorder);
+  core.afterRun(exe, 0);
+  CHECK(QFile::exists(loadorder));
+  w.settle();
+  w.esps().locked.clear();
+  core.savePluginList();
+  finished.removeLast();
   CHECK(w.winner(L"log.txt") == "Overwrite");
   CHECK(finished.size() == 2);
   CHECK(finished.last() == exe.absoluteFilePath() + " 0");
@@ -3482,6 +3660,637 @@ void copying()
   g_portableInstances.clear();
 }
 
+// ---------------------------------------------------------------------------------
+// a real deployment: the profile's files where the game looks for them
+// ---------------------------------------------------------------------------------
+
+// the game's plugin asks for textures/ in its documents and dlls/ beside its program
+void declare(World& w)
+{
+  const QString root = w.root, game = w.game_dir;
+  w.game.deployment = [root, game](const QString& profile) -> QVariant {
+    QVariantMap m{{"executables", QStringList{"SkyrimSE.exe", "SkyrimSELauncher.exe"}},
+                  {"vfs", QStringList{"keeps.exe"}},
+                  {"lock", root + "/documents/mo2r-deploy.lock"}};
+    if (!profile.isEmpty()) {
+      m["targets"] = QVariantList{
+          QVariantMap{{"id", "textures"},
+                      {"path", root + "/documents/Textures"},
+                      {"from", QStringList{"textures"}}},
+          QVariantMap{{"id", "bin"},
+                      {"path", game + "/bin"},
+                      {"technique", "link"},
+                      {"from", QStringList{"dlls"}}}};
+    }
+    return m;
+  };
+  QDir().mkpath(game + "/bin");
+}
+
+// open by a program that lets nobody rename or delete it
+struct Hold
+{
+  HANDLE file;
+  explicit Hold(const QString& path)
+      : file(::CreateFileW(reinterpret_cast<const wchar_t*>(path.utf16()), GENERIC_READ,
+                           FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr))
+  {
+    CHECK(file != INVALID_HANDLE_VALUE);
+  }
+  void release()
+  {
+    if (file != INVALID_HANDLE_VALUE) {
+      ::CloseHandle(file);
+      file = INVALID_HANDLE_VALUE;
+    }
+  }
+  ~Hold() { release(); }
+};
+
+void deploying()
+{
+  World w("deploying");
+  OrganizerCore& core = *w.core;
+  const QFileInfo exe(w.game_dir + "/SkyrimSE.exe");
+  {
+    // before the mods are read: a core that goes takes their list with it
+    OrganizerCore bare(*w.settings);
+    CHECK(!bare.deploymentSupported("Default"));
+    CHECK(!bare.deploymentMarks("Default", exe));
+  }
+  w.load();
+  const QDir cwd(w.game_dir);
+  const QString state    = OrganizerProxy::deployStateDir(core);
+  const QString textures = w.root + "/documents/Textures";
+  const QString bin      = w.game_dir + "/bin";
+
+  // a game without one, or the instance on the VFS
+  CHECK(!core.deploymentSupported("Default"));
+  CHECK(!core.deploymentMarks("Default", exe));
+  {
+    Answerer answers;
+    CHECK(!core.deployForRun(nullptr, "Default", exe));
+    CHECK(answers.saw("can't be used"));
+  }
+  declare(w);
+  w.settings->game().setRealDeployment(false);
+  CHECK(!core.deploymentSupported("Default"));
+  CHECK(!core.deploymentMarks("Default", exe));
+  w.settings->game().setRealDeployment(true);
+  CHECK(core.deploymentSupported("Default"));
+
+  // the programs that run on it: the game's, and any other that isn't MO2's own, the
+  // plugin's exceptions or set to the VFS
+  const QString tool = w.root + "/tools/tool.exe";
+  kit::write(tool);
+  CHECK(core.deploymentMarks("Default", exe));
+  CHECK(core.deploymentMarks("Default", QFileInfo(tool)));
+  CHECK(!core.deploymentMarks("Default", QFileInfo(w.game_dir + "/keeps.exe")));
+  CHECK(!core.deploymentMarks(
+      "Default", QFileInfo(QCoreApplication::applicationDirPath() + "/explorer++/Explorer++.exe")));
+  ExecutablesList list = *core.executablesList();
+  list.setExecutable(Executable().title("Another").binaryInfo(exe));
+  list.setExecutable(Executable()
+                         .title("On the VFS")
+                         .binaryInfo(QFileInfo(tool))
+                         .flags(Executable::UseVfsWhenDeployed));
+  core.setExecutablesList(list);
+  CHECK(!core.deploymentMarks("Default", QFileInfo(tool)));
+  w.container.enabledNames = {"RootBuilder"};
+  CHECK(!core.deploymentMarks("Default", exe));
+  w.container.enabledNames.clear();
+  // an answer that makes no sense
+  const auto good   = w.game.deployment;
+  w.game.deployment = [&](const QString& profile) {
+    QVariantMap m = good(profile).toMap();
+    m["targets"]  = QVariantList{QVariantMap{{"id", "x"}, {"path", "not/absolute"}}};
+    return QVariant(m);
+  };
+  kit::logHas("", true);
+  CHECK(!core.deploymentMarks("Default", exe));
+  CHECK(kit::logHas("declares a deployment MO2 can't use"));
+  w.game.deployment = good;
+
+  // before it: what a start on the VFS does too
+  bool allow = false;
+  core.onAboutToRun([&](const QString&, const QDir&, const QString&) {
+    return allow;
+  });
+  CHECK(!core.beforeDeployedRun(exe, cwd, ""));
+  allow                     = true;
+  oc_fakes::updatingMapping = true;
+  CHECK(!core.beforeDeployedRun(exe, cwd, ""));
+  oc_fakes::updatingMapping = false;
+  oc_fakes::messages.clear();
+  CHECK(core.beforeDeployedRun(exe, cwd, ""));
+
+  // the run's profile's active mods, the last one's file winning, and Overwrite's last
+  kit::write(w.mods + "/ModA/dlls/a.dll", "a");
+  kit::write(w.mods + "/ModB/dlls/a.dll", "b");
+  kit::write(w.mods + "/Sep_separator/dlls/s.dll", "s");
+  kit::write(w.overwrite + "/textures/made.dds", "made");
+  kit::write(textures + "/mine.dds", "mine");
+  kit::write(bin + "/a.dll", "users");
+  QList<bool> told;
+  QObject::connect(&core, &OrganizerCore::deploymentStateChanged, &core, [&](bool inPlace) {
+    told.append(inPlace);
+  });
+  CHECK(!core.modFilesInGameFolder());
+  kit::logHas("", true);
+  CHECK(core.deployForRun(nullptr, "Default", exe));
+  CHECK(told == QList<bool>{true});
+  CHECK(core.modFilesInGameFolder());
+  CHECK(kit::logHas(" linked, "));
+  CHECK(kit::read(textures + "/sky.dds") == "A");
+  CHECK(kit::read(textures + "/made.dds") == "made");
+  CHECK(!QFile::exists(textures + "/mine.dds"));
+  CHECK(kit::read(bin + "/a.dll") == "a");
+  CHECK(OrganizerProxy::deployState(core) == state);
+  CHECK(OrganizerProxy::deployExes(core).contains(exe.absoluteFilePath().toLower()));
+  // the same start again has nothing to do
+  kit::logHas("", true);
+  CHECK(core.deployForRun(nullptr, "Default", exe));
+  CHECK(kit::logHas("already in place"));
+  // another profile's mods
+  w.writeModlist("Other", {"+Sep_separator", "+ModB", "-ModA", "+Gone"});
+  CHECK(core.deployForRun(nullptr, "Other", exe));
+  CHECK(kit::read(bin + "/a.dll") == "b");
+  CHECK(kit::read(textures + "/sky.dds") == "B");
+  CHECK(!QFile::exists(bin + "/s.dll"));
+
+  // it didn't start: given back at once
+  core.deployedProcessStarted(nullptr);
+  CHECK(!core.deploymentInPlace());
+  CHECK(OrganizerProxy::deployState(core).isEmpty());
+  CHECK(kit::read(textures + "/mine.dds") == "mine");
+  CHECK(kit::read(bin + "/a.dll") == "users");
+  // with nothing deployed there is nothing to note
+  core.deployedProcessStarted(nullptr);
+  CHECK(OrganizerProxy::giveBackForVfs(core));
+  // a file still in use: it waits, watched, and goes back when it's free
+  CHECK(core.deployForRun(nullptr, "Default", exe));
+  {
+    Hold held(bin + "/a.dll");
+    kit::logHas("", true);
+    core.deployedProcessStarted(nullptr);
+    CHECK(kit::logHas("stays deployed"));
+    CHECK(core.deploymentInPlace());
+    CHECK(OrganizerProxy::deployTimer(core)->isActive());
+    QString why;
+    CHECK(!core.giveBackDeploymentNow(&why));
+    CHECK(why.contains("still in use"));
+    CHECK(!core.giveBackDeploymentNow(nullptr));
+    Ui ui;
+    ui.attach(core);
+    oc_fakes::messages.clear();
+    CHECK(!core.beforeRun(exe, cwd, "", "Default", "", {}));
+    CHECK(oc_fakes::messages.size() == 1 && oc_fakes::messages[0].contains("SkyrimSE.exe"));
+  }
+  QString why;
+  CHECK(core.giveBackDeploymentNow(&why));
+  CHECK(!OrganizerProxy::deployTimer(core)->isActive());
+  CHECK(kit::read(bin + "/a.dll") == "users");
+  w.settle();
+
+  // another instance has its files there
+  {
+    Deploy::Plan plan;
+    plan.owner       = "The other one";
+    plan.lockFile    = w.root + "/documents/mo2r-deploy.lock";
+    plan.sourceRoots = {w.mods};
+    Deploy::Target t;
+    t.id         = "x";
+    t.path       = w.root + "/documents/X";
+    t.files      = {{"a.dll", w.mods + "/ModA/dlls/a.dll"}};
+    plan.targets = {t};
+    const QString other = w.root + "/elsewhere/deploy/skyrim";
+    CHECK(Deploy::deploy(plan, other).ok);
+    Answerer answers;
+    CHECK(!core.deployForRun(nullptr, "Default", exe));
+    CHECK(answers.saw("The other one"));
+    CHECK(answers.saw("Everything it had placed was given back"));
+    CHECK(Deploy::restore(other).ok);
+  }
+  // the disk gets full halfway: what was placed can't go back yet either, and is watched
+  {
+    int writes = 0;
+    Answerer answers;
+    {
+      faultseam::FailImport<BOOL, HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED> full(
+          "WriteFile", nullptr, FALSE, ERROR_DISK_FULL,
+          [&](HANDLE file, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED) {
+            return faultseam::pathHas(file, L"deploying\\instance\\deploy") && ++writes > 4;
+          });
+      CHECK(!core.deployForRun(nullptr, "Default", exe));
+      CHECK(full.failed() > 0);
+    }
+    CHECK(answers.saw("still in use"));
+    CHECK(core.deploymentInPlace());
+    CHECK(OrganizerProxy::deployTimer(core)->isActive());
+    CHECK(core.giveBackDeploymentNow(&why));
+    CHECK(kit::read(textures + "/mine.dds") == "mine");
+    CHECK(kit::read(bin + "/a.dll") == "users");
+  }
+
+  // files that can't be placed: asked, with the first ten of them
+  for (int i = 0; i < 12; ++i) {
+    const QString name = QString("/n%1.dll").arg(i);
+    kit::write(w.mods + "/ModA/dlls" + name, "mod");
+    kit::write(bin + name, "users");
+  }
+  {
+    std::vector<std::unique_ptr<Hold>> held;
+    for (int i = 0; i < 12; ++i) {
+      held.push_back(std::make_unique<Hold>(bin + QString("/n%1.dll").arg(i)));
+    }
+    Answerer answers;
+    answers.buttons = {QMessageBox::Yes, QMessageBox::No};
+    CHECK(core.deployForRun(nullptr, "Default", exe));
+    CHECK(answers.saw("n1.dll"));
+    CHECK(answers.saw("2 more"));
+    CHECK(core.deploymentInPlace());
+    CHECK(OrganizerProxy::giveBackForVfs(core));
+    CHECK(!core.deployForRun(nullptr, "Default", exe));
+    CHECK(!core.deploymentInPlace());
+    CHECK(OrganizerProxy::deployState(core).isEmpty());
+    // no, and what was placed is in use by then
+    std::unique_ptr<Hold> placed;
+    answers.before = [&] {
+      if (placed == nullptr) {
+        placed = std::make_unique<Hold>(bin + "/a.dll");
+      }
+    };
+    answers.buttons = {QMessageBox::No};
+    CHECK(!core.deployForRun(nullptr, "Default", exe));
+    answers.before = {};
+    CHECK(placed != nullptr);
+    CHECK(core.deploymentInPlace());
+    CHECK(OrganizerProxy::deployTimer(core)->isActive());
+  }
+  CHECK(core.giveBackDeploymentNow(&why));
+  for (int i = 0; i < 12; ++i) {
+    CHECK(kit::read(bin + QString("/n%1.dll").arg(i)) == "users");
+    QFile::remove(w.mods + QString("/ModA/dlls/n%1.dll").arg(i));
+  }
+
+  // a drive without hard links: the files are copied, and it is said once, as a problem
+  {
+    const QString linked = w.mods + "/ModA/dlls/many.dll";
+    kit::write(linked, "many");
+    faultseam::FailImport<BOOL, LPCWSTR, LPCWSTR, LPSECURITY_ATTRIBUTES> noLinks(
+        "CreateHardLinkW", nullptr, FALSE, ERROR_NOT_SUPPORTED);
+    kit::logHas("", true);
+    CHECK(core.deployForRun(nullptr, "Default", exe));
+    CHECK(kit::logHas("copied instead of hard linked"));
+    CHECK(OrganizerProxy::deployCopies(core) == noLinks.failed());
+    CHECK(!OrganizerProxy::deployCopiesAcrossDrives(core));
+    CHECK(kit::read(bin + "/many.dll") == "many");
+    CHECK(core.giveBackDeploymentNow(&why));
+    QFile::remove(linked);
+  }
+  // and forgotten by a deployment that links them all
+  {
+    kit::write(w.mods + "/ModA/dlls/last.dll", "last");
+    CHECK(core.deployForRun(nullptr, "Default", exe));
+    CHECK(OrganizerProxy::deployCopies(core) == 0);
+    CHECK(core.giveBackDeploymentNow(&why));
+  }
+  // the game on another drive: copies are how it works there
+  QString other;
+  for (const QString& folder : {g_fixtures, qEnvironmentVariable("PUBLIC")}) {
+    if (!folder.isEmpty() && folder.left(1).toUpper() != w.root.left(1).toUpper()) {
+      other = QDir::cleanPath(folder + "/mo2r-core-deploy-" + QString::number(::GetCurrentProcessId()));
+      break;
+    }
+  }
+  if (!other.isEmpty()) {
+    QDir().mkpath(other + "/bin");
+    const QString home = w.game.m_dir;
+    w.game.m_dir       = other;
+    w.game.deployment  = [&](const QString& profile) {
+      QVariantMap m = good(profile).toMap();
+      if (!profile.isEmpty()) {
+        m["targets"] = QVariantList{QVariantMap{{"id", "bin"},
+                                                {"path", other + "/bin"},
+                                                {"technique", "link"},
+                                                {"from", QStringList{"dlls"}}}};
+      }
+      return QVariant(m);
+    };
+    kit::logHas("", true);
+    CHECK(core.deployForRun(nullptr, "Default", exe));
+    CHECK(kit::logHas("only within one drive"));
+    CHECK(OrganizerProxy::deployCopiesAcrossDrives(core));
+    CHECK(kit::read(other + "/bin/a.dll") == "a");
+    CHECK(core.giveBackDeploymentNow(&why));
+    CHECK(!QFile::exists(other + "/bin/a.dll"));
+    w.game.m_dir      = home;
+    w.game.deployment = good;
+    QDir(other).removeRecursively();
+  } else {
+    std::printf("only one drive here: a game on another one isn't tested\n");
+  }
+
+  // a game without a short name has a folder all the same
+  w.game.m_short = "";
+  CHECK(OrganizerProxy::deployStateDir(core).endsWith("/deploy/game"));
+  w.game.m_short = "SkyrimSE";
+
+  // a game that lists its archives' files is read again whole
+  {
+    GameOn<OcListingGame> listing;
+    listing.m_dir       = w.game.m_dir;
+    listing.m_data      = w.game.m_data;
+    listing.m_documents = w.game.m_documents;
+    CHECK(!OrganizerProxy::refreshForGameArchives(core));
+    core.setManagedGame(&listing);
+    w.settings->setArchiveParsing(true);
+    CHECK(OrganizerProxy::refreshForGameArchives(core));
+    w.settle();
+    w.settings->setArchiveParsing(false);
+    core.setManagedGame(&w.game);
+  }
+}
+
+// A browser started before the game may still have the game's PID as
+// its PPID. Supply the observed parent time, using real child handles and
+// the actual deployment journal. No browser or game is needed for this.
+void reusedDeploymentPid()
+{
+  World w("reused-deployment-pid");
+  w.load();
+  declare(w);
+  auto& core = *w.core;
+  const auto original = w.game_dir + "/bin/a.dll";
+  kit::write(original, "original");
+  kit::write(w.mods + "/ModA/dlls/a.dll", "deployed");
+  CHECK(core.deployForRun(nullptr, "Default", QFileInfo(w.game_dir + "/SkyrimSE.exe")));
+  CHECK(kit::read(original) == "deployed");
+  const auto state = OrganizerProxy::deployState(core);
+  auto& ids = OrganizerProxy::deployPids(core);
+  Child older({}, 120000);
+  ::Sleep(40);
+  Child game;
+  core.deployedProcessStarted(game.pi.hProcess);
+  const auto gameStart = Deploy::processCreated(game.pi.hProcess);
+  CHECK(gameStart > Deploy::processCreated(older.pi.hProcess));
+  CHECK(ids.value(game.pi.dwProcessId) == gameStart);
+  const auto journal = Deploy::journalPath(state);
+  const auto before = kit::read(journal);
+  CHECK(!before.isEmpty());
+  OrganizerProxy::candidate(core, older.pi.dwProcessId, gameStart);
+  OrganizerProxy::candidate(core, older.pi.dwProcessId, gameStart, true);
+  CHECK(!ids.contains(older.pi.dwProcessId));
+  CHECK(kit::read(journal) == before);
+
+  Child helper;
+  OrganizerProxy::candidate(core, helper.pi.dwProcessId, 0);
+  CHECK(!ids.contains(helper.pi.dwProcessId));
+  OrganizerProxy::candidate(core, helper.pi.dwProcessId, gameStart);
+  CHECK(ids.value(helper.pi.dwProcessId) == Deploy::processCreated(helper.pi.hProcess));
+  const auto withHelper = kit::read(journal);
+  CHECK(withHelper != before);
+  OrganizerProxy::candidate(core, helper.pi.dwProcessId, gameStart);
+  CHECK(kit::read(journal) == withHelper);
+
+  game.kill();
+  QString why;
+  CHECK(!core.giveBackDeploymentNow(&why));
+  CHECK(kit::read(original) == "deployed");
+  helper.kill();
+  // CREATE_NO_WINDOW may spawn a console host that outlives the helper
+  // briefly. Allow its exit without pumping the deployment timer.
+  QElapsedTimer exiting;
+  exiting.start();
+  while (Deploy::programsRunning(state) && exiting.elapsed() < 2000) {
+    ::Sleep(10);
+  }
+  CHECK(!Deploy::programsRunning(state));
+  CHECK(::WaitForSingleObject(older.pi.hProcess, 0) == WAIT_TIMEOUT);
+  QElapsedTimer waited;
+  waited.start();
+  while (core.deploymentInPlace() && waited.elapsed() < 30000) {
+    QTest::qWait(200);
+  }
+  CHECK(!core.deploymentInPlace());
+  CHECK(!Deploy::hasJournal(state));
+  CHECK(!OrganizerProxy::deployTimer(core)->isActive());
+  CHECK(kit::read(original) == "original");
+  CHECK(::WaitForSingleObject(older.pi.hProcess, 0) == WAIT_TIMEOUT);
+  w.settle();
+}
+
+// the programs on a deployment: the one MO2 started, the game a launcher or Steam starts,
+// and their children; the files go back once they have all closed
+void deployedPrograms()
+{
+  World w("deployed-programs");
+  OrganizerCore& core = *w.core;
+  w.load();
+  declare(w);
+  kit::write(w.mods + "/ModA/dlls/a.dll", "a");
+  const QString exe      = w.game_dir + "/SkyrimSE.exe";
+  const QString launcher = w.game_dir + "/SkyrimSELauncher.exe";
+  for (const QString& program : {exe, launcher}) {
+    QFile::remove(program);
+    CHECK(QFile::copy(g_fixtures + "/tool.exe", program));
+  }
+  CHECK(core.deployForRun(nullptr, "Default", QFileInfo(launcher)));
+  QProcess first, game;
+  first.start(launcher, {"sleep", "60000"});
+  CHECK(first.waitForStarted());
+  HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(first.processId()));
+  core.deployedProcessStarted(h);
+  core.deployedProcessStarted(h);
+  ::CloseHandle(h);
+  auto& pids = OrganizerProxy::deployPids(core);
+  CHECK(pids.size() == 1 && pids.contains(static_cast<unsigned long>(first.processId())));
+  CHECK(OrganizerProxy::deployTimer(core)->isActive());
+  QString why;
+  CHECK(!core.giveBackDeploymentNow(&why));
+  CHECK(why.contains("still runs"));
+
+  // the game, started by something else, with a program of its own
+  const QString pidFile = w.root + "/child.pid";
+  game.start(exe, {"pidfile", pidFile, "sleep", "300", "spawn", g_fixtures + "/tool.exe",
+                   "sleep", "60000"});
+  CHECK(game.waitForStarted());
+  const auto gamePid = static_cast<unsigned long>(game.processId());
+  OrganizerProxy::watch(core);
+  CHECK(pids.contains(gamePid));
+  CHECK(game.waitForFinished() || game.state() == QProcess::NotRunning);
+  first.kill();
+  CHECK(first.waitForFinished());
+  if (HANDLE child = ::OpenProcess(PROCESS_TERMINATE, FALSE,
+                                   kit::read(pidFile).trimmed().toULong())) {
+    ::TerminateProcess(child, 0);
+    ::CloseHandle(child);
+  }
+
+  // a program that runs on it, and its child
+  Child parent;
+  // A recycled PID must not lend its old deployment to its new children.
+  const auto selfStart = Deploy::processCreated(::GetCurrentProcess());
+  CHECK(selfStart > 0);
+  pids.insert(::GetCurrentProcessId(), selfStart - 1);
+  OrganizerProxy::watch(core);
+  CHECK(!pids.contains(parent.pi.dwProcessId));
+  pids.insert(::GetCurrentProcessId(), selfStart);
+  OrganizerProxy::watch(core);
+  CHECK(pids.contains(parent.pi.dwProcessId));
+  parent.kill();
+  pids.clear();
+  CHECK(Deploy::restore(OrganizerProxy::deployState(core), true).ok);
+
+  // all closed: nothing runs for a while, and the files go back by themselves
+  CHECK(core.deployForRun(nullptr, "Default", QFileInfo(exe)));
+  QProcess last;
+  last.start(exe, {"sleep", "200"});
+  CHECK(last.waitForStarted());
+  h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(last.processId()));
+  core.deployedProcessStarted(h);
+  ::CloseHandle(h);
+  CHECK(last.waitForFinished());
+  QElapsedTimer waited;
+  waited.start();
+  while (core.deploymentInPlace() && waited.elapsed() < 30000) {
+    QTest::qWait(200);
+  }
+  CHECK(!core.deploymentInPlace());
+  CHECK(waited.elapsed() > 10000);
+  CHECK(OrganizerProxy::deployState(core).isEmpty());
+  CHECK(!OrganizerProxy::deployTimer(core)->isActive());
+  // a watch with nothing left to watch stops
+  OrganizerProxy::deployState(core) = OrganizerProxy::deployStateDir(core);
+  OrganizerProxy::deployTimer(core)->start();
+  OrganizerProxy::watch(core);
+  CHECK(!OrganizerProxy::deployTimer(core)->isActive());
+  CHECK(OrganizerProxy::deployState(core).isEmpty());
+  w.settle();
+
+  // a tool that isn't one of the declared programs runs: another profile's files can't
+  // be put there meanwhile
+  CHECK(core.deployForRun(nullptr, "Default", QFileInfo(exe)));
+  {
+    Child tool;
+    core.deployedProcessStarted(tool.pi.hProcess);
+    w.writeModlist("Other", {"-ModA", "+ModB"});
+    Answerer answers;
+    CHECK(!core.deployForRun(nullptr, "Other", QFileInfo(exe)));
+    CHECK(answers.saw("still runs"));
+    tool.kill();
+  }
+  // given back while a refresh goes on: there is another one after it, with the files
+  // where they are then
+  {
+    Ui ui;
+    ui.attach(core);
+    core.refresh();
+    CHECK(OrganizerProxy::refreshing(core));
+    int refreshes = 0;
+    QObject::connect(&core, &OrganizerCore::directoryStructureReady, &ui.window, [&] {
+      ++refreshes;
+    });
+    CHECK(core.giveBackDeploymentNow(&why));
+    w.settle();
+    CHECK(refreshes == 2);
+  }
+  // MO2 closes with the files in place and nothing running: they go back
+  CHECK(core.deployForRun(nullptr, "Default", QFileInfo(exe)));
+  CHECK(core.deploymentInPlace());
+  const QString state = OrganizerProxy::deployStateDir(core);
+  w.core.reset();
+  CHECK(!Deploy::hasJournal(state));
+}
+
+// what MO2 says of a deployment it finds at its start, and of what changed in one
+void deployNotices()
+{
+  World w("deploy-notices");
+  w.load();
+  declare(w);
+  const QFileInfo exe(w.game_dir + "/SkyrimSE.exe");
+  const QString state = OrganizerProxy::deployStateDir(*w.core);
+  const QString bin   = w.game_dir + "/bin";
+  kit::write(w.mods + "/ModA/dlls/a.dll", "a");
+  kit::write(bin + "/a.dll", "users");
+  // a crash: the files stay, the next MO2 takes them out and says so
+  const auto crash = [&] {
+    CHECK(w.core->deployForRun(nullptr, "Default", exe));
+    OrganizerProxy::deployState(*w.core).clear();
+  };
+  const auto restart = [&] {
+    // the core that "crashed" gives nothing back: its journal is out of its sight
+    CHECK(QDir().rename(w.instance + "/deploy", w.root + "/hidden"));
+    w.core.reset();
+    CHECK(QDir().rename(w.root + "/hidden", w.instance + "/deploy"));
+    w.start();
+    CHECK(w.core->bootstrap());
+  };
+  crash();
+  restart();
+  CHECK(!w.core->deploymentInPlace());
+  {
+    Ui ui;
+    oc_fakes::messages.clear();
+    ui.attach(*w.core);
+    CHECK(oc_fakes::messages.join("|").contains("They were taken out again"));
+    CHECK(oc_fakes::messages.join("|").contains("Nothing of yours was changed"));
+  }
+  CHECK(kit::read(bin + "/a.dll") == "users");
+
+  // a file of the user's that couldn't go back to its place
+  kit::write(w.root + "/documents/Textures/mine.dds", "mine");
+  w.load();
+  crash();
+  CHECK(::RemoveDirectoryW(reinterpret_cast<const wchar_t*>(
+      QString(w.root + "/documents/Textures").utf16())));
+  kit::write(w.root + "/documents/Textures/theirs.dds", "someone else's");
+  kit::logHas("", true);
+  restart();
+  CHECK(kit::logHas("kept both, check it"));
+  {
+    Ui ui;
+    oc_fakes::messages.clear();
+    ui.attach(*w.core);
+    CHECK(oc_fakes::messages.join("|").contains(".mo2r-original"));
+  }
+
+  // a program of before still runs on it: said, and watched
+  w.load();
+  crash();
+  Child game;
+  CHECK(Deploy::addProcess(state, game.pi.dwProcessId));
+  restart();
+  CHECK(w.core->deploymentInPlace());
+  CHECK(OrganizerProxy::deployTimer(*w.core)->isActive());
+  {
+    Ui ui;
+    oc_fakes::messages.clear();
+    ui.attach(*w.core);
+    CHECK(oc_fakes::messages.join("|").contains("still runs"));
+  }
+  game.kill();
+  QString why;
+  CHECK(w.core->giveBackDeploymentNow(&why));
+
+  // a mod's file written to through the game's folder: the user is told which
+  w.load();
+  CHECK(w.core->deployForRun(nullptr, "Default", exe));
+  {
+    QFile linked(bin + "/a.dll");
+    CHECK(linked.open(QIODevice::WriteOnly | QIODevice::Append));
+    linked.write("changed by a tool");
+    linked.close();
+    Ui ui;
+    ui.attach(*w.core);
+    oc_fakes::messages.clear();
+    CHECK(w.core->giveBackDeploymentNow(&why));
+    CHECK(oc_fakes::messages.join("|").contains("a.dll"));
+    w.settle();
+  }
+}
+
 // this process's debug right, where its token has one
 void setDebugPrivilege(bool on)
 {
@@ -3617,6 +4426,27 @@ void exits()
 
 }  // namespace
 
+// MO2R_TEST_TRACE=1: where each exception comes from
+LONG WINAPI tellThrow(EXCEPTION_POINTERS* e)
+{
+  if (e->ExceptionRecord->ExceptionCode < 0xC0000000) {
+    return EXCEPTION_CONTINUE_SEARCH;
+  }
+  void* frames[40] = {};
+  const int count  = ::CaptureStackBackTrace(0, 40, frames, nullptr);
+  std::fprintf(stderr, "exception %08lx\n", e->ExceptionRecord->ExceptionCode);
+  for (int i = 0; i < count; ++i) {
+    char buffer[sizeof(SYMBOL_INFO) + 400] = {};
+    auto* symbol                           = reinterpret_cast<SYMBOL_INFO*>(buffer);
+    symbol->SizeOfStruct                   = sizeof(SYMBOL_INFO);
+    symbol->MaxNameLen                     = 399;
+    DWORD64 at                             = 0;
+    ::SymFromAddr(::GetCurrentProcess(), reinterpret_cast<DWORD64>(frames[i]), &at, symbol);
+    std::fprintf(stderr, "  %s\n", symbol->Name);
+  }
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
 int main(int argc, char** argv)
 {
   // the children: this exe, waiting
@@ -3626,6 +4456,10 @@ int main(int argc, char** argv)
   }
   QApplication app(argc, argv);
   kit::redirect(argc, argv);
+  if (std::getenv("MO2R_TEST_TRACE") != nullptr) {
+    ::SymInitialize(::GetCurrentProcess(), nullptr, TRUE);
+    ::AddVectoredExceptionHandler(1, &tellThrow);
+  }
   QStandardPaths::setTestModeEnabled(true);
   kit::captureLog("organizercore_test");
   for (int i = 1; i < argc; ++i) {
@@ -3691,8 +4525,13 @@ int main(int argc, char** argv)
       {"handTogglesAfterFailedRefresh", handTogglesAfterFailedRefresh},
       {"pluginsMissingFiles", pluginsMissingFiles},
       {"overwriteSync", overwriteSync},
+      {"structureHolds", structureHolds},
       {"problems", problems},
       {"running", running},
+      {"deploying", deploying},
+      {"deployedPrograms", deployedPrograms},
+      {"reusedDeploymentPid", reusedDeploymentPid},
+      {"deployNotices", deployNotices},
       {"planning", planning},
       {"copying", copying},
       {"vfsList", vfsList},

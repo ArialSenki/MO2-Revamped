@@ -128,6 +128,12 @@ void testParse()
   t["technique"] = "symlink";
   CHECK(bad(t));
   t              = target("mods", "C:/x");
+  // the mod's own folder is a folder inside the mod
+  t["from"]      = ".";
+  CHECK(!bad(t));
+  CHECK(parse(QVariantMap{{"executables", "a.exe"}, {"targets", QVariantList{t}}})
+            .targets[0]
+            .from == QStringList({QString()}));
   t["from"]      = "../outside";
   CHECK(bad(t));
   t["from"]      = "C:/elsewhere";
@@ -175,6 +181,9 @@ void testQuery()
   PlainGame plain;
   CHECK(!DeploymentApi::query(&plain, "C:/p").isValid());
   CHECK(!DeploymentApi::query(nullptr, "C:/p").isValid());
+  OddGame odd;
+  CHECK(!DeploymentApi::query(&odd, "C:/p").isValid());
+  CHECK(!DeploymentApi::supported(&odd));
 
   DeclaringGame game;
   game.answer = QVariantMap{{"executables", "bin/bg3.exe"},
@@ -182,6 +191,25 @@ void testQuery()
   const QVariant a = DeploymentApi::query(&game, "C:/I/profiles/Default");
   CHECK(game.asked == "C:/I/profiles/Default");
   CHECK(DeploymentApi::parse(a).valid());
+
+  // whether the game supports it at all: asked without a profile
+  game.answer = QVariantMap{{"executables", QStringList{"bin/bg3.exe"}}};
+  CHECK(DeploymentApi::supported(&game));
+  CHECK(game.asked.isEmpty());
+  // the Python bridge has the method for every game: no answer, not supported
+  game.answer = QVariant();
+  CHECK(!DeploymentApi::supported(&game));
+  CHECK(!DeploymentApi::supported(&plain));
+  CHECK(!DeploymentApi::supported(nullptr));
+
+  // on unless the plugin says otherwise (Cyberpunk 2077's is new)
+  CHECK(DeploymentApi::onByDefault(&game) && DeploymentApi::onByDefault(&plain) &&
+        DeploymentApi::onByDefault(nullptr));
+  game.answer = QVariantMap{{"executables", QStringList{"bin/bg3.exe"}}};
+  CHECK(DeploymentApi::onByDefault(&game));
+  game.answer = QVariantMap{{"executables", QStringList{"a.exe"}}, {"default", false}};
+  CHECK(!DeploymentApi::onByDefault(&game) && DeploymentApi::supported(&game));
+  CHECK(game.asked.isEmpty());
 }
 
 void testMarks()
@@ -196,6 +224,73 @@ void testMarks()
   CHECK(!DeploymentApi::marks(d, "C:/Tools/bg3mm/BG3ModManager.exe", game));
   CHECK(DeploymentApi::executablePaths(d, game).first() ==
         "c:/games/baldurs gate 3/bin/bg3.exe");
+
+  // the programs the plugin keeps on the VFS
+  d = DeploymentApi::parse(QVariantMap{{"executables", "bin/x64/Cyberpunk2077.exe"},
+                                       {"vfs", "tools/redmod/bin/redMod.exe"},
+                                       {"targets", QVariantList{target("bin", "C:/G/bin")}}});
+  CHECK(d.valid() && d.vfs.size() == 1);
+  CHECK(DeploymentApi::keepsVfs(d, "C:\\G\\tools\\redmod\\bin\\REDmod.exe", "C:/G"));
+  CHECK(!DeploymentApi::keepsVfs(d, "C:/G/bin/x64/Cyberpunk2077.exe", "C:/G"));
+  CHECK(!DeploymentApi::marks(d, "C:/G/tools/redmod/bin/redMod.exe", "C:/G"));
+}
+
+// Cyberpunk's layout: files that are only read linked inside a folder of
+// copies, a hidden file left out, a copy the game wrote taken to Overwrite
+void testLinkedFiles()
+{
+  const QString base = g_root + "/linked";
+  QDir(base).removeRecursively();
+  const QString mods = base + "/mods", ow = base + "/overwrite", game = base + "/game";
+  put(mods + "/CET/bin/x64/version.dll", "loader");
+  put(mods + "/CET/r6/audioware/song.OGG", "a long song");
+  put(mods + "/CET/r6/scripts/a.reds", "script");
+  put(mods + "/CET/r6/scripts/b.reds.mohidden", "hidden");
+  put(mods + "/Radio/root/r6/scripts/a.reds", "a later script");
+  put(ow + "/r6/cache/final.redscripts", "compiled before");
+  put(game + "/r6/cache/final.redscripts", "the game's");
+  put(game + "/bin/x64/game.exe", "game");
+
+  QVariantMap r6  = target("r6", game + "/r6");
+  r6["technique"] = "copy";
+  r6["from"]      = QVariantList{"r6", "root/r6"};
+  r6["link"]      = QVariantList{"*.archive", "*.ogg"};
+  QVariantMap bin = target("bin", game + "/bin");
+  bin["technique"] = "copy";
+  bin["from"]      = QVariantList{"bin", "root/bin"};
+  const auto d     = DeploymentApi::parse(QVariantMap{{"executables", "bin/x64/game.exe"},
+                                                      {"lock", base + "/docs/x.lock"},
+                                                      {"targets", QVariantList{bin, r6}}});
+  CHECK(d.valid());
+  const auto p =
+      DeploymentApi::plan(d, {mods + "/CET", mods + "/Radio", ow}, mods, ow, {}, "test");
+  const auto& t = p.targets[1];
+  CHECK(t.files.size() == 3 && item(t, "scripts/b.reds.mohidden") == nullptr);
+  CHECK(item(t, "audioware/song.OGG") && item(t, "audioware/song.OGG")->link);
+  CHECK(item(t, "scripts/a.reds") && !item(t, "scripts/a.reds")->link);
+
+  const QString state = base + "/deploy";
+  const auto r        = Deploy::deploy(p, state);
+  CHECK(r.ok && r.linked == 1 && r.copied == 3 && r.copiedForLinks == 0);
+  CHECK(get(game + "/r6/scripts/a.reds") == "a later script");
+  CHECK(get(game + "/r6/cache/final.redscripts") == "compiled before");
+  CHECK(get(game + "/bin/x64/version.dll") == "loader");
+  // the game runs: it compiles, keeps a setting, and leaves the mod alone
+  put(game + "/r6/cache/final.redscripts", "compiled again, longer");
+  put(game + "/bin/x64/mods/settings.json", "new");
+  put(game + "/r6/scripts/a.reds", "changed in the game folder");
+  const auto back = Deploy::restore(state);
+  CHECK(back.ok && back.conflicts.isEmpty() && back.modified.isEmpty());
+  CHECK(get(game + "/r6/cache/final.redscripts") == "the game's");
+  CHECK(get(ow + "/r6/cache/final.redscripts") == "compiled again, longer");
+  CHECK(get(ow + "/bin/x64/mods/settings.json") == "new");
+  CHECK(get(ow + "/r6/scripts/a.reds") == "changed in the game folder");
+  CHECK(get(mods + "/Radio/root/r6/scripts/a.reds") == "a later script");
+  CHECK(get(mods + "/CET/r6/audioware/song.OGG") == "a long song");
+  CHECK(!QFileInfo::exists(game + "/r6/audioware") && !QFileInfo::exists(game + "/r6/scripts") &&
+        !QFileInfo::exists(game + "/bin/x64/version.dll") &&
+        !QFileInfo::exists(game + "/bin/x64/mods"));
+  CHECK(get(game + "/bin/x64/game.exe") == "game");
 }
 
 // two mods and Overwrite, the later one's file over the earlier one's, the
@@ -307,6 +402,7 @@ int main(int argc, char** argv)
   testQuery();
   testMarks();
   testPlanAndDeploy();
+  testLinkedFiles();
 
   std::printf("deploymentapi_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;

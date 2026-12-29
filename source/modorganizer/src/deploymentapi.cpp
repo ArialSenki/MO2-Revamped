@@ -12,6 +12,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <algorithm>
+
 // MO2 Revamped: see deploymentapi.h
 namespace DeploymentApi
 {
@@ -98,6 +100,8 @@ Declaration parse(const QVariant& answer)
   if (d.executables.isEmpty()) {
     d.problems.append(QStringLiteral("no executables"));
   }
+  d.vfs = strings(m.value(QStringLiteral("vfs")));
+  d.vfs.removeAll(QString());
 
   QSet<QString> ids;
   for (const QVariant& tv : m.value(QStringLiteral("targets")).toList()) {
@@ -132,6 +136,7 @@ Declaration parse(const QVariant& answer)
 
     decl.from    = strings(t.value(QStringLiteral("from")));
     decl.include = strings(t.value(QStringLiteral("include")));
+    decl.link    = strings(t.value(QStringLiteral("link")));
     bool bad     = false;
     for (QString& f : decl.from) {
       if (!insideRelative(f)) {
@@ -245,6 +250,20 @@ QVariant query(QObject* gamePlugin, const QString& profilePath)
   return answer;
 }
 
+bool supported(QObject* gamePlugin)
+{
+  return !query(gamePlugin, QString())
+              .toMap()
+              .value(QStringLiteral("executables"))
+              .toStringList()
+              .isEmpty();
+}
+
+bool onByDefault(QObject* gamePlugin)
+{
+  return query(gamePlugin, QString()).toMap().value(QStringLiteral("default"), true).toBool();
+}
+
 QStringList executablePaths(const Declaration& d, const QString& gameDir)
 {
   QStringList out;
@@ -257,6 +276,13 @@ QStringList executablePaths(const Declaration& d, const QString& gameDir)
 bool marks(const Declaration& d, const QString& binary, const QString& gameDir)
 {
   return executablePaths(d, gameDir).contains(clean(binary).toLower());
+}
+
+bool keepsVfs(const Declaration& d, const QString& binary, const QString& gameDir)
+{
+  return std::any_of(d.vfs.begin(), d.vfs.end(), [&](const QString& v) {
+    return absoluteIn(v, gameDir).compare(clean(binary), Qt::CaseInsensitive) == 0;
+  });
 }
 
 Deploy::Plan plan(const Declaration& d, const QStringList& modFolders,
@@ -287,7 +313,8 @@ Deploy::Plan plan(const Declaration& d, const QStringList& modFolders,
                         QDirIterator::Subdirectories);
         while (it.hasNext()) {
           const QString file = clean(it.next());
-          if (!matchesAny(it.fileName(), decl.include)) {
+          if (!matchesAny(it.fileName(), decl.include) ||
+              it.fileName().endsWith(QStringLiteral(".mohidden"), Qt::CaseInsensitive)) {
             continue;
           }
           Deploy::Item item;
@@ -303,6 +330,8 @@ Deploy::Plan plan(const Declaration& d, const QStringList& modFolders,
     t.files.clear();
     for (const Deploy::Item& item : chosen) {
       t.files.push_back(item);
+      t.files.back().link =
+          !decl.link.isEmpty() && matchesAny(QFileInfo(item.relativePath).fileName(), decl.link);
     }
 
     if (decl.capture == QStringLiteral("-")) {

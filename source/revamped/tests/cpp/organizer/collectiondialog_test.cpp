@@ -675,6 +675,32 @@ void testRunAndClose()
 
 // ---- failed files, the summary, LOOT
 
+void testDoneWithFailure()
+{
+  Rig r("done-with-failure");
+  r.ready({modJson("Alpha", "nexus", 1, 101)},
+          {nexusFile(101, 1, "Alpha", false, 100)});
+  r.start();
+  r.host.installScript = [](const FakeHost::InstallCall&) {
+    return QString();
+  };
+  g_pick = r.root + "/alpha.7z";
+  kit::write(g_pick, "archive");
+  r.menu(0, "Choose file…");
+  CHECK(until([&] {
+    r.host.runRefreshCallbacks();
+    return r.session()->stage() == Stage::Done;
+  }));
+  pump(220);
+  CHECK(r.session()->count(Status::Failed) == 1);
+  CHECK(r.visible("collectionSummaryCard") && r.visible("collectionRetryFailed"));
+  // The progress bar already reports failures. Check the footer itself.
+  auto* footer = r.dlg->findChild<QLabel*>("instanceDetailCaption",
+                                           Qt::FindDirectChildrenOnly);
+  CHECK(footer && footer->isVisibleTo(r.dlg) && footer->text() == "1 failed");
+  CHECK(!shows(r.dlg, "The collection is installed."));
+}
+
 void testFailedAndDone()
 {
   Rig r("failed");
@@ -871,6 +897,53 @@ void testError()
 }
 
 // ---- the collection's page on Nexus
+
+void testOfflinePage()
+{
+  Settings settings;
+  settings.file       = kit::scratch("collectiondialog-offline") + "/ModOrganizer.ini";
+  Settings::current() = &settings;
+  auto& nexus         = NexusInterface::instance();
+
+  // The host records session requests and the Nexus stand-in records page requests.
+  settings.net.offline = true;
+  for (int revision : {-1, 1}) {
+    Rig r(revision < 0 ? "offline-latest" : "offline-revision");
+    r.host.offline = true;
+    r.create(revision);
+    CHECK(until([&] {
+      return r.session()->stage() == Stage::Error &&
+             shows(r.dlg, "Offline mode: Nexus isn't asked for collections.");
+    }));
+    CHECK(r.host.requests.empty());
+    CHECK(nexus.requests.empty());
+    CHECK(g_urls.empty());
+  }
+
+  // A page requested online can arrive after the user has selected offline mode.
+  {
+    Rig r("offline-picture");
+    settings.net.offline = false;
+    r.create();
+    pump(60);
+    CHECK(nexus.requests.size() == 1);
+    if (!nexus.requests.empty()) {
+      settings.net.offline = true;
+      r.host.offline       = true;
+      QVariantMap c;
+      c["summary"]   = "Page already received";
+      c["tileImage"] =
+          QVariantMap{{"thumbnailUrl", "https://media.nexusmods.com/late.png"}};
+      emit nexus.nxmApiV2Available(
+          {}, QVariantMap{{"data", QVariantMap{{"collection", c}}}},
+          nexus.requests.front().id);
+      pump(60);
+      CHECK(shows(r.dlg, "Page already received"));
+      CHECK(g_urls.empty());
+    }
+  }
+  Settings::current() = nullptr;
+}
 
 void testPageInfo()
 {
@@ -1294,9 +1367,11 @@ int main(int argc, char** argv)
   testDeletedRow();
   testFreeAccount();
   testRunAndClose();
+  testDoneWithFailure();
   testFailedAndDone();
   testExternalAndMenu();
   testError();
+  testOfflinePage();
   testPageInfo();
   testNoPageInfo();
   testPlacing();

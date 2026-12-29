@@ -47,6 +47,7 @@ bool runningUnderWine()
 void fillWineGaps()
 {
   switch (mo2r::wine::fillGaps()) {
+    // cov-exclude-begin: only Wine has the mscms stub to replace
   case mo2r::wine::GapResult::Filled:
     log::debug("under Wine: mscms' WcsCreateIccProfile answers no profile");
     break;
@@ -55,6 +56,7 @@ void fillWineGaps()
               "Qt may end MO2 as its window opens",
               GetLastError());
     break;
+    // cov-exclude-end
   default:
     break;
   }

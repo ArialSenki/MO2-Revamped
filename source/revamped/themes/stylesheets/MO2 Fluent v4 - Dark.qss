@@ -1720,7 +1720,7 @@ QDialog#ProfileInputDialog QLabel#defaultSettingsDescription {
     font-size: 9pt;
 }
 
-QDialog#ProfileInputDialog QLabel#profileNameLabel {
+QDialog#ProfileInputDialog QLabel#instanceNameLabel {
     color: #FFFFFF;
     font-weight: 600;
 }
@@ -1921,7 +1921,6 @@ QDialog#NexusManualKeyDialog QGroupBox#keyEntry {
     background-color: #2B2B2B;
     border: 1px solid #363636;
     border-radius: 8px;
-    margin-top: 8px;
     padding-top: 8px;
     font-weight: 600;
 }
@@ -1995,7 +1994,7 @@ QDialog#PreviewDialog QFrame#previewFrame {
     border-radius: 8px;
 }
 
-QDialog#LootDialog QWebEngineView#report {
+QDialog#LootDialog QTextBrowser#report {
     background-color: #2B2B2B;
     border: none;
 }
@@ -2201,6 +2200,15 @@ QMenu#revampedEndorseMenu::icon {
 QMenu#revampedHelpMenu::separator,
 QMenu#revampedEndorseMenu::separator {
     background-color: #464646;
+}
+/* At 125/150/175/200% sample one device row in the existing 1 DIP slot.
+   The second band catches the 0.80 sample at 125% but skips 0.75 at 200%. */
+QMenu#revampedHelpMenu[fluentFineSeparators="true"]::separator,
+QMenu#revampedEndorseMenu[fluentFineSeparators="true"]::separator {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0.09 transparent, stop:0.10 #464646, stop:0.68 #464646,
+        stop:0.69 transparent, stop:0.77 transparent, stop:0.78 #464646,
+        stop:0.82 #464646, stop:0.83 transparent);
 }
 
 QDialog#EldenRingGuideDialog QFrame#eldenRingGuideHeader,
@@ -3854,8 +3862,20 @@ QMenu#openFolderMenuPopup::separator {
     margin: 4px 0px;
     background-color: #353535;
 }
+QMenu[fluentFineSeparators="true"]::separator,
+QMenu#modListOptionsMenu[fluentFineSeparators="true"]::separator,
+QMenu#openFolderMenuPopup[fluentFineSeparators="true"]::separator {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0.09 transparent, stop:0.10 #353535, stop:0.68 #353535,
+        stop:0.69 transparent, stop:0.77 transparent, stop:0.78 #353535,
+        stop:0.82 #353535, stop:0.83 transparent);
+}
 QMenu::icon {
     padding-left: 8px;
+}
+/* Keep the existing check column and the native exclusive and disabled states. */
+QMenu::indicator:non-exclusive:checked:enabled {
+    image: url(./mo2-fluent-v4-dark/menu-check.svg);
 }
 QMenu::right-arrow {
     image: url(./mo2-fluent-v4-dark/chevron-right.svg);
@@ -4318,9 +4338,11 @@ QTreeView#modList::indicator:unchecked {
 QTreeView#modList::indicator:unchecked:hover {
     image: url(./mo2-fluent-v4-dark/switch-off-hover.svg);
 }
-QTreeView#modList::indicator:checked,
-QTreeView#modList::indicator:indeterminate {
+QTreeView#modList::indicator:checked {
     image: url(./mo2-fluent-v4-dark/switch-on.svg);
+}
+QTreeView#modList::indicator:indeterminate {
+    image: url(./mo2-fluent-v4-dark/switch-mixed.svg);
 }
 QTreeView#modList::indicator:checked:hover {
     image: url(./mo2-fluent-v4-dark/switch-on-hover.svg);
@@ -4328,9 +4350,11 @@ QTreeView#modList::indicator:checked:hover {
 QTreeView#modList::indicator:unchecked:disabled {
     image: url(./mo2-fluent-v4-dark/switch-off-disabled.svg);
 }
-QTreeView#modList::indicator:checked:disabled,
-QTreeView#modList::indicator:indeterminate:disabled {
+QTreeView#modList::indicator:checked:disabled {
     image: url(./mo2-fluent-v4-dark/switch-on-disabled.svg);
+}
+QTreeView#modList::indicator:indeterminate:disabled {
+    image: url(./mo2-fluent-v4-dark/switch-mixed-disabled.svg);
 }
 
 /* Main window: mod list footer. */
@@ -4922,6 +4946,7 @@ QMainWindow#MainWindow QComboBox#groupCombo,
 QMainWindow#MainWindow QLineEdit#modFilterEdit,
 QWidget#dataTab QLineEdit#dataTabFilter,
 QWidget#downloadTab QLineEdit#downloadFilterEdit,
+QWidget#espTab QLineEdit#espFilterEdit,
 QWidget#dataTab QPushButton#dataTabRefresh,
 QWidget#downloadTab QPushButton#btnRefreshDownloads,
 QWidget#savesTab QPushButton#savesRefresh,
@@ -4936,12 +4961,34 @@ QMainWindow#MainWindow QComboBox#groupCombo:focus,
 QMainWindow#MainWindow QLineEdit#modFilterEdit:focus,
 QWidget#dataTab QLineEdit#dataTabFilter:focus,
 QWidget#downloadTab QLineEdit#downloadFilterEdit:focus,
+QWidget#espTab QLineEdit#espFilterEdit:focus,
 QMainWindow#MainWindow QComboBox#profileBox:focus,
 QComboBox#executablesListBox:focus,
 QComboBox#executablesListBox:on {
     min-height: 29px;
     max-height: 29px;
     padding-top: 0px;
+    padding-bottom: 0px;
+}
+/* Pay for the thicker focus border with padding, keeping the text in place. */
+QMainWindow#MainWindow QComboBox#groupCombo,
+QMainWindow#MainWindow QComboBox#groupCombo:focus,
+QMainWindow#MainWindow QComboBox#profileBox,
+QMainWindow#MainWindow QComboBox#profileBox:hover,
+QMainWindow#MainWindow QComboBox#profileBox:on,
+QMainWindow#MainWindow QComboBox#profileBox:focus,
+QComboBox#executablesListBox,
+QComboBox#executablesListBox:focus,
+QComboBox#executablesListBox:on {
+    min-height: 28px;
+    max-height: 28px;
+    padding-top: 1px;
+    padding-bottom: 1px;
+}
+QMainWindow#MainWindow QComboBox#groupCombo:focus,
+QMainWindow#MainWindow QComboBox#profileBox:focus,
+QComboBox#executablesListBox:focus,
+QComboBox#executablesListBox:on {
     padding-bottom: 0px;
 }
 
@@ -5161,6 +5208,11 @@ QDialog#SettingsDialog QWidget#fluentNavPage QComboBox {
     max-height: 22px;
     padding: 4px 10px;
     border-radius: 4px;
+}
+QDialog#SettingsDialog QWidget#fluentNavPage QWidget#pathsTab QLineEdit:focus,
+QDialog#SettingsDialog QWidget#fluentNavPage QWidget#workaroundTab QLineEdit:focus,
+QDialog#SettingsDialog QWidget#fluentNavPage QComboBox:focus {
+    padding-bottom: 3px;
 }
 
 /* Settings pages share the window surface with the navigation: no darker
@@ -5393,6 +5445,7 @@ QWidget#instanceDetailRows {
     background-color: transparent;
     border: none;
 }
+QDialog#ProfilesDialog QToolButton#renameButton,
 QToolButton#instanceIconButton {
     min-width: 30px;
     max-width: 30px;
@@ -5555,6 +5608,7 @@ QProgressBar#statusLoadingBar {
     background-color: #353535;
     border: none;
     border-radius: 1px;
+    padding: 0;
     min-height: 3px;
     max-height: 3px;
 }
@@ -5707,6 +5761,12 @@ QDialog#CreateInstanceDialog QTextEdit#creationLog {
 /* Windows 11 scroll bars: FluentScrollBarPainter draws the line, thumb, track
    and arrows over each bar ([fluentScroll=true]); the theme sizes the bar,
    leaves room for the arrows and hides its own handle. */
+/* where two scroll bars meet */
+QAbstractScrollArea::corner {
+    background: transparent;
+    border: none;
+}
+
 QScrollBar[fluentScroll=true]:vertical {
     width: 12px;
     margin: 0px;
@@ -6087,7 +6147,7 @@ QWidget#bsaTab QTreeWidget#bsaList::indicator:unchecked:disabled { image: url(./
 QWidget#bsaTab QTreeWidget#bsaList::indicator:checked,
 QWidget#bsaTab QTreeWidget#bsaList::indicator:checked:disabled { image: url(./mo2-fluent-v4-dark/switch-on-disabled.svg); }
 QWidget#bsaTab QTreeWidget#bsaList::item { padding: 4px 9px; }
-QWidget#espTab QLineEdit#espFilterEdit { min-height: 24px; }
+QWidget#espTab QLineEdit#espFilterEdit { padding-left: 10px; }
 /* Tools that come as plugins of their own. */
 MOBase--TextViewer QTabWidget::pane { border: none; }
 MOBase--TextViewer QCheckBox::indicator { width: 36px; height: 18px; }
@@ -6126,6 +6186,12 @@ QDialog#ConfiguratorDialog QFrame#fluentSettingRow QDoubleSpinBox {
     max-height: 22px;
     padding: 4px 10px;
     border-radius: 4px;
+}
+QDialog#ConfiguratorDialog QFrame#fluentSettingRow QLineEdit:focus,
+QDialog#ConfiguratorDialog QFrame#fluentSettingRow QComboBox:focus,
+QDialog#ConfiguratorDialog QFrame#fluentSettingRow QSpinBox:focus,
+QDialog#ConfiguratorDialog QFrame#fluentSettingRow QDoubleSpinBox:focus {
+    padding-bottom: 3px;
 }
 
 /* BAIN wizard: the lists and texts inside its cards fill the card */

@@ -425,11 +425,6 @@ QString iniValue(const QSettings& s, const QString& key)
   return iniString(s, key);
 }
 
-void copyIniGroup(const QSettings& from, QSettings& to, const QString& group)
-{
-  copyGroup(from, to, group);
-}
-
 void writeCarriedSettings(const QSettings& source, QSettings& ini)
 {
   if (const QString version = iniString(source, QStringLiteral("version"));

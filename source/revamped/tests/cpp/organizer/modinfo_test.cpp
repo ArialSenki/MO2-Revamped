@@ -658,6 +658,18 @@ void updates()
   mod->setNewestVersion(VersionInfo("0.9"));
   CHECK(!mod->updateAvailable());
   CHECK(mod->downgradeAvailable());
+  mod->setNewestVersion(VersionInfo("0.0"));
+  CHECK(!mod->newestVersion().isValid());
+  CHECK(!mod->downgradeAvailable() && !mod->updateAvailable());
+  mod->setNewestVersion(VersionInfo("0.9"));
+  CHECK(mod->downgradeAvailable());
+  Settings::instance().setInstanceValue("Settings/ignoreOlderNexus", true);
+  CHECK(!mod->downgradeAvailable() && !mod->updateIgnored());
+  mod->setNewestVersion(VersionInfo("1.2"));
+  CHECK(mod->updateAvailable());
+  mod->setNewestVersion(VersionInfo("0.9"));
+  Settings::instance().setInstanceValue("Settings/ignoreOlderNexus", false);
+  CHECK(mod->downgradeAvailable());
   // an old or removed file always has an update
   mod->setNexusFileStatus(4);
   CHECK(mod->updateAvailable());
@@ -1224,6 +1236,11 @@ void customUrls()
   CHECK(parsed("\\\\server\\share", true).isEmpty());
   CHECK(parsed("ftp://example.com", true).isEmpty());
   CHECK(parsed("http:relative", true).isEmpty());
+  // the page of the new version: a custom URL and no Nexus id
+  CHECK(only("O1", {{"modid", 0}, {"url", "https://example.com/p"}})->updatePageOutsideNexus());
+  CHECK(!only("O2", {{"modid", 7}, {"url", "https://example.com/p"}})->updatePageOutsideNexus());
+  CHECK(!only("O3", {{"modid", 0}})->updatePageOutsideNexus());
+  CHECK(!only("O4", {{"modid", 0}, {"url", "ftp://example.com"}})->updatePageOutsideNexus());
   ModInfo::clear();
 }
 

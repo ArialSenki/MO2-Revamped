@@ -6,7 +6,7 @@ and what was checked for each release goes in [RELEASE-AUDIT.md](RELEASE-AUDIT.m
 
 ## Version
 
-The version is written in two places, and they must agree:
+The version is written in four places, and they must agree:
 
 - `source/modorganizer/src/revampedversion.h`: `MO2R_VERSION_STRING`, built into
   `ModOrganizer.exe`. The update check compares GitHub's releases with it.
@@ -14,14 +14,32 @@ The version is written in two places, and they must agree:
   based on (2.5.2), so it can't be used for this.
 - `source/revamped/installer/Build-Release.ps1`: `$version`, which names the
   setup.
+- `source/revamped/installer/AssemblyInfo.cs`: the setup's own version and
+  description.
+- `source/revamped/installer/app.manifest`: the setup's `assemblyIdentity`.
 
-Change both, then rebuild `ModOrganizer.exe`. `Build-Release.ps1` refuses to
+Change them all, then rebuild `ModOrganizer.exe`. `Build-Release.ps1` refuses to
 package when the header or the executable names another version.
 
 The same header holds the Nexus page: `MO2R_NEXUS_PAGE_URL`, which the notice
 links to, and `MO2R_NEXUS_DOMAIN`/`MO2R_NEXUS_MOD_ID` (site/2612 in Modding
 Tools), which the endorse button endorses. `MO2R_NEXUS_SSO_SLUG` stays empty
 until Nexus registers MO2 Revamped's own sign-in.
+
+## Check the test runtime
+
+When testing a Windows candidate with a prebuilt uibase, pass the candidate's
+payload manifest to the coverage script. A different uibase.dll can change
+what happens when a profile file is locked. Use the import library from the
+corresponding build. The check compares the DLL against the manifest before
+preparing the output directory and again after copying it.
+
+```powershell
+./source/revamped/tests/cpp/coverage.ps1 -Only organizer -OnlyTests profile_test -PrebuiltUibase $runtimeDir -PayloadManifest $manifestPath -Out $newTestDir
+```
+
+Use a fresh output directory for each candidate. The manifest is the JSON
+file containing the release's list of files and SHA-256 digests.
 
 ## Tag and channel
 
@@ -61,12 +79,15 @@ with their titles, in English, as written.
 
 ## How often MO2 asks
 
-MO2 asks GitHub at most once a day. The answer is kept in
+MO2 requests up to 100 releases in a single page. It reuses a successful
+response for 24 hours. Instances coordinate requests through a shared lock
+and store the response in
 `update-releases.json` beside the global settings file
 (`MO2-Revamped-Global.ini`, or `EldenRingOnly.ini` in the Elden Ring-only
-edition), shared by all instances. When GitHub doesn't answer, the last answer
-is used. A new release reaches users within a day of being published, at
-their next start of MO2. To see it at once on a test PC, delete that file. To
+edition). If a check fails, MO2 can use an older copy and retry at the next
+check. Older releases beyond that page are not searched. For a development
+build without a visible publication date, only newer development builds
+are offered. To refresh the list on a test PC, delete that file. To
 test without publishing anything, see `MO2_REVAMPED_UPDATE_TEST` in
 [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
@@ -76,6 +97,15 @@ Versions up to 1.1.0-beta.3 can't tell their users about a new release: their
 check compared GitHub's tags with 2.5.2. Say in the notes of the first release
 that has the notice, and on Nexus, that users of earlier versions update by
 hand once; after that, MO2 tells them.
+
+## Platform notes for GitHub and Nexus
+
+Use [the release template](RELEASE-TEMPLATE.md) for each publication. The [RC.6 notes](GITHUB-RELEASE-2.0.0.md) provide a worked example. Write in English, with impersonal headings such as **What was tested** and **Known limitations**. Keep the opening short and practical. Lead with the upgrade decision, use brief platform-specific bullets, and link longer instructions. Use a warm, professional tone. Describe observable changes directly. Omit first-person narration, authorship commentary and internal drafting details.
+
+1. Compare both tags. Separate Windows changes from Wine and Proton behavior in the release and CHANGELOG.md. Identify the previous version and the upgrade decision for each platform. Remove unused placeholders and sections.
+2. Keep the two downloads separate. A shared version does not imply equal platform maturity. Put the platform, architecture and test status in the file listing. Never promote a preview to the stable channel.
+3. On Nexus, use a separate clearly labeled file per platform. Preserve the existing recommended stable download. Explain extraction, installation and rollback in the file descriptions and mirror the platform changes in the changelog. Calculate hashes per archive if the packages differ from GitHub.
+4. Verify the public title, channel, links, filenames and hashes. Record tested scenarios and remaining work in the release checklist. Copy the final public notes into docs and preserve the original release tag.
 
 ## Check the download path
 

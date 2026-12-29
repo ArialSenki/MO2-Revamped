@@ -23,6 +23,13 @@
 using namespace MOBase;
 using namespace MOShared;
 
+// A zero-only Nexus version is a placeholder. Keep the local version and
+// real pre-1.0 releases intact, including when loading a cached comparison.
+static VersionInfo nexusComparisonVersion(const VersionInfo& version)
+{
+  return version.canonicalString() == QStringLiteral("0.0.0.0") ? VersionInfo() : version;
+}
+
 namespace
 {
 // Arguably this should be a class static or we should be using FileString rather
@@ -135,7 +142,7 @@ void ModInfoRegular::readMeta()
     m_GameName = tempGameName;
   m_NexusID = metaFile.value("modid", -1).toInt();
   m_Version.parse(metaFile.value("version", "").toString());
-  m_NewestVersion    = metaFile.value("newestVersion", "").toString();
+  m_NewestVersion    = nexusComparisonVersion(metaFile.value("newestVersion", "").toString());
   m_IgnoredVersion   = metaFile.value("ignoredVersion", "").toString();
   m_InstallationFile = metaFile.value("installationFile", "").toString();
   m_NexusDescription = metaFile.value("nexusDescription", "").toString();
@@ -435,7 +442,14 @@ bool ModInfoRegular::downgradeAvailable() const
   if (m_IgnoredVersion.isValid() && (m_IgnoredVersion == m_NewestVersion)) {
     return false;
   }
-  return m_NewestVersion.isValid() && (m_NewestVersion < m_Version);
+  if (!m_NewestVersion.isValid() || !(m_NewestVersion < m_Version)) {
+    return false;
+  }
+  // Suppress only downgrade notices. Never persist an ignored version here:
+  // a later update or a removed file still needs to be reported.
+  auto* settings = Settings::maybeInstance();
+  return !settings ||
+         !settings->instanceValue(QStringLiteral("Settings/ignoreOlderNexus"), {}).toBool();
 }
 
 void ModInfoRegular::nxmDescriptionAvailable(QString, int modID, QVariant userData,
@@ -664,8 +678,9 @@ void ModInfoRegular::setVersion(const VersionInfo& version)
 
 void ModInfoRegular::setNewestVersion(const VersionInfo& version)
 {
-  if (version != m_NewestVersion) {
-    m_NewestVersion   = version;
+  const auto latest = nexusComparisonVersion(version);
+  if (latest.isValid() != m_NewestVersion.isValid() || latest != m_NewestVersion) {
+    m_NewestVersion   = latest;
     m_MetaInfoChanged = true;
   }
 }

@@ -529,7 +529,18 @@ void crossFade(QWidget* host, const QPixmap& before)
     return;
   }
 
+  // The new snapshot already includes whatever the user saw of a previous
+  // fade. Retire only our own direct overlay, never a nested page's effect.
+  const QString layer = QStringLiteral("fluentCrossFadePicture");
+  for (auto* old : host->findChildren<QLabel*>(layer, Qt::FindDirectChildrenOnly)) {
+    old->hide();
+    old->setGraphicsEffect(nullptr);  // the effect owns its animation
+    old->clear();
+    old->deleteLater();
+  }
+
   auto* picture = new QLabel(host);
+  picture->setObjectName(layer);
   picture->setAttribute(Qt::WA_TransparentForMouseEvents);
   picture->setPixmap(before);
   picture->setGeometry(host->rect());

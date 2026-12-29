@@ -28,6 +28,18 @@ from .common import (
 )
 
 
+def _save_path(path: Path) -> Path:
+    """Keep long recovery names usable even without Windows long-path policy."""
+    if os.name != "nt" or len(os.fsencode(path)) < 240:
+        return path
+    name = os.path.abspath(path)
+    if name.startswith(("\\\\?\\", "\\\\.\\")):
+        return path
+    if name.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + name[2:])
+    return Path("\\\\?\\" + name)
+
+
 class SaveSwapMixin:
     @classmethod
     def launch_methods_path(cls, instance_base: Path) -> Path:
@@ -332,9 +344,16 @@ class SaveSwapMixin:
     @staticmethod
     def _copy_whole(source: Path, destination: Path) -> None:
         """A failure leaves the destination as it was, never a cut copy."""
-        temporary = destination.with_name(f".{destination.name}.swap-tmp")
-        shutil.copy2(source, temporary)
-        os.replace(temporary, destination)
+        temporary = _save_path(destination.with_name(f".{uuid.uuid4().hex}.swap-tmp"))
+        try:
+            shutil.copy2(_save_path(source), temporary)
+            os.replace(temporary, _save_path(destination))
+        except OSError:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
     def _return_swapped_file(
         self, entry: Path, destination: Path, session_directory: Path, route: Path
@@ -352,13 +371,13 @@ class SaveSwapMixin:
                 destination, entry
             ):
                 root = session_directory / self.UnroutedSaveDirectoryName / "route-newer"
-                aside = root / destination.relative_to(route)
+                aside = _save_path(root / destination.relative_to(route))
                 aside.parent.mkdir(parents=True, exist_ok=True)
                 if aside.exists() and not (
                     self._file_is_held_by(destination, aside)
                     and self._file_is_held_by(aside, destination)
                 ):
-                    aside = aside.with_name(f"{aside.name}.{uuid.uuid4().hex}")
+                    aside = _save_path(aside.with_name(f"{aside.name}.{uuid.uuid4().hex}"))
                 if not aside.exists():
                     self._copy_whole(destination, aside)
                 if aside not in self._kept_aside_saves:

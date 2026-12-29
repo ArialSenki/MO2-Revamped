@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "../../revamped/safeinput.h"
 #include "nexusinterface.h"
 
 #include "bbcode.h"
@@ -1463,7 +1464,7 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
   auto error = reply->error();
   if (error != QNetworkReply::NoError) {
     int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    QString errorMsg = withoutQuery(reply->errorString());
+    QString errorMsg = Revamped::safeLog(reply->errorString());
 
     if (statusCode == 401 && !iter->m_AuthRetried &&
         m_AccessManager->oauth()->hasSession()) {
@@ -1471,7 +1472,7 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
       // revoked): it is renewed and the request goes again, once, at the front
       // of the queue. When Nexus refuses the renewal too, the session ends
       log::debug("Nexus refused the sign-in's token for {}; renewing it",
-                 withoutQuery(reply->url().toString()));
+                 Revamped::safeLog(reply->url().toString()));
       // a token renewed since this request went out isn't dropped again
       m_AccessManager->oauth()->invalidateAccessToken(iter->m_TokenGeneration);
       NXMRequestInfo again = *iter;
@@ -1501,7 +1502,7 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
           QDateTime::currentDateTimeUtc());
       log::warn("Nexus answered 429 (too many requests) for {}; {} requests wait "
                 "until {}.",
-                withoutQuery(reply->url().toString()), m_RequestQueue.size(),
+                Revamped::safeLog(reply->url().toString()), m_RequestQueue.size(),
                 until.toLocalTime().toString(QStringLiteral("HH:mm:ss")));
       pauseRequests(until);
       return;
@@ -1522,7 +1523,7 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
       if (!data.isEmpty()) {
         // MO2 Revamped: what Nexus said, for the log (its answers carry no key)
         log::warn("Nexus answered {} for {}: {}", statusCode,
-                   withoutQuery(reply->url().toString()),
+                   Revamped::safeLog(reply->url().toString()),
                    QString::fromUtf8(data.left(500)).simplified());
         QJsonDocument responseDoc = QJsonDocument::fromJson(data);
         if (!responseDoc.isNull()) {
@@ -1690,8 +1691,8 @@ void NexusInterface::requestError(QNetworkReply::NetworkError)
     return;
   }
 
-  log::error("request ({}) error: {} ({})", withoutQuery(reply->url().toString()),
-             withoutQuery(reply->errorString()), reply->error());
+  log::error("request ({}) error: {} ({})", Revamped::safeLog(reply->url().toString()),
+             Revamped::safeLog(reply->errorString()), reply->error());
 }
 
 void NexusInterface::requestTimeout()

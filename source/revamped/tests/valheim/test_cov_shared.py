@@ -400,6 +400,16 @@ class BepInExCheckerTest(unittest.TestCase):
         self.assertIs(checker.dataLooksValid(tree), INVALID)
         self.assertEqual(tree_paths(checker.fix(tree)), ["Wrapper/readme.txt"])
 
+    def test_a_changelog_says_nothing_of_the_layout(self) -> None:
+        checker = ValheimModDataChecker()
+        self.assertIs(checker.dataLooksValid(make_tree(["changelog.txt", "readme.txt"])), INVALID)
+        self.assertIs(checker.dataLooksValid(make_tree(["changelog.txt", "BepInEx/plugins/A.dll"])), VALID)
+        self.assertEqual(self.fixed(checker, ["changelog.txt", "Mod v1/BepInEx/plugins/M.dll"]),
+                         ["BepInEx/plugins/M.dll", "changelog.txt"])
+        self.assertEqual(self.fixed(checker, ["Mod/Mod.dll", "Mod/changelog.txt", "Mod/data.json"]),
+                         ["BepInEx/plugins/Mod/Mod.dll", "BepInEx/plugins/Mod/changelog.txt",
+                          "BepInEx/plugins/Mod/data.json"])
+
     def test_junk_and_case(self) -> None:
         checker = ValheimModDataChecker()
         self.assertEqual(self.fixed(checker, ["__MACOSX/._Mod.dll", "Mod.DLL", ".DS_Store"]),

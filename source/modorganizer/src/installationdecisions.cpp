@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
@@ -100,6 +101,48 @@ QString currentFileName(const QString& absoluteFilePath, const QString& fileName
                         bool inDownloadsFolder)
 {
   return inDownloadsFolder ? fileName : absoluteFilePath;
+}
+
+// Only a fallback based on the archive timestamp may yield to an installed version.
+QString versionForReinstall(const QString& ini, const QString& archive,
+                            const QString& game, int modID, int fileID,
+                            const QString& fallback)
+{
+  QSettings old(ini, QSettings::IniFormat);
+  const auto installed = old.value("version").toString();
+  const auto previous = old.value("installationFile").toString();
+  const auto oldGame = old.value("gameName").toString();
+  const int oldID = old.value("modid").toInt();
+  if (installed.isEmpty() || !VersionInfo(installed).isValid() ||
+      VersionInfo(installed).canonicalString() == QStringLiteral("0.0.0.0") ||
+      (modID > 0 && oldID > 0 && modID != oldID) ||
+      (!game.isEmpty() && !oldGame.isEmpty() &&
+       game.compare(oldGame, Qt::CaseInsensitive) != 0)) {
+    return fallback;
+  }
+
+  bool sameFile = false;
+  bool knownFile = false;
+  if (modID > 0 && fileID > 0 && oldID == modID) {
+    const int count = old.beginReadArray("installedFiles");
+    for (int i = 0; i < count; ++i) {
+      old.setArrayIndex(i);
+      if (old.value("modid").toInt() != modID) {
+        continue;
+      }
+      const int id = old.value("fileid").toInt();
+      knownFile |= id > 0;
+      sameFile |= id == fileID;
+    }
+    old.endArray();
+  }
+  if (knownFile) {
+    return sameFile ? installed : fallback;
+  }
+  const auto name = QFileInfo(archive).fileName();
+  return !name.isEmpty() &&
+                 name.compare(QFileInfo(previous).fileName(), Qt::CaseInsensitive) == 0
+             ? installed : fallback;
 }
 
 void writeInstallMeta(const QString& metaIni, const MetaValues& v)
@@ -446,6 +489,31 @@ ExtractVerdict extractVerdict(bool extracted, const QString& errorMessage,
     }
   }
   return v;
+}
+
+LongPaths longPaths(const QString& folder, int limit)
+{
+  LongPaths found;
+  QDirIterator it(folder, QDir::Files | QDir::Hidden | QDir::System,
+                  QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    const QString path = it.next();
+    if (path.size() >= limit) {
+      if (found.count++ == 0) {
+        found.first = QDir::toNativeSeparators(path);
+      }
+    }
+  }
+  return found;
+}
+
+bool windowsAllowsLongPaths()
+{
+  return QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\"
+                                  "Control\\FileSystem"),
+                   QSettings::NativeFormat)
+             .value(QStringLiteral("LongPathsEnabled"), 0)
+             .toInt() != 0;
 }
 
 bool winrarWorthTrying(bool passwordAsked, bool passwordRejected, Archive::Error lastError)

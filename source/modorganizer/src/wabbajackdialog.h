@@ -106,8 +106,7 @@ private:
   std::shared_ptr<std::atomic_bool> m_installCancel;
   QString m_instanceName;
   QString m_installFolder;
-  // the instance of an earlier install into this folder that didn't finish,
-  // known before this install writes its finished marker
+  // the instance of an earlier install into this folder that didn't finish
   bool m_sameInstall = false;
   // the install question's "copy the files for the game's folder"
   bool m_copyGameFiles = true;
@@ -160,6 +159,8 @@ private:
   // asks for the instance's name and folder, then installs
   void startInstall();
   void onInstalled();
+  // the install ended, well or not: the instance, the summary and what is said
+  void finishInstall(const Wabbajack::InstallResult& r);
   // MO2 Revamped: `show` now, or once MO2 no longer asks about quitting (never if it
   // quits)
   void whenNotQuitting(std::function<void()> show);

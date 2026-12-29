@@ -105,6 +105,16 @@ class Reading(unittest.TestCase):
         with self.assertRaises(struct.error):
             load(ddsrig.make_dds()[:60])
 
+    def test_reader_limits_before_loading_mips(self) -> None:
+        for data in (ddsrig.make_dds(4, 4, mips=4),
+                     ddsrig.make_dds(0, 4), ddsrig.make_dds(16385, 4),
+                     ddsrig.make_dds(4, 4, mips=0, flags=ddsrig.DDSD_BASE | ddsrig.DDSD_MIPMAPCOUNT)):
+            with self.assertRaises(DDSReadException):
+                load(data)
+        with mock.patch.object(DDSFile, "MAX_BYTES", 128):
+            with self.assertRaises(DDSReadException):
+                load(ddsrig.make_dds(payload=bytes(8)))
+
     def test_dxt1_with_mips(self) -> None:
         file = load(ddsrig.make_dds(8, 8, mips=4, payload=bytes(range(8)) * 4 + bytes(8 * 3)))
         self.assertEqual([len(chunk) for chunk in file.data], [32, 8, 8, 8])

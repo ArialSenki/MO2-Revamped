@@ -1,6 +1,7 @@
 #include "handlerstorage.h"
 #include <QCoreApplication>
 #include <QFile>
+#include <QLockFile>
 #include <QFileInfo>
 #include <QDir>
 #include <QRegularExpression>
@@ -14,10 +15,7 @@ HandlerStorage::HandlerStorage(const QString &storagePath, QObject *parent)
   loadStore();
 }
 
-HandlerStorage::~HandlerStorage()
-{
-  saveStore();
-}
+HandlerStorage::~HandlerStorage() = default;
 
 void HandlerStorage::clear()
 {
@@ -70,6 +68,10 @@ void HandlerStorage::registerHandler(const QStringList &games, const QString &ex
       } else {
         iter->games.append(gamesLower);
         iter->games.removeDuplicates();
+        if (prepend) {
+          iter->arguments = arguments;
+          m_Handlers.splice(m_Handlers.begin(), m_Handlers, iter);
+        }
       }
       return; // important: in the rereg-case we changed the list thus screwing up the iterator
     }
@@ -107,13 +109,9 @@ QStringList HandlerStorage::resolveHandler(const std::list<HandlerInfo> &handler
   }
   // look for an explictly registered handler
   for (const HandlerInfo &info : handlers) {
-    // MO2 Revamped: one whose program is missing is skipped, not removed
-    if (!QFile::exists(info.executable)) {
-      continue;
-    }
     for (auto handler : info.games) {
         if (game.compare(handler, Qt::CaseInsensitive) == 0 ||
-            gameKey.compare(handler, Qt::CaseInsensitive) == 0) {
+            (!gameKey.isEmpty() && gameKey.compare(handler, Qt::CaseInsensitive) == 0)) {
             results << info.executable;
             results << info.arguments;
             return results;
@@ -124,8 +122,7 @@ QStringList HandlerStorage::resolveHandler(const std::list<HandlerInfo> &handler
   // if no registered handler, look for the first "other" entry
   if (results.length() == 0) {
     for (const HandlerInfo &info : handlers) {
-      if (QFile::exists(info.executable) &&
-          info.games.contains("other", Qt::CaseInsensitive)) {
+      if (info.games.contains("other", Qt::CaseInsensitive)) {
         results << info.executable;
         results << info.arguments;
         return results;
@@ -210,10 +207,32 @@ QStringList HandlerStorage::stripCall(const QString &call)
   return results;
 }
 
-void HandlerStorage::loadStore()
+bool HandlerStorage::registerInstance(const QStringList &games, const QString &executable)
+{
+  // Two instances can start with the same snapshot. QSettings locks each
+  // write, but replacing the entire handlers array also needs a fresh read.
+  if (!QDir().mkpath(QFileInfo(m_SettingsPath).absolutePath())) {
+    return false;
+  }
+  QLockFile lock(m_SettingsPath + QStringLiteral(".registration.lock"));
+  if (!lock.tryLock(5000)) {
+    return false;
+  }
+  clear();
+  if (!loadStore()) {
+    return false;
+  }
+  // Neither command supplies launch arguments. Keep the ones set in the
+  // handler window when another instance registers its game.
+  registerHandler(games, executable, "", true, true);
+  return saveStore();
+}
+
+bool HandlerStorage::loadStore()
 {
   // register configured handlers
   QSettings settings(m_SettingsPath, QSettings::IniFormat);
+  settings.sync();
   int size = settings.beginReadArray("handlers");
   for (int i = 0; i < size; ++i) {
     settings.setArrayIndex(i);
@@ -227,11 +246,13 @@ void HandlerStorage::loadStore()
     info.arguments = settings.value("arguments").toString();
     // MO2 Revamped: kept when its program isn't there (a drive not connected
     // yet, a moved install): dropped, the next save lost it for good. Links
-    // skip it (see resolveHandler())
+    // never fall through to a different program if it is offline.
     m_Handlers.push_back(info);
   }
   settings.endArray();
-
+  if (settings.status() != QSettings::NoError) {
+    return false;
+  }
 
   // also register the global handler
   HandlerInfo info;
@@ -259,9 +280,10 @@ void HandlerStorage::loadStore()
       m_Handlers.push_back(info);
     }
   }
+  return true;
 }
 
-void HandlerStorage::saveStore()
+bool HandlerStorage::saveStore()
 {
   QSettings settings(m_SettingsPath, QSettings::IniFormat);
   settings.remove("handlers");
@@ -274,4 +296,6 @@ void HandlerStorage::saveStore()
     settings.setValue("arguments", iter->arguments);
   }
   settings.endArray();
+  settings.sync();
+  return settings.status() == QSettings::NoError;
 }

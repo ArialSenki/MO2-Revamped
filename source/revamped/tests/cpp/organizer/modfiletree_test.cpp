@@ -511,6 +511,7 @@ void deleting()
   CHECK(QFileInfo::exists(at("held.esp")) && !QFileInfo::exists(at("free.esp")));
   g_aborted      = true;
   closer.answers = {QMessageBox::Yes};
+  CHECK(QTest::qWaitFor([&] { return h.index("held.esp").isValid(); }, 10000));
   h.select({"held.esp"});
   h.pressDelete();
   CHECK(closer.texts.size() == 3);

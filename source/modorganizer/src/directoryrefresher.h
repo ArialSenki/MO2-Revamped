@@ -143,18 +143,6 @@ public:
                             const QString& directory, const QStringList& archives,
                             const ArchiveContext& context);
 
-  /**
-   * @brief add only regular files ofr a mod to the directory structure
-   * @param directoryStructure
-   * @param modName
-   * @param priority
-   * @param directory
-   * @param stealFiles
-   */
-  void addModFilesToStructure(MOShared::DirectoryEntry* directoryStructure,
-                              const QString& modName, int priority,
-                              const QString& directory, const QStringList& stealFiles);
-
   void addMultipleModsFilesToStructure(MOShared::DirectoryEntry* directoryStructure,
                                        const std::vector<EntryInfo>& entries,
                                        DirectoryRefreshProgress* progress = nullptr);

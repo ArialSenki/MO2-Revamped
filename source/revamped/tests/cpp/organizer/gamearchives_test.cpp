@@ -114,6 +114,11 @@ void testQuery()
   CHECK(!GameArchives::declares(&silent));
   CHECK(!GameArchives::query(&silent, mods).isValid());
 
+  // the method is there but doesn't take what it is asked: no answer
+  OddListingGame odd;
+  CHECK(GameArchives::declares(&odd));
+  CHECK(!GameArchives::query(&odd, mods).isValid());
+
   ListingGame game;
   CHECK(GameArchives::declares(&game));
   game.answer = QVariantList{archive("A", "A.pak", 1, {"x"})};

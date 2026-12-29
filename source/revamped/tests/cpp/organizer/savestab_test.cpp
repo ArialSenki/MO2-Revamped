@@ -1013,7 +1013,7 @@ void watching()
   QTest::qWait(1200);
   CHECK(r.game.listed == listed + 1);
 
-  r.tab->startMonitorSaves();
+  r.refresh();
   listed = r.game.listed;
   kit::write(r.profile.m_path + "/saves/ER_2.ess", "x");
   QTest::qWait(1200);

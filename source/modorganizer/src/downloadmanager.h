@@ -95,6 +95,7 @@ private:
     // MO2 Revamped: m_FileName is the "unknown" stand-in (neither the link nor
     // the server named the file yet): the answer's Content-Disposition replaces it
     bool m_NameIsFallback = false;
+    bool m_AwaitingDuplicateChoice = false;
     QFile m_Output;
     QNetworkReply* m_Reply;
     QElapsedTimer m_StartTime;
@@ -254,16 +255,6 @@ public:
   bool showsHidden() const { return m_ShowHidden; }
 
   void setPluginContainer(PluginContainer* pluginContainer);
-
-  /**
-   * @brief download from an already open network connection
-   *
-   * @param reply the network reply to download from
-   * @param fileInfo information about the file, like mod id, file id, version, ...
-   * @return true if the download was started, false if it wasn't. The latter currently
-   *only happens if there is a duplicate and the user decides not to download again
-   **/
-  bool addDownload(QNetworkReply* reply, const MOBase::ModRepositoryFileInfo* fileInfo);
 
   /**
    * @brief download from an already open network connection
@@ -638,7 +629,11 @@ private:
    *only happens if there is a duplicate and the user decides not to download again
    **/
   bool addDownload(const QStringList& URLs, QString gameName, int modID, int fileID,
-                   const MOBase::ModRepositoryFileInfo* fileInfo);
+                   const MOBase::ModRepositoryFileInfo* fileInfo,
+                   unsigned int* createdID = nullptr);
+  bool addDownloadReply(QNetworkReply* reply, const QStringList& URLs,
+                        const QString& fileName, QString gameName, int modID, int fileID,
+                        const MOBase::ModRepositoryFileInfo* fileInfo, unsigned int* createdID);
 
   // important: the caller has to lock the list-mutex, otherwise the
   // DownloadInfo-pointer might get invalidated at any time

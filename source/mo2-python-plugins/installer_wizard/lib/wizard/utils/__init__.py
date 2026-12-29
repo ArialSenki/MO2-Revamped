@@ -1,3 +1,4 @@
+import locale
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO, Union, overload
 
@@ -67,6 +68,33 @@ def make_runner_context_factory(
     return WizardInterpreterContextFactory(evisitor, kvisitor, severity)
 
 
+def decode_script(data: bytes) -> str:
+    """
+    MO2 Revamped: the text of a script. Valid UTF-8 is UTF-8, chardet took short
+    scripts for other encodings; a wrong guess is never an error.
+
+    Args:
+        data: The content of the script file.
+
+    Returns:
+        The text, without byte order mark.
+    """
+    # a NUL is UTF-16 without a byte order mark, which chardet knows
+    if b"\0" not in data:
+        try:
+            return data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            pass
+    guess = chardet.detect(data)["encoding"]
+    for encoding in (guess, locale.getpreferredencoding(False)):
+        try:
+            if encoding:
+                return data.decode(encoding)
+        except (LookupError, UnicodeDecodeError):
+            pass
+    return data.decode("latin-1")
+
+
 def make_parse_wizard_context(
     script: Union[InputStream, Path, BinaryIO, TextIO, str],
     wrap_excs: bool = True,
@@ -103,8 +131,7 @@ def make_parse_wizard_context(
         else:
             data = script.read()  # type: ignore
         if isinstance(data, bytes):
-            encoding = chardet.detect(data)["encoding"]
-            text = data.decode(encoding)
+            text = decode_script(data)
         else:
             text = data
         stream = InputStream(text)

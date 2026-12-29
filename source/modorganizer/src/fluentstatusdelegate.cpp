@@ -213,8 +213,7 @@ void FluentStatusDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
     return;
   }
 
-  QFont font = option.font;
-  font.setPointSizeF(std::max(7.0, font.pointSizeF() - 0.5));
+  const QFont font = pillFont(option.font);
   const QFontMetrics metrics(font);
   const int height = std::min(option.rect.height() - 6, metrics.height() + 6);
   const int top    = option.rect.top() + (option.rect.height() - height) / 2;
@@ -277,6 +276,6 @@ QSize FluentStatusDelegate::sizeHint(const QStyleOptionViewItem& option,
                                      const QModelIndex& index) const
 {
   QSize size = QStyledItemDelegate::sizeHint(option, index);
-  size.setWidth(std::max(size.width(), 140));
+  size.setWidth(std::max({size.width(), 140, widestLabel(option.font)}));
   return size;
 }

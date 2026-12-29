@@ -499,6 +499,42 @@ void games()
   CHECK(w.gameButton("Alpha Game")->description() ==
         native(alpha.m_dir) + QString::fromUtf8(" \u00B7 1 instance already"));
   CHECK(w.gameButton("Gamma && Co")->description().endsWith("2 instances already"));
+  CHECK(w.gameButton("Gamma && Co")->toolTip() == QDir::toNativeSeparators(gamma.m_dir));
+  // Inspect what reaches the style. A correct description() alone does not
+  // catch mnemonic processing or an elide mode passed as a drawing flag.
+  {
+    struct GameRowStyle : QProxyStyle
+    {
+      mutable QString detail;
+      mutable int detailFlags = 0;
+      void drawItemText(QPainter* painter, const QRect& rect, int flags,
+                        const QPalette& palette, bool enabled, const QString& text,
+                        QPalette::ColorRole role) const override
+      {
+        if (role == QPalette::NoRole && !text.isEmpty()) {
+          detail = text;
+          detailFlags = flags;
+        }
+        QProxyStyle::drawItemText(painter, rect, flags, palette, enabled, text, role);
+      }
+    } style;
+    const QString folder = QStringLiteral("D:\\R&D\\Tools&&Games\\Example");
+    WizardChoiceButton row("Gamma && Co", folder, nullptr);
+    row.setObjectName("gameChoice");
+    row.setStyle(&style);
+    row.setFixedSize(480, 100);
+    row.grab();
+    CHECK(style.detail == folder);
+    CHECK((style.detailFlags & (Qt::TextShowMnemonic | Qt::TextHideMnemonic)) == 0);
+    const QString longFolder = QStringLiteral("D:\\R&D\\") + QString(240, 'W') +
+                               QStringLiteral("\\Example");
+    row.setDescription(longFolder);
+    style.detail.clear();
+    row.grab();
+    CHECK(row.description() == longFolder && row.text() == "Gamma && Co");
+    CHECK(style.detail.size() < longFolder.size() && style.detail.startsWith("D:\\R&D\\") &&
+          style.detail.endsWith("\\Example"));
+  }
 
   w.ui->showAllGames->setChecked(true);
   CHECK(w.shownGames() == (QStringList{"Alpha Game", "Beta Game", "Gamma && Co"}));

@@ -205,8 +205,8 @@ class WizardRunnerKeywordVisitor(WizardKeywordVisitor[WizardRunnerState]):
             state: The interpreter state to update.
             name: The name of the plugin to de-select.
         """
-        if name in state.plugins:
-            state._plugins.remove(Plugin(name))
+        # MO2 Revamped: every copy, it may have been selected more than once
+        state._plugins = [plugin for plugin in state._plugins if plugin != name]
 
     def visitDeSelectSubPackage(
         self,
@@ -219,8 +219,8 @@ class WizardRunnerKeywordVisitor(WizardKeywordVisitor[WizardRunnerState]):
             state: The interpreter state to update.
             name: The name of the subpackage to de-select.
         """
-        if name in state.subpackages:
-            state._subpackages.remove(SubPackage(name))
+        # MO2 Revamped: every copy, it may have been selected more than once
+        state._subpackages = [sp for sp in state._subpackages if sp != name]
 
     def visitNote(
         self,

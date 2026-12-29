@@ -140,7 +140,12 @@ class MO2ManagerModInterface(ManagerModInterface):
             if parent == ".":
                 parent = ""
 
-            files = self._organizer.findFiles(parent, "*" + path.name)
+            # MO2 Revamped: the whole name ("*" + name also took OtherSkyUI.esp
+            # for SkyUI.esp), whatever the case
+            wanted = path.name.lower()
+            files = self._organizer.findFiles(
+                parent, lambda name: name.lower() == wanted
+            )
             if files:
                 path = Path(files[0])
             else:
@@ -152,7 +157,8 @@ class MO2ManagerModInterface(ManagerModInterface):
         return all(self._resolve(path) for path in filepaths)
 
     def getPluginLoadOrder(self, filename: str, fallback: int = -1) -> int:
-        return self._organizer.pluginList().loadOrder(filename)
+        order = self._organizer.pluginList().loadOrder(filename)
+        return order if order >= 0 else fallback
 
     def getPluginStatus(self, filename: str) -> int:
         state = self._organizer.pluginList().state(filename)

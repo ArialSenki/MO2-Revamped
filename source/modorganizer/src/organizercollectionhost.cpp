@@ -293,6 +293,11 @@ QString OrganizerCollectionHost::installArchive(const QString& archive,
   return installed != nullptr ? installed->name() : QString();
 }
 
+bool OrganizerCollectionHost::cancelInstall()
+{
+  return m_Core.installationManager()->cancelExtraction();
+}
+
 std::optional<ICollectionHost::CreatedMod>
 OrganizerCollectionHost::createMod(const QString& name,
                                    const QStringList& approvedReplacements,

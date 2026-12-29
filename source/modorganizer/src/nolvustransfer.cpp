@@ -3,6 +3,7 @@
 #include "filesystemutilities.h"
 #include "fluentdialogs.h"
 #include "instancemanager.h"
+#include "settings.h"
 #include "shared/util.h"
 #include "envfs.h"
 #include <log.h>
@@ -12,6 +13,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -219,6 +221,48 @@ void removeOwnTree(const QString& path)
   QDir().rmdir(path);
 }
 
+// the folders a transfer puts things in besides the instance's own, kept in the global
+// settings from before its first step: the record is a file that can come from
+// elsewhere, and the instance's ini names them only at the end
+QString placesKey(const QString& instanceDir)
+{
+  return QStringLiteral("Nolvus/transferPlaces/") +
+         QString::fromLatin1(QCryptographicHash::hash(
+                                 cleanPath(instanceDir).toCaseFolded().toUtf8(),
+                                 QCryptographicHash::Sha1)
+                                 .toHex());
+}
+
+// a drive, or a folder around the user's own: too much to take as a transfer's
+bool broadFolder(const QString& folder)
+{
+  const QString f    = cleanPath(folder);
+  const QString home = QDir::cleanPath(QDir::homePath());
+  return f.isEmpty() || QDir(f).isRoot() || f.compare(home, Qt::CaseInsensitive) == 0 ||
+         home.startsWith(f + QLatin1Char('/'), Qt::CaseInsensitive);
+}
+
+// the downloads folder of the transferred instance: base's, but a linked instance keeps
+// the one it has
+QString downloadsFolder(const TransferSource& source, const QString& base)
+{
+  if (!source.linkedInstance.isEmpty()) {
+    const QSettings ini(InstanceManager::singleton().iniPath(source.linkedInstance),
+                        QSettings::IniFormat);
+    const QString own = iniValue(ini, QStringLiteral("Settings/download_directory"));
+    QString old       = iniValue(ini, QStringLiteral("Settings/base_directory"));
+    if (old.isEmpty()) {
+      old = source.linkedInstance;
+    }
+    QString path = own.isEmpty() ? QStringLiteral("%BASE_DIR%/downloads") : own;
+    path.replace(QStringLiteral("%BASE_DIR%"), old, Qt::CaseInsensitive);
+    if (!own.isEmpty() || QFileInfo(path).isDir()) {
+      return cleanPath(path);
+    }
+  }
+  return base + QStringLiteral("/downloads");
+}
+
 // tests only (failTransferRecordWritesFrom())
 int s_failWritesFrom = -1;
 int s_writes         = 0;
@@ -329,11 +373,12 @@ bool moveItem(const QString& from, const QString& to, QString* error)
 // puts back what the manifest says was done, newest first; returns what
 // couldn't be put back. Copies go to the Recycle Bin when recycle is set (an
 // undo the user asked for: those copies may hold what was made since);
-// otherwise, right after a failed transfer, they are deleted
+// otherwise, right after a failed transfer, they are deleted. problems: what is
+// already known not to go back
 QStringList applyUndo(const std::vector<QJsonObject>& entries, bool recycle = false,
-                      QWidget* parent = nullptr)
+                      QWidget* parent = nullptr, QStringList problems = {})
 {
-  QStringList problems;
+  std::vector<std::pair<QString, QString>> settings;
   QStringList toRemove;
   std::vector<QString> emptyFolders;
   for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
@@ -389,15 +434,7 @@ QStringList applyUndo(const std::vector<QJsonObject>& entries, bool recycle = fa
     } else if (kind == QLatin1String("mkdir")) {
       emptyFolders.push_back(to);  // only when empty, once the rest is gone
     } else if (kind == QLatin1String("ini")) {
-      // a linked instance's settings, as they were
-      if (QFileInfo(from).isFile()) {
-        QFile::remove(to);
-        if (!QFile::copy(from, to)) {
-          problems << Text::tr("Couldn't restore %1").arg(QDir::toNativeSeparators(to));
-        }
-      } else {
-        problems << Text::tr("Couldn't restore %1").arg(QDir::toNativeSeparators(to));
-      }
+      settings.push_back({from, to});
     }
   }
 
@@ -410,6 +447,20 @@ QStringList applyUndo(const std::vector<QJsonObject>& entries, bool recycle = fa
   }
   for (const QString& folder : emptyFolders) {
     QDir().rmdir(folder);
+  }
+  // a linked instance's settings, as they were. Not while an undo the user asked for has
+  // something left: the settings name the folders where it still is
+  if (!recycle || problems.isEmpty()) {
+    for (const auto& [from, to] : settings) {
+      if (QFileInfo(from).isFile()) {
+        QFile::remove(to);
+        if (!QFile::copy(from, to)) {
+          problems << Text::tr("Couldn't restore %1").arg(QDir::toNativeSeparators(to));
+        }
+      } else {
+        problems << Text::tr("Couldn't restore %1").arg(QDir::toNativeSeparators(to));
+      }
+    }
   }
   return problems;
 }
@@ -546,6 +597,113 @@ bool insideFolder(const QString& path, const QString& folder)
                           p.startsWith(f + QLatin1Char('/'), Qt::CaseInsensitive));
 }
 
+// a copy of ours that can go: nothing is in it that its source doesn't have
+bool onlyCopied(const QString& from, const QString& to)
+{
+  const QFileInfo source(from), copy(to);
+  if (!copy.exists()) {
+    return true;
+  }
+  if (!copy.isDir()) {
+    return source.isFile() && copy.size() <= source.size();
+  }
+  const QStringList names = QDir(to).entryList(QDir::AllEntries | QDir::NoDotAndDotDot |
+                                               QDir::Hidden | QDir::System);
+  return std::all_of(names.begin(), names.end(), [&](const QString& name) {
+    return QFileInfo::exists(from + QLatin1Char('/') + name);
+  });
+}
+
+// transfers begun before the places were kept in the global settings (up to beta 21):
+// only their record says the data folder. An entry of one is taken when it is exactly
+// what a transfer does: each folder of the live Nolvus install goes to its own name in
+// one same folder
+class OlderTransfer
+{
+public:
+  OlderTransfer(const InstanceInfo& nolvus, const std::vector<QJsonObject>& entries)
+      : m_nolvus(nolvus), m_mods(cleanPath(nolvus.modsPath) + QStringLiteral("/mods"))
+  {
+    for (const auto& e : entries) {
+      const QString kind = e.value(QStringLiteral("op")).toString();
+      const QString to   = cleanPath(e.value(QStringLiteral("to")).toString());
+      if (kind == QLatin1String("begin")) {
+        m_inPlace = e.value(QStringLiteral("mode")).toString() == QLatin1String("inplace");
+      } else if ((kind == QLatin1String("move") || kind == QLatin1String("copy")) &&
+                 samePaths(e.value(QStringLiteral("from")).toString(), m_mods) &&
+                 to.endsWith(QStringLiteral("/mods"))) {
+        m_data = to.chopped(5);
+      }
+    }
+  }
+
+  bool holds(const QJsonObject& e) const
+  {
+    const QString kind = e.value(QStringLiteral("op")).toString();
+    const QString from = cleanPath(e.value(QStringLiteral("from")).toString());
+    const QString to   = cleanPath(e.value(QStringLiteral("to")).toString());
+    if (kind == QLatin1String("meta")) {
+      const QString mods = m_inPlace ? m_mods : in(QStringLiteral("/mods"));
+      return insideFolder(to, mods) &&
+             to.endsWith(QStringLiteral("/meta.ini"), Qt::CaseInsensitive) &&
+             insideFolder(e.value(QStringLiteral("old")).toString(), m_nolvus.archivePath);
+    }
+    if (m_data.isEmpty()) {
+      return false;
+    }
+    const QString downloads = in(QStringLiteral("/downloads"));
+    if (kind == QLatin1String("mkdir")) {
+      const QString profiles = in(QStringLiteral("/profiles"));
+      return samePaths(to, m_data) || samePaths(to, downloads) || samePaths(to, profiles) ||
+             samePaths(QFileInfo(to).path(), profiles);
+    }
+    if (kind == QLatin1String("created") && from.isEmpty()) {
+      return samePaths(QFileInfo(to).path(), downloads) &&
+             to.endsWith(QStringLiteral(".meta"), Qt::CaseInsensitive);
+    }
+    return goes(from, to, downloads) &&
+           (kind == QLatin1String("move") ||
+            ((kind == QLatin1String("copy") || kind == QLatin1String("created")) &&
+             onlyCopied(from, to)));
+  }
+
+private:
+  InstanceInfo m_nolvus;
+  QString m_mods;  // Nolvus' own
+  QString m_data;  // where the transfer put it, without a slash at the end
+  bool m_inPlace = false;
+
+  QString in(const QString& name) const
+  {
+    return m_data.isEmpty() ? QString() : m_data + name;
+  }
+
+  // whether a transfer takes `from` to `to`
+  bool goes(const QString& from, const QString& to, const QString& downloads) const
+  {
+    const QString base     = cleanPath(m_nolvus.modsPath);
+    const QString profiles = base + QStringLiteral("/profiles");
+    if (from.startsWith(profiles + QLatin1Char('/'), Qt::CaseInsensitive)) {
+      return samePaths(to, in(QStringLiteral("/profiles")) + from.mid(profiles.size()));
+    }
+    const std::pair<QString, QString> folders[] = {
+        {m_mods, QStringLiteral("/mods")},
+        {base + QStringLiteral("/overwrite"), QStringLiteral("/overwrite")},
+        {m_nolvus.stockGame, QLatin1Char('/') + StockGameName},
+        {m_nolvus.installPath + QStringLiteral("/TOOLS"), QLatin1Char('/') + ToolsName}};
+    for (const auto& [source, name] : folders) {
+      if (samePaths(from, source)) {
+        return samePaths(to, in(name));
+      }
+    }
+    // an archive, with its name ("x.7z", or "x (2).7z" for a second one)
+    const QFileInfo archive(from), moved(to);
+    return insideFolder(from, m_nolvus.archivePath) && samePaths(moved.path(), downloads) &&
+           moved.fileName().startsWith(archive.completeBaseName()) &&
+           moved.suffix() == archive.suffix();
+  }
+};
+
 std::vector<QJsonObject> trustedUndoEntries(const std::vector<QJsonObject>& entries,
                                             const QString& instanceDir,
                                             QStringList* skipped)
@@ -559,20 +717,24 @@ std::vector<QJsonObject> trustedUndoEntries(const std::vector<QJsonObject>& entr
   }
   QStringList nolvusFolders;
   QString nolvusMo2;
+  std::optional<OlderTransfer> older;
   if (!source.isEmpty()) {
     for (const auto& info : findInstances()) {
       if (samePaths(info.installPath, source)) {
         nolvusFolders << info.installPath << info.archivePath << info.modsPath
                       << info.stockGame;
         nolvusMo2 = info.mo2Path;
+        older.emplace(info, entries);
         break;
       }
     }
   }
   const QString iniPath = InstanceManager::singleton().iniPath(instanceDir);
   // where the transfer put things: the instance, and its data and downloads
-  // folders (the transfer can put those on another drive)
+  // folders (the transfer can put those on another drive), as it kept them and as
+  // the ini names them
   QStringList instanceFolders{instanceDir};
+  instanceFolders << GlobalSettings::value(placesKey(instanceDir)).toStringList();
   {
     const QSettings ini(iniPath, QSettings::IniFormat);
     QString base = ini.value(QStringLiteral("Settings/base_directory")).toString();
@@ -586,16 +748,10 @@ std::vector<QJsonObject> trustedUndoEntries(const std::vector<QJsonObject>& entr
       instanceFolders << downloads;
     }
   }
-  const QString home = QDir::cleanPath(QDir::homePath());
-  const auto broad   = [&](const QString& folder) {
-    const QString f = QDir::cleanPath(QDir::fromNativeSeparators(folder));
-    return f.isEmpty() || QDir(f).isRoot() || f.compare(home, Qt::CaseInsensitive) == 0 ||
-           insideFolder(home, f);
-  };
   const auto inInstance = [&](const QString& path) {
     return !path.isEmpty() &&
            std::any_of(instanceFolders.begin(), instanceFolders.end(), [&](const QString& f) {
-             return !broad(f) && insideFolder(path, f);
+             return !broadFolder(f) && insideFolder(path, f);
            });
   };
 
@@ -623,7 +779,7 @@ std::vector<QJsonObject> trustedUndoEntries(const std::vector<QJsonObject>& entr
     } else if (kind == QLatin1String("meta")) {
       ok = to.endsWith(QStringLiteral("/meta.ini"), Qt::CaseInsensitive) && inInstance(to);
     }
-    if (ok) {
+    if (ok || (older && older->holds(e))) {
       kept.push_back(e);
     } else {
       log::warn("Nolvus transfer undo: '{}' entry for '{}' isn't a place this transfer "
@@ -648,7 +804,8 @@ void failTransferRecordWritesFrom(int n)
 
 QString badDataFolder(const TransferSource& source, const QString& data)
 {
-  if (data.isEmpty() || !QDir::isAbsolutePath(data)) {
+  // nor a place so wide that an undo wouldn't take it as the transfer's
+  if (data.isEmpty() || !QDir::isAbsolutePath(data) || broadFolder(data)) {
     return Text::tr("Choose the data folder with its full path (for example D:\\Games\\%1).")
         .arg(source.info.name);
   }
@@ -758,8 +915,7 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
   const bool inPlace  = options.mode == Mode::InPlace;
   const QString data  = inPlace ? QString()
                                 : cleanPath(options.dataDir.isEmpty() ? inst : options.dataDir);
-  const QString downloads =
-      (inPlace ? inst : data) + QStringLiteral("/downloads");
+  const QString downloads = downloadsFolder(source, inPlace ? inst : data);
 
   // transferInstanceDir() has just found a free name (makeUniqueName() always finds
   // one); another program can make the folder in between
@@ -819,7 +975,9 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
       return;
     }
   }
-  const bool archivesToo = !p.archives.isEmpty() && options.archives != Archives::Leave;
+  // (a linked instance's own downloads can be Nolvus' archives themselves)
+  const bool archivesToo = !p.archives.isEmpty() && options.archives != Archives::Leave &&
+                           !insideFolder(downloads, p.archives);
   if (archivesToo && options.archives == Archives::Move &&
       !sameVolume(p.archives, downloads)) {
     finish(Text::tr("The Nolvus archives are on another drive than %1: copy them, or leave "
@@ -884,6 +1042,9 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
     }
   }
 
+  GlobalSettings::setValue(placesKey(inst),
+                           QStringList{inPlace ? cleanPath(info.modsPath) : data, downloads});
+
   // on failure: everything back, and the new instance's folder gone
   const auto rollback = [&](const QString& error) {
     setStep(Text::tr("Putting everything back"));
@@ -896,6 +1057,7 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
         recorded ? applyUndo(*recorded) : QStringList{Manifest::unreadable(recordPath)};
     if (problems.isEmpty()) {
       QFile::remove(inst + QLatin1Char('/') + ManifestName);
+      GlobalSettings::remove(placesKey(inst));
       if (linked) {
         QFile::remove(iniPath + QStringLiteral(".linked-backup"));
       } else {
@@ -947,6 +1109,15 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
                   }) &&
       !makeFolder(data + QStringLiteral("/profiles"))) {
     return;
+  }
+  // and each profile's own, when its saves stay behind and it goes entry by entry
+  if (!options.keepSaves) {
+    for (const auto& [from, to] : items) {
+      const QString folder = QFileInfo(to).path();
+      if (folder.startsWith(data + QStringLiteral("/profiles/")) && !makeFolder(folder)) {
+        return;
+      }
+    }
   }
 
   QString error;
@@ -1246,7 +1417,7 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
     ini.setValue(s + QStringLiteral("modsPath"), base);
     // archives left where they are stay listed read-only
     ini.setValue(s + QStringLiteral("archivePath"),
-                 options.archives == Archives::Leave ? p.archives : QString());
+                 archivesToo ? QString() : p.archives);
     ini.sync();
     iniWritten = ini.status() == QSettings::NoError;
   }
@@ -1302,6 +1473,16 @@ void retargetTransfer(const QString& oldDir, const QString& newDir)
   if (!entries) {
     return;  // not written over with a part of it (read() said why)
   }
+  QStringList places = GlobalSettings::value(placesKey(from)).toStringList();
+  if (!places.isEmpty()) {
+    for (QString& place : places) {
+      if (insideFolder(place, from)) {
+        place = to + place.mid(from.size());
+      }
+    }
+    GlobalSettings::remove(placesKey(from));
+    GlobalSettings::setValue(placesKey(to), places);
+  }
   QByteArray out;
   for (QJsonObject e : *entries) {
     for (const QString& field : {QStringLiteral("from"), QStringLiteral("to")}) {
@@ -1332,7 +1513,8 @@ bool canUndoTransfer(const QString& instanceDir)
   return moved && !undone;
 }
 
-bool undoTransfer(const QString& instanceDir, QString* error, QWidget* parent)
+bool undoTransfer(const QString& instanceDir, QString* error, QWidget* parent,
+                  QStringList* left)
 {
   QString dummy;
   if (!error) {
@@ -1385,8 +1567,7 @@ bool undoTransfer(const QString& instanceDir, QString* error, QWidget* parent)
   }
   QStringList skipped;
   undo = trustedUndoEntries(undo, instanceDir, &skipped);
-  QStringList problems = applyUndo(undo, true, parent);
-  problems = skipped + problems;
+  const QStringList problems = applyUndo(undo, true, parent, skipped);
 
   Manifest manifest(path);
   manifest.open();
@@ -1399,6 +1580,25 @@ bool undoTransfer(const QString& instanceDir, QString* error, QWidget* parent)
   }
 
   manifest.write(op(QStringLiteral("undone")));
+  GlobalSettings::remove(placesKey(instanceDir));
+  // what was copied isn't Nolvus' to have back
+  for (const auto& e : entries) {
+    const QString from = e.value(QStringLiteral("from")).toString();
+    QString to         = e.value(QStringLiteral("to")).toString();
+    if (!left || e.value(QStringLiteral("op")).toString() != QLatin1String("copy") ||
+        !QFileInfo(to).exists()) {
+      continue;
+    }
+    // the profiles were copied one by one: their folder
+    const auto at = from.lastIndexOf(QStringLiteral("/profiles/"));
+    if (at >= 0 && to.endsWith(from.mid(at))) {
+      to = to.chopped(from.size() - at) + QStringLiteral("/profiles");
+    }
+    to = QDir::toNativeSeparators(to);
+    if (!left->contains(to)) {
+      left->push_back(to);
+    }
+  }
   if (!linked) {
     // not an instance any more: its mods went back to Nolvus
     const QString ini = InstanceManager::singleton().iniPath(instanceDir);
@@ -1565,7 +1765,7 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
     bool ok = true;
     const QString data = o.dataDir;
     const QString downloads =
-        (inPlace ? inst : (data.isEmpty() ? inst : data)) + QStringLiteral("/downloads");
+        downloadsFolder(source, inPlace || data.isEmpty() ? inst : data);
 
     if (!inPlace) {
       if (const QString bad = badDataFolder(source, data); !bad.isEmpty()) {
@@ -1608,8 +1808,11 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
       lines << Text::tr("<b>Nolvus' MO2 and Dashboard use the same folders:</b> what you "
                         "change here, they see, and a Nolvus update changes this instance.");
     }
+    // a linked instance's downloads can be on another drive than the data folder
+    std::uint64_t apart = 0;
     if (o.archives == Archives::Copy) {
-      needed += s.archives;
+      const bool together = o.mode != Mode::Copy || sameVolume(data, downloads);
+      (together ? needed : apart) += s.archives;
     } else if (o.archives == Archives::Move && !sameVolume(info.archivePath, downloads)) {
       lines << Text::tr("<b>The archives are on another drive</b> than %1: copy them, or "
                         "leave them where they are.")
@@ -1625,7 +1828,7 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
         const std::uint64_t free = freeSpace(where);
         lines << Text::tr("Needs %1; %2 free on that drive.")
                      .arg(localizedByteSize(needed), localizedByteSize(free));
-        if (needed > free) {
+        if (needed > free || (apart > 0 && apart > freeSpace(downloads))) {
           lines << Text::tr("<b>Not enough free space.</b>");
           ok = false;
         }

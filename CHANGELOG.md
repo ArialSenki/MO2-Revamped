@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0 · Windows x64
+
+[Download](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0) · [Detailed notes](docs/Windows-2.0.0.md) · [Novedades en español](docs/Windows-2.0.0.es.md) · [Installation and recovery](docs/user-guide/installing-and-updating.md)
+
+- Keep Nexus link associations and launch arguments for each game when registering several instances.
+- Open the requested collection revision and respect pauses and skipped mods before installation. Refresh missing thumbnails and previously locked collections.
+- Keep partial downloads when paused and remove them when cancelled, even if the row is hidden. Preserve the original entry when downloading a file again.
+- Recognize mixed-case ZIP folders in FOMOD, handle hidden steps when going back, show animated previews for uppercase .GIF files and release page conditions on close.
+- Choose All mods and Add to list independently in Settings → Appearance → Toolbar and panels. Both menus start hidden.
+- Open the selected conflict on double-click. Keep saved category filters across changes of order or language.
+- Preserve the target row during batch installations. Ask for a new selection if the original target disappears.
+- Check the installation folder before showing readiness, report missing Visual C++ components together and explain when a restart or restore is needed.
+- Improve text alignment, long paths, menu rendering, guide search and Spanish labels. Respect Windows animation preferences in Setup.
+- Remind users to review diagnostics before sharing them.
+
+Setup keeps one automatic rollback point. Back up your data before updating. See the [release checks](docs/RELEASE-AUDIT.md) for what was tested.
+
 ## 2.0.0-rc.7 · Windows x64 · December 28, 2026
 
 [Download and test notes](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Recovery guide](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.7/docs/user-guide/installing-and-updating.md)

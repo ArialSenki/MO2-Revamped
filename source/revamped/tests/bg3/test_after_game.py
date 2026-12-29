@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from basic_games.games.baldursgate3 import after_game
@@ -133,6 +134,10 @@ def write(path: Path, text: str, age: float = 0.0) -> Path:
 class AfterGameTest(unittest.TestCase):
     def setUp(self):
         self.base = Path(tempfile.mkdtemp(prefix="bg3-after-"))
+        # A concurrent game session must not leak its real logs into this test.
+        local = mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.base / "Local")})
+        local.start()
+        self.addCleanup(local.stop)
         self.game = Game(self.base)
         self.organizer = Organizer(self.base)
         self.since = time.time() - 60

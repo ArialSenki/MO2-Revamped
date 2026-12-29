@@ -300,11 +300,6 @@ bool alreadyComplete(qint64 totalSize, qint64 outputSize, bool hasReply, bool re
          state != DownloadManager::STATE_ERROR;
 }
 
-bool isInProgress(State state)
-{
-  return state < DownloadManager::STATE_READY;
-}
-
 bool isFetching(State state)
 {
   return (state < DownloadManager::STATE_CANCELED) ||

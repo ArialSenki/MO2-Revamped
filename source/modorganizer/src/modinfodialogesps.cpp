@@ -364,6 +364,7 @@ void ESPsTab::onActivate()
   if (esp->activate(newName)) {
     // copy esp, original will be destroyed
     auto copy = *esp;
+    m_cameFrom.insert(copy.fileInfo().absoluteFilePath().toLower(), copy.inactivePath());
     m_inactiveModel->removeRow(index.row());
     m_activeModel->addOne(std::move(copy));
     selectRow(ui->inactiveESPList, index.row());
@@ -398,9 +399,11 @@ void ESPsTab::onDeactivate()
   // file back to where it came from. Otherwise, it is moved to the new folder
   // "optional"
 
-  QString newName = esp->inactivePath();
+  const QString active = esp->fileInfo().absoluteFilePath().toLower();
+  QString newName      = m_cameFrom.value(active);
 
-  if (newName.isEmpty()) {
+  if (newName.isEmpty() || root.exists(newName) ||
+      !root.exists(QFileInfo(newName).path())) {
     if (!root.exists("optional")) {
       if (!root.mkdir("optional")) {
         reportError(QObject::tr("Failed to create directory \"optional\""));
@@ -414,6 +417,7 @@ void ESPsTab::onDeactivate()
   if (esp->deactivate(newName)) {
     // copy esp, original will be destroyed
     auto copy = *esp;
+    m_cameFrom.remove(active);
 
     m_activeModel->removeRow(index.row());
     m_inactiveModel->addOne(std::move(copy));

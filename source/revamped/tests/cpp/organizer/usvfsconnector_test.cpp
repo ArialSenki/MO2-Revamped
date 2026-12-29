@@ -290,6 +290,12 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
   fake::linkThread = std::this_thread::get_id();
   fake::note("single " + fake::narrow(source) + " > " + fake::narrow(destination) + " " +
              std::to_string(flags));
+  if (fake::holdBatch && !fake::batchHeld) {
+    fake::batchHeld = true;
+    for (int n = 0; n < 1000 && !fake::releaseBatch; ++n) {
+      ::Sleep(10);
+    }
+  }
   return TRUE;
 }
 
@@ -414,18 +420,6 @@ void testNames()
   CHECK(none != a);
   CHECK(none.size() == 25);
   fake::version = "0.5.test";
-}
-
-void testHex()
-{
-  unsigned char bytes[18];
-  for (int i = 0; i < 18; ++i) {
-    bytes[i] = static_cast<unsigned char>(i * 15);
-  }
-  CHECK(to_hex(bytes, 3) == "00 0f 1e ");
-  const std::string two = to_hex(bytes, 18);
-  CHECK(two.find("e1\nf0 ff ") != std::string::npos);
-  CHECK(to_hex(bytes, 0).empty());
 }
 
 void testLevels()
@@ -605,9 +599,11 @@ void testThirdPartyUsvfs()
   fake::thirdPartyUsvfs = false;
 }
 
-// presses Cancel in the progress window while the first folder is being linked
-void testCancel()
+// presses Cancel in the progress window while the first folder is being linked;
+// `oneByOne`: with a usvfs that links the folders one at a time
+void testCancel(bool oneByOne = false)
 {
+  fake::thirdPartyUsvfs = oneByOne;
   UsvfsConnector connector;
   fake::take();
   kit::logLines().clear();
@@ -656,7 +652,8 @@ void testCancel()
     thrown = e.what();
   }
   presser.stop();
-  fake::holdBatch = false;
+  fake::holdBatch       = false;
+  fake::thirdPartyUsvfs = false;
 
   CHECK(pressed);
   CHECK(modal);
@@ -668,9 +665,15 @@ void testCancel()
   CHECK(thrown == "VFS mapping canceled by user");
   // stopped after the folder under way; the mappings made so far are removed
   const Calls calls = fake::take();
-  CHECK(calls == Calls{"clearMappings", "reserve 2", "batch 2",
-                       "dir a > b " + std::to_string(LINKFLAG_RECURSIVE), "stopped",
-                       "clearMappings"});
+  if (oneByOne) {
+    // the second folder isn't linked once Cancel was pressed during the first
+    CHECK(calls == Calls{"clearMappings", "single a > b " + std::to_string(LINKFLAG_RECURSIVE),
+                         "clearMappings"});
+  } else {
+    CHECK(calls == Calls{"clearMappings", "reserve 2", "batch 2",
+                         "dir a > b " + std::to_string(LINKFLAG_RECURSIVE), "stopped",
+                         "clearMappings"});
+  }
   CHECK(!kit::logHas("VFS mappings updated"));
   // a cancel frees the connector for the next start
   CHECK(!connector.isUpdatingMapping());
@@ -805,7 +808,6 @@ int main(int argc, char** argv)
   qApp->setProperty("revampedBuild", "build 1");
 
   testNames();
-  testHex();
   testLevels();
   testStartAndStop();
   QDir(g_root + "/data/logs").removeRecursively();
@@ -814,6 +816,7 @@ int main(int argc, char** argv)
   testMapping();
   testThirdPartyUsvfs();
   testCancel();
+  testCancel(true);
   testSecondStart();
   testProcesses();
 

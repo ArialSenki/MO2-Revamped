@@ -171,6 +171,33 @@ class Backups(unittest.TestCase):
         # a failed copy leaves nothing behind, not even an earlier run's
         self.assertEqual(list(backups.iterdir()), [])
 
+    def test_a_folder_another_program_holds_for_a_moment(self):
+        backups = self.route.parent / f"{self.route.name} Backups" / "auto"
+        (self.route / "ER0000.sl2").write_bytes(b"x")
+        real = os.replace
+        tries = []
+
+        def held(until):
+            def replace(source, target):
+                tries.append(target)
+                if len(tries) < until:
+                    raise PermissionError(5, "held")
+                return real(source, target)
+            return replace
+
+        with mock.patch("time.sleep"):
+            with mock.patch("os.replace", held(99)):
+                self.game._backup_route_saves(self.route, backups, 3)
+            self.assertEqual(len(tries), len(self.game.BackupRenamePauses) + 1)
+            self.assertEqual(list(backups.iterdir()), [])
+            for until in (3, len(self.game.BackupRenamePauses) + 1):
+                tries.clear()
+                (self.route / "ER0000.sl2").write_bytes(b"x" * (until + 1))
+                with mock.patch("os.replace", held(until)):
+                    self.game._backup_route_saves(self.route, backups, 3)
+                self.assertEqual(len(tries), until)
+        self.assertEqual(len(list(backups.iterdir())), 2)
+
     def test_same_second_and_age_order(self):
         save = self.route / "ER0000.sl2"
         save.write_bytes(b"1")

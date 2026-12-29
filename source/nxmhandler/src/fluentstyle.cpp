@@ -63,7 +63,8 @@ bool windowsUsesDarkApps()
       QStringLiteral(
           "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
       QSettings::NativeFormat);
-  return personalize.value(QStringLiteral("AppsUseLightTheme"), 1).toInt() == 0;
+  const int fallback = mo2r::wine::lightThemeDefault(mo2r::wine::nativeWine());
+  return personalize.value(QStringLiteral("AppsUseLightTheme"), fallback).toInt() == 0;
 }
 
 // the accent shades Windows derives from the accent colour, lightest first:

@@ -1,21 +1,9 @@
 # Linux, Wine and Proton
 
-## 2.0.0-rc.6 · Linux Dev Preview 1
-
-[Download the experimental Linux package](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) and extract it. Open **Instalar MO2 Revamped** with native Steam, Python 3.9+ and Zenity installed. The installer can request Proton Experimental and prepare missing game prefixes.
-
-Skyrim Special Edition and Fallout New Vegas launched through MO2 under Proton. Gamescope desktop checks covered 1280 × 800. Steam Deck Gaming Mode still needs hardware validation.
-
-[Installation and rollback guide](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.6/source/revamped/installer/linux/README.md) · [What was tested](../../CHANGELOG.md)
-
-## Beta 21 · Manual setup
-
-The remaining instructions apply to the older Windows installer under Wine or Proton.
-
 MO2 Revamped is a Windows program. On Linux and the Steam Deck it runs under
 Wine or Proton, in the same prefix as the game or in its own.
 
-### What MO2 Revamped does under Wine
+## What MO2 Revamped does under Wine
 
 - It recognizes Wine at start and adds the Wine version to its reports.
 - The setup puts the Visual C++ runtime DLLs next to `ModOrganizer.exe`. They are updated, restored and
@@ -35,14 +23,14 @@ Wine or Proton, in the same prefix as the game or in its own.
 - Shortcuts that Wine can't create are only a warning, and **Open MO2 when
   finished** starts MO2 directly.
 
-### Installing
+## Installing
 
 Run the setup in the prefix, for example with `protontricks-launch` or
 `wine MO2-Revamped-Setup-<version>.exe`, and install into a folder inside the
 prefix's `C:` drive, such as `C:\MO2 Revamped`. Then create an instance as on
 Windows.
 
-### When it doesn't start
+## When it doesn't start
 
 1. Look for `logs\startup_diagnostics.log` next to `ModOrganizer.exe` (or
    `%TEMP%\ModOrganizer-startup_diagnostics.log` when that folder can't be
@@ -57,7 +45,7 @@ Windows.
 
 `MO2_REVAMPED_DIAGNOSTICS=0` turns the diagnostics off.
 
-### Known limits
+## Known limits
 
 - The Wine and Proton fixes have only been checked on Windows so far. Please
   report problems with your distribution, your Wine or Proton version and the

@@ -9,6 +9,7 @@ plugins/lists_view.py asks the user and shows the result.
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -342,6 +343,9 @@ def download_file(
                     out.write(chunk)
                     done += len(chunk)
                     progress(done, total)
+        if total and done != total:
+            # a connection cut short ends like a whole file
+            raise OSError(f"the download stopped at {done} of {total} bytes")
         part.replace(dest)
         return dest
     except urllib.error.HTTPError as e:
@@ -350,6 +354,8 @@ def download_file(
         raise OSError(f"the download server answered {e.code}") from None
     except urllib.error.URLError as e:
         raise OSError(f"the download server couldn't be reached: {type(e.reason).__name__}") from None
+    except http.client.HTTPException as e:
+        raise OSError(f"the download failed: {type(e).__name__}") from None
     finally:
         try:
             part.unlink()

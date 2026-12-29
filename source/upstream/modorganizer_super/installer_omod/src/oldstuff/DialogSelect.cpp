@@ -91,11 +91,6 @@ int FixedAspectRatioImageLabel::heightForWidth(int width) const
   return mUnscaledPixmap.height() * width / (double)mUnscaledPixmap.width();
 }
 
-int FixedAspectRatioImageLabel::widthForHeight(int height) const
-{
-  return mUnscaledPixmap.width() * height / (double)mUnscaledPixmap.height();
-}
-
 void FixedAspectRatioImageLabel::resizeEvent(QResizeEvent* resizeEvent)
 {
   QLabel::resizeEvent(resizeEvent);

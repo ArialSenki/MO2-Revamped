@@ -1043,7 +1043,7 @@ bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure,
 
   log::debug("setting file times on esps");
 
-  // MO2 Revamped: a locked file no longer stops the others from being dated
+  // MO2 Revamped: a file that can't be dated no longer stops the others
   bool allDated = true;
 
   for (ESPInfo& esp : m_ESPs) {
@@ -1079,39 +1079,32 @@ bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure,
         continue;
       }
 
-      HANDLE file =
-          ::CreateFile(ToWString(fileName).c_str(), GENERIC_READ | GENERIC_WRITE, 0,
-                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-      if (file == INVALID_HANDLE_VALUE) {
-        if (::GetLastError() == ERROR_SHARING_VIOLATION) {
-          // file is locked, probably the game is running
-          log::warn("can't set the file time of '{}', it's open in another program",
-                    fileName);
-          allDated = false;
-          if (locked) {
-            locked->append(esp.name);
-          }
-          continue;
-        } else {
-          throw windows_error(
-              QObject::tr("failed to access %1").arg(fileName).toUtf8().constData());
+      // MO2 Revamped: only the right to change the date is asked for. Asking to write
+      // failed for a plugin that is read-only (archives keep that attribute) or open
+      // in another program, and the ones after it kept the order they had
+      HANDLE file = ::CreateFileW(
+          ToWString(fileName).c_str(), FILE_WRITE_ATTRIBUTES,
+          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+          OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      const BOOL timeSet = file != INVALID_HANDLE_VALUE &&
+                           ::SetFileTime(file, nullptr, nullptr, &newWriteTime);
+      const DWORD timeError = ::GetLastError();
+      if (file != INVALID_HANDLE_VALUE) {
+        ::CloseHandle(file);
+      }
+
+      if (!timeSet) {
+        log::warn("can't set the file time of '{}', {}", fileName,
+                  formatSystemMessage(timeError));
+        allDated = false;
+        if (locked) {
+          locked->append(esp.name);
         }
+        continue;
       }
 
       esp.time = newWriteTime;
       fileEntry->setFileTime(newWriteTime);
-      const BOOL timeSet = ::SetFileTime(file, nullptr, nullptr, &newWriteTime);
-      const auto timeError = ::GetLastError();
-      // MO2 Revamped: closed before the throw too, the handle leaked
-      CloseHandle(file);
-
-      if (!timeSet) {
-        ::SetLastError(timeError);
-        throw windows_error(QObject::tr("failed to set file time %1")
-                                .arg(fileName)
-                                .toUtf8()
-                                .constData());
-      }
     }
   }
   return allDated;
@@ -1212,13 +1205,6 @@ void PluginList::refreshLoadOrder()
   if (savePluginsList) {
     emit writePluginsList();
   }
-}
-
-void PluginList::disconnectSlots()
-{
-  m_PluginMoved.disconnect_all_slots();
-  m_Refreshed.disconnect_all_slots();
-  m_PluginStateChanged.disconnect_all_slots();
 }
 
 int PluginList::timeElapsedSinceLastChecked() const

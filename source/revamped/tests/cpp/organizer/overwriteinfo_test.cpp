@@ -547,6 +547,7 @@ void deleting()
   g_aborted      = true;
   closer.answers = {QMessageBox::Yes};
   before         = static_cast<int>(closer.texts.size());
+  CHECK(QTest::qWaitFor([&] { return r.index("c.log").isValid(); }, 10000));
   r.select({"c.log"});
   r.pressDelete();
   CHECK(static_cast<int>(closer.texts.size()) == before + 1);

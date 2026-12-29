@@ -468,6 +468,20 @@ void testFix()
   dialog.show();
   QCoreApplication::processEvents();
 
+  CHECK(!dialog.isModal());
+  p.list->setCurrentRow(1);
+  plugins.disabled.insert(&second);
+  p.fix->click();
+  CHECK(second.fixed.empty() && p.list->count() == 1);
+  plugins.disabled.clear();
+  p.again->click();
+  p.list->setCurrentRow(2);
+  second.problems.pop_back();
+  p.fix->click();
+  CHECK(second.fixed.empty() && p.list->count() == 2);
+  second.problems.push_back({8, "C", "c", true});
+  p.again->click();
+
   // a notification without a fix: Enter or a double-click does nothing
   emit p.list->itemActivated(p.list->item(0));
   CHECK(first.fixed.empty());

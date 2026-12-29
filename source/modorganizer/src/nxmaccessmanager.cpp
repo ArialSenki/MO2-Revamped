@@ -166,7 +166,11 @@ void ValidationProgressDialog::onCancel()
 
 void ValidationProgressDialog::onTimer()
 {
-  updateProgress();
+  // Hiding the dialog leaves validation running. Refresh its widgets only
+  // while visible, including the first tick after restoring the window.
+  if (isVisible() && !isMinimized()) {
+    updateProgress();
+  }
 }
 
 void ValidationProgressDialog::updateProgress()
@@ -324,6 +328,9 @@ void NexusSSOLogin::setState(States s, const QString& error)
 
 void NexusSSOLogin::onConnected()
 {
+  if (!m_active) {
+    return;
+  }
   setState(WaitingForToken);
 
   boost::uuids::random_generator generator;
@@ -340,6 +347,9 @@ void NexusSSOLogin::onConnected()
 
 void NexusSSOLogin::onMessage(const QString& s)
 {
+  if (!m_active) {
+    return;
+  }
   const QJsonDocument doc = QJsonDocument::fromJson(s.toUtf8());
   const QVariantMap root  = doc.object().toVariantMap();
 
@@ -410,8 +420,19 @@ void NexusSSOLogin::onSslErrors(const QList<QSslError>& errors)
 
 void NexusSSOLogin::onTimeout()
 {
+  if (!m_active) {
+    return;
+  }
+  // Wine can leave a refused WebSocket in ConnectingState indefinitely.
+  // Abort before notifying the caller so an immediate retry has a clean socket.
+  const bool connected = m_socket.state() == QAbstractSocket::ConnectedState;
   abort();
-  setState(Timeout);
+  if (connected) {
+    setState(Timeout);
+  } else {
+    setState(Error, QObject::tr("Nexus sign-in couldn't start: %1")
+                        .arg(QAbstractSocket::tr("Connection timed out")));
+  }
 }
 
 ValidationAttempt::ValidationAttempt(std::chrono::seconds timeout)
@@ -472,11 +493,11 @@ bool ValidationAttempt::sendRequest(NXMAccessManager& m, const QString& key)
   }
   // cov-exclude-end
 
-  QObject::connect(m_reply, &QNetworkReply::finished, [&] {
+  QObject::connect(m_reply, &QNetworkReply::finished, &m_timeout, [this] {
     onFinished();
   });
 
-  QObject::connect(m_reply, &QNetworkReply::sslErrors, [&](auto&& errors) {
+  QObject::connect(m_reply, &QNetworkReply::sslErrors, &m_timeout, [this](const auto& errors) {
     onSslErrors(errors);
   });
 
@@ -490,8 +511,7 @@ void ValidationAttempt::cancel()
     return;
   }
 
-  // setFailure() drops the reply (disconnects it, deleteLater()), which ends
-  // its request: an abort() after it had no reply left to abort
+  // cleanup() disconnects this attempt before aborting the request.
   setFailure(Cancelled, QObject::tr("Cancelled"));
 }
 
@@ -724,9 +744,16 @@ void ValidationAttempt::cleanup()
   m_timeout.stop();
 
   if (m_reply) {
-    m_reply->disconnect();
-    m_reply->deleteLater();
+    // Leave Qt's own destroyed() connections intact. abort() may emit
+    // finished synchronously, so detach our callbacks first.
+    auto* reply = m_reply;
     m_reply = nullptr;
+    QObject::disconnect(reply, &QNetworkReply::finished, &m_timeout, nullptr);
+    QObject::disconnect(reply, &QNetworkReply::sslErrors, &m_timeout, nullptr);
+    reply->deleteLater();
+    if (reply->isRunning()) {
+      reply->abort();
+    }
   }
 }
 
@@ -1187,11 +1214,6 @@ void NXMAccessManager::startOAuthCheck()
   if (m_ProgressDialog) {
     startProgress();
   }
-}
-
-const QString& NXMAccessManager::MOVersion() const
-{
-  return m_MOVersion;
 }
 
 QString NXMAccessManager::userAgent(const QString& subModule) const

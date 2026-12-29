@@ -42,12 +42,23 @@ def _bridge_readable_copy(path: str) -> str | None:
         return None
 
 
+def _is_file(path: Path) -> bool:
+    """Whether the file is there, also at a path of 260 characters or more
+    with Windows' long paths off (a plain check then says it isn't)."""
+    if path.is_file():
+        return True
+    text = str(path)
+    if os.name == "nt" and len(text) >= 260 and os.path.isabs(text) and not text.startswith("\\\\"):
+        return os.path.isfile("\\\\?\\" + text)
+    return False
+
+
 class EnvironmentMixin:
     def _activate_profile_config_environment(self, path: Path, initializers: list[dict] | None = None) -> None:
         config_key = self.ProfileLaunchConfigEnvironment
         self._profile_config_env_previous = os.environ.get(config_key)
         self._profile_config_env_active = True
-        if path.is_file():
+        if _is_file(path):
             value = str(path)
             if len(value) >= 260:
                 # the bridge reads this path into a MAX_PATH buffer, and Windows'

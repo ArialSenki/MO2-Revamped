@@ -15,6 +15,7 @@
 #include <QProcess>
 #include <QVersionNumber>
 #include <QProgressDialog>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSet>
 
@@ -283,6 +284,8 @@ bool FolderArchive::extract(std::wstring const& outputDirectory,
 {
   const QString root   = QString::fromStdWString(m_Root);
   const QString output = QString::fromStdWString(outputDirectory);
+  // a cancel is of this extraction (a failed one is cancelled too), not of the next one
+  const auto ended = qScopeGuard([this] { m_Cancel = false; });
 
   uint64_t total = 0;
   for (FileData* file : m_Files) {

@@ -18,9 +18,13 @@
 #include "shared/windows_error.h"
 #include "thread_utils.h"
 
-#include <bsaarchive.h>
+#include "bsawriter.h"
 #include <utility.h>
 
+#include <QFontDatabase>
+#include <QGlyphRun>
+#include <QRawFont>
+#include <QTextLayout>
 #include <QApplication>
 #include <QFile>
 #include <QProcess>
@@ -522,6 +526,26 @@ void translators(const QString& dir)
   CHECK(kit::logHas("localization file qt_fr not found"));
   CHECK(qApp->property("mo2Language").toString() == "fr");
 
+  // Chinese, Japanese and Korean in Windows' own faces, the language's first
+  const auto first = [](QChar::Script script) {
+    return QFontDatabase::applicationFallbackFontFamilies(script).value(0);
+  };
+  CHECK(first(QChar::Script_Han) == "Yu Gothic UI" && first(QChar::Script_Common).isEmpty());
+  for (const auto& [language, face] : {std::pair{"ja", "Yu Gothic UI"}, std::pair{"zh_CN", "Microsoft YaHei UI"},
+                                       std::pair{"zh_TW", "Microsoft JhengHei UI"}, std::pair{"zh-HK", "Microsoft JhengHei UI"},
+                                       std::pair{"zh_Hant", "Microsoft JhengHei UI"}, std::pair{"ko", "Malgun Gothic"}}) {
+    InstallLanguageTranslators(language);
+    CHECK(first(QChar::Script_Han) == face && first(QChar::Script_Common) == face);
+    CHECK(QFontDatabase::applicationFallbackFontFamilies(QChar::Script_Hangul).size() == 4);
+    if (QFontDatabase::hasFamily(face)) {
+      QTextLayout text(QString(QChar(0x8a2d)), QFont("Segoe UI Variable Text"));
+      text.beginLayout();
+      text.createLine();
+      text.endLayout();
+      CHECK(text.glyphRuns().value(0).rawFont().familyName() == face);
+    }
+  }
+
   InstallLanguageTranslators("");  // the system locale
   InstallLanguageTranslator("revamped");
   QFile::remove(tdir + "/revamped_fr.qm");
@@ -735,10 +759,6 @@ void directoryStats()
   CHECK(a.addFileToRegisterTimes.count() == 20'000'000'000);
   CHECK(a.originCreate == 4);
   CHECK(a.filesAssignedInRegister == 18);
-
-  CHECK(b.toCsv() == "1,2,3,4,5,6,7,8,9,10,1,2,3,4,5,6,7,8,9");
-  CHECK(QString::fromStdString(DirectoryStats::csvHeader()).split(',').size() == 19);
-  CHECK(has(DirectoryStats::csvHeader(), "filesAssignedInRegister"));
 }
 
 // ---------------------------------------------------------------------------------
@@ -1020,23 +1040,15 @@ void originConnection()
 // a single sound
 void buildBsa(const QString& path, int kind)
 {
-  BSA::Archive a;
-  a.setType(TYPE_FALLOUT3);
-  const QString src = path + ".src";
-  kit::write(src + "1", "plain contents");
-  kit::write(src + "2", QByteArray(5000, 'q'));
+  const QByteArray plain("plain contents");
   if (kind == 1) {
-    auto meshes = a.getRoot()->addFolder("meshes");
-    meshes->addFile(a.createFile("a.nif", W(src + "1"), false));
-    meshes->addFile(a.createFile("zipped.nif", W(src + "2"), true));
-    auto armor = a.getRoot()->addFolder("textures\\armor");
-    armor->addFile(a.createFile("b.dds", W(src + "1"), false));
+    CHECK(bsawriter::write(path, {{"meshes",
+                                 {{"a.nif", plain},
+                                  {"zipped.nif", QByteArray(5000, 'q'), true}}},
+                                {"textures\\armor", {{"b.dds", plain}}}}));
   } else {
-    a.getRoot()->addFolder("sounds")->addFile(a.createFile("x.wav", W(src + "1"), false));
+    CHECK(bsawriter::write(path, {{"sounds", {{"x.wav", plain}}}}));
   }
-  CHECK(a.write(std::filesystem::path(W(path))) == BSA::ERROR_NONE);
-  QFile::remove(src + "1");
-  QFile::remove(src + "2");
 }
 
 struct Ba2File
@@ -1173,13 +1185,7 @@ void tree(const QString& dir)
   CHECK(!root.searchFile(L"nodir\\x.txt", &where) && where == nullptr);
   CHECK(!root.searchFile(L"textures\\", &where) && where == root.findSubDirectory(L"textures"));
 
-  // anyOrigin: a file of the folder, else one deeper, else the folder's own
-  CHECK(root.anyOrigin() >= 0);
-  auto* emptyDir = root.findSubDirectory(L"empty_dir");
-  CHECK(emptyDir != nullptr);
-  CHECK(emptyDir->anyOrigin() == idA);
-  auto* texturesDir = root.findSubDirectory(L"textures");
-  CHECK(texturesDir->anyOrigin() >= 0);
+  CHECK(root.findSubDirectory(L"empty_dir") != nullptr);
 
   // visiting files
   int visited = 0;
@@ -1212,7 +1218,6 @@ void tree(const QString& dir)
   auto& originA = root.getOriginByName(L"ModA");
   CHECK(originA.getFiles().size() == 4);
   CHECK(originA.findFile(dds->getIndex()) == dds);
-  CHECK(!originA.containsArchive(L"x.bsa"));
   CHECK(root.getOriginByName(L"ModC").getFiles().size() == 1);
 
   // the dump skips archived files and lists the rest with their origin
@@ -1278,18 +1283,6 @@ void tree(const QString& dir)
   CHECK(nif->getFileSize() != FileEntry::NoFileSize);
   CHECK(search(root, L"meshes\\zipped.nif") != nullptr);
   CHECK(search(root, L"textures\\armor\\b.dds") != nullptr);
-  CHECK(root.getOriginByName(L"ModBsa").containsArchive(L"Plugin - Meshes.bsa"));
-  CHECK(!root.getOriginByName(L"ModBsa").containsArchive(L"nothing.bsa"));
-  // a folder of an archive that holds only archived files knows the origin it was made for
-  {
-    DirectoryEntry only(L"data", nullptr, 0);
-    only.addFromBSA(L"OnlyBsa", W(bsaDir), W(bsa1), 5, 2, stats);
-    auto* armorDir = only.findSubDirectoryRecursive(L"textures\\armor");
-    CHECK(armorDir != nullptr);
-    CHECK(armorDir && armorDir->anyOrigin() == only.getOriginByName(L"OnlyBsa").getID());
-    auto* texDir = only.findSubDirectory(L"textures");
-    CHECK(texDir && texDir->anyOrigin() == only.getOriginByName(L"OnlyBsa").getID());
-  }
   // the archive goes away between its read and its time (a mod updated in that
   // instant): its files are still listed, with no time, and the archive is untouched
   {
@@ -1339,8 +1332,6 @@ void tree(const QString& dir)
   const auto before2 = root.getFileRegister()->highestCount();
   root.addFromBSA(L"ModBa2", W(bsaDir), W(ba2), 6, 4, stats);
   CHECK(root.getFileRegister()->highestCount() == before2);
-  CHECK(root.containsArchive(L"Fallout.ba2"));
-  CHECK(!root.containsArchive(L"nothing.bsa"));
 
   // a loose copy beats an archived one even from a lower priority; so a mod that has
   // meshes\a.nif both ways keeps the loose file as the winner
@@ -1365,7 +1356,6 @@ void tree(const QString& dir)
   root.addFromAllBSAs(L"ModAll", W(bsaDir), 8,
                       {W(bsa1), W(bsa2), W(bsaDir + "/Third.bsa")}, enabled,
                       {L"Plugin.esp", L"Other.esm", L"Unrelated.esp"}, stats);
-  CHECK(root.getOriginByName(L"ModAll").containsArchive(L"Other.bsa"));
   CHECK(search(root, L"sounds\\x.wav")->getArchive().order() == 1);   // Other.bsa goes with Other.esm
   CHECK(search(root, L"meshes\\a.nif")->getOrigin() == root.getOriginByName(L"ModAll").getID());
   CHECK(search(root, L"meshes\\a.nif")->getArchive().order() == 0);   // Plugin - Meshes.bsa goes with Plugin.esp

@@ -130,7 +130,12 @@ def parse_json(text: str) -> list[OrderEntry]:
     return entries
 
 
-_TEXT_LINE = re.compile(r"^\s*(?P<index>\d+\.|Override)\s+(?P<name>.*?)\s*\((?P<pak>[^()]+\.pak)\)(?P<rest>.*)$", re.I)
+# the pak's own name can have parentheses: "Mod (Mod (1).pak)"
+_TEXT_LINE = re.compile(
+    r"^\s*(?P<index>\d+\.|Override)\s+(?P<name>.*?)\s*"
+    r"\((?P<pak>(?:[^()]|\([^()]*\))+\.pak)\)(?P<rest>.*)$",
+    re.I,
+)
 
 
 def parse_text(text: str) -> list[OrderEntry]:

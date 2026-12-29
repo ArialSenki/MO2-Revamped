@@ -45,17 +45,6 @@ std::string readBString(fstream& file)
   return std::string(buffer);
 }
 
-void writeBString(fstream& file, const std::string& string)
-{
-  // MO2 Revamped: the length byte counts the terminator, so a name holds 254
-  // characters at most; 255 wrote a length of 0 and the name as the next record
-  unsigned int length =
-      std::min<unsigned int>(static_cast<unsigned int>(string.length()), 254);
-  writeType<unsigned char>(file, length + 1);
-  file.write(string.c_str(), length);
-  file.put('\0');
-}
-
 std::string readZString(fstream& file)
 {
   char buffer[FILENAME_MAX];
@@ -64,9 +53,4 @@ std::string readZString(fstream& file)
     throw data_invalid_exception("can't read from bsa");
   }
   return std::string(buffer);
-}
-
-void writeZString(fstream& file, const std::string& string)
-{
-  file.write(string.c_str(), string.length() + 1);
 }

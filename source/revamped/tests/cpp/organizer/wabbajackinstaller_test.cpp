@@ -1184,15 +1184,50 @@ void testEarly()
   {
     Env env("early-empty");
     const auto r = env.run();
-    CHECK(r.ok && r.written == 0 && wj::isFinishedInstall(env.install));
+    CHECK(r.ok && r.written == 0 && !wj::isFinishedInstall(env.install));
+  }
+  // a complete install: what makes its instance is kept, for that list and version only;
+  // finished once the instance is made, and not any more when it installs again
+  {
+    Env env("early-complete");
+    env.spec.blob("ini", "[General]\r\nselected_profile=Main\r\n");
+    env.spec.directives.append(inlineFile("ini", "ModOrganizer.ini", "[General]\r\nselected_profile=Main\r\n",
+                                          "RemappedInlineFile, Wabbajack.Lib"));
+    env.spec.blob("m", "+A");
+    env.spec.directives.append(inlineFile("m", "profiles\\Main\\modlist.txt", "+A"));
+    const auto r = env.run();
+    CHECK(r.ok && r.failed == 0 && !wj::isFinishedInstall(env.install));
+    QString error;
+    auto list = wj::readModList(env.listPath, &error);
+    CHECK(list.has_value());
+    const auto kept = wj::completeInstall(env.install, *list);
+    CHECK(kept && kept->ok && kept->failed == 0 && kept->written == r.written);
+    CHECK(kept && kept->profiles == r.profiles && kept->notes == r.notes && !r.profiles.isEmpty());
+    CHECK(kept && !r.modOrganizerIni.isEmpty() && kept->modOrganizerIni == r.modOrganizerIni);
+    wj::markFinished(env.install, list->name);
+    CHECK(wj::isFinishedInstall(env.install));
+    list->version += ".1";
+    CHECK(!wj::completeInstall(env.install, *list));
+    list->version.chop(2);
+    CHECK(wj::completeInstall(env.install, *list).has_value());
+    // its files deleted, this one left
+    CHECK(QDir().rename(env.install + "/profiles", env.install + "/gone"));
+    CHECK(!wj::completeInstall(env.install, *list));
+    CHECK(QDir().rename(env.install + "/gone", env.install + "/profiles"));
+    env.spec.directives.append(inlineFile("nothere", "lost.txt", "x"));
+    CHECK(env.run().failed == 1);
+    CHECK(!wj::isFinishedInstall(env.install) && !wj::completeInstall(env.install, *list));
   }
   // an install folder that has the state files as folders: the owner and finished marks are lost, nothing breaks
   {
     Env env("early-marks");
     QDir().mkpath(wj::installStateFolder(env.install) + "/list");
     QDir().mkpath(wj::installStateFolder(env.install) + "/finished");
+    QDir().mkpath(wj::installStateFolder(env.install) + "/complete");
     const auto r = env.run();
     CHECK(r.ok);
+    wj::markFinished(env.install, "x");
+    CHECK(QFileInfo(wj::installStateFolder(env.install) + "/finished").isDir());
   }
   // exceptions from the progress function, at different points
   {

@@ -98,9 +98,9 @@ void OrganizerModListHost::writeModlist()
   m_Profile->writeModlist();
 }
 
-void OrganizerModListHost::writeModlistNow(bool onlyIfPending)
+bool OrganizerModListHost::writeModlistNow(bool onlyIfPending)
 {
-  m_Profile->writeModlistNow(onlyIfPending);
+  return m_Profile->writeModlistNow(onlyIfPending);
 }
 
 void OrganizerModListHost::refreshModStatus()
@@ -240,8 +240,12 @@ OrganizerModListHost::askRemoveWithScriptExtender(const QString& displayName,
   return alsoGame->isChecked();
 }
 
-bool OrganizerModListHost::askRemove(const QString& displayName)
+bool OrganizerModListHost::askRemove(const QString& displayName, bool single)
 {
+  if (single && m_Core.settings().instanceValue(
+          QStringLiteral("Settings/recycleWithoutAsking"), {}).toBool()) {
+    return true;
+  }
   QMessageBox confirmBox(QMessageBox::Question, tr("Confirm"),
                          tr("Remove \"%1\"? Its folder goes to the Recycle Bin.")
                              .arg(displayName),

@@ -1307,9 +1307,9 @@ QWidget* CategoriesDialog::createFluentDetails()
   head->addWidget(glyph, 0, Qt::AlignVCenter);
   auto* names = new QVBoxLayout;
   names->setSpacing(2);
-  m_fluentName = new QLabel(card);
+  m_fluentName = new FluentPanels::ElidedLabel(card);
   m_fluentName->setObjectName(QStringLiteral("instanceDetailName"));
-  m_fluentCaption = new QLabel(card);
+  m_fluentCaption = new FluentPanels::ElidedLabel(card);
   m_fluentCaption->setObjectName(QStringLiteral("instanceDetailCaption"));
   names->addWidget(m_fluentName);
   names->addWidget(m_fluentCaption);
@@ -1398,10 +1398,16 @@ QWidget* CategoriesDialog::createFluentDetails()
   m_fluentNexusPicker->setObjectName(QStringLiteral("categoryNexusPicker"));
   m_fluentNexusPicker->setAccessibleName(tr("Add a Nexus category"));
   m_fluentNexusPicker->setMaxVisibleItems(16);
-  FluentPanels::addEditRow(
+  auto* pickerRow = FluentPanels::addEditRow(
       m_fluentDetailRows, 0xE710, tr("Add a Nexus category"),
       tr("Mods from Nexus in that category get this one when they are installed"),
       {m_fluentNexusPicker});
+  // Allow the title to wrap and the field to shrink in the narrow details card.
+  m_fluentNexusPicker->setMinimumWidth(180);
+  m_fluentNexusPicker->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  if (auto* title = pickerRow->findChild<QLabel*>(QStringLiteral("fluentSettingTitle"))) {
+    title->setWordWrap(true);
+  }
   connect(m_fluentNexusPicker, &QComboBox::activated, this, [this](int index) {
     const int nexusID = m_fluentNexusPicker->itemData(index).toInt();
     const int row     = rowForID(selectedID());
@@ -1507,7 +1513,6 @@ void CategoriesDialog::refreshFluentTree()
     QString caption;
   };
 
-  // the rows in the order they are saved in
   std::vector<Entry> entries;
   QHash<int, int> parents;
   for (int visual = 0; visual < table->rowCount(); ++visual) {
@@ -1532,6 +1537,11 @@ void CategoriesDialog::refreshFluentTree()
     parents.insert(entry.id, entry.parent);
     entries.push_back(entry);
   }
+  // always from A to Z, as the filters and the mod menus list them; the file
+  // keeps its own order
+  std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+    return a.name.localeAwareCompare(b.name) < 0;
+  });
 
   // a parent that is missing or loops back makes the category a top one
   const auto validParent = [&parents](int id) {
@@ -1606,9 +1616,11 @@ void CategoriesDialog::refreshFluentDetails()
   m_fluentEmpty->setVisible(!has);
   m_fluentAddSub->setEnabled(has);
   m_fluentRemove->setEnabled(has);
+  auto* heading = static_cast<FluentPanels::ElidedLabel*>(m_fluentName);
+  auto* caption = static_cast<FluentPanels::ElidedLabel*>(m_fluentCaption);
   if (!has) {
-    m_fluentName->setText(tr("No category selected"));
-    m_fluentCaption->setText(tr("Add one, or pick one in the list"));
+    heading->setFullText(tr("No category selected"));
+    caption->setFullText(tr("Add one, or pick one in the list"));
     return;
   }
 
@@ -1619,9 +1631,9 @@ void CategoriesDialog::refreshFluentDetails()
                                  ? table->item(parentRow, 1)->text()
                                  : QString();
 
-  m_fluentName->setText(name.isEmpty() ? tr("(no name)") : name);
-  m_fluentCaption->setText(parentName.isEmpty() ? tr("Top-level category")
-                                                : tr("Inside %1").arg(parentName));
+  heading->setFullText(name.isEmpty() ? tr("(no name)") : name);
+  caption->setFullText(parentName.isEmpty() ? tr("Top-level category")
+                                             : tr("Inside %1").arg(parentName));
   if (m_fluentNameEdit->text() != name) {
     m_fluentNameEdit->setText(name);
   }
@@ -1659,8 +1671,10 @@ void CategoriesDialog::refreshFluentDetails()
   m_fluentParent->addItem(tr("Nothing (top level)"), 0);
   for (const auto& [choiceName, choiceID] : choices) {
     m_fluentParent->addItem(choiceName, choiceID);
+    m_fluentParent->setItemData(m_fluentParent->count() - 1, choiceName, Qt::ToolTipRole);
   }
   m_fluentParent->setCurrentIndex(std::max(0, m_fluentParent->findData(parent)));
+  m_fluentParent->setToolTip(m_fluentParent->currentText());
   m_fluentParent->blockSignals(false);
 
   // one row per Nexus category, with a button that takes it off
@@ -1683,6 +1697,11 @@ void CategoriesDialog::refreshFluentDetails()
     auto detail = FluentPanels::addDetailRow(
         m_fluentMappings, 0xE774, shownNexusName(mapping.at(0).toString().trimmed()),
         tr("Take this Nexus category off"), 0xE711);
+    if (auto* title = detail.frame->findChild<QLabel*>(QStringLiteral("fluentSettingTitle"))) {
+      title->setTextFormat(Qt::PlainText);
+      title->setWordWrap(true);
+      title->setToolTip(title->text());
+    }
     detail.value->setFullText(tr("Nexus ID %1").arg(nexusID));
     detail.action->setEnabled(mappingsOn);
     connect(detail.action, &QToolButton::clicked, this, [this, nexusID] {
@@ -1734,12 +1753,14 @@ void CategoriesDialog::refreshFluentDetails()
   for (const auto& [nexusName, nexusID] : nexus) {
     const QString owner = owners.value(nexusID);
     const QString shown = shownNexusName(nexusName);
-    m_fluentNexusPicker->addItem(
-        owner.isEmpty() ? shown : tr("%1 (now in %2)").arg(shown, owner), nexusID);
+    const QString label = owner.isEmpty() ? shown : tr("%1 (now in %2)").arg(shown, owner);
+    m_fluentNexusPicker->addItem(label, nexusID);
+    m_fluentNexusPicker->setItemData(m_fluentNexusPicker->count() - 1, label, Qt::ToolTipRole);
     m_fluentNexusPicker->setItemData(m_fluentNexusPicker->count() - 1, nexusName,
                                      Qt::UserRole + 1);
   }
   m_fluentNexusPicker->setCurrentIndex(0);
+  m_fluentNexusPicker->setToolTip(m_fluentNexusPicker->currentText());
   m_fluentNexusPicker->setEnabled(mappingsOn && available > 0);
   m_fluentNexusPicker->blockSignals(false);
 }
@@ -1811,52 +1832,6 @@ void CategoriesDialog::addFluentCategory(int parentID)
   m_fluentNameEdit->selectAll();
 }
 
-void CategoriesDialog::moveCategory(int delta)
-{
-  // swaps the category with the one above or below it inside the same parent
-  QTreeWidgetItem* item = m_fluentTree->currentItem();
-  if (item == nullptr) {
-    return;  // cov-exclude: only the menu of a category, which is then the current one, moves it
-  }
-  QTreeWidgetItem* parent = item->parent();
-  const int index = parent ? parent->indexOfChild(item) : m_fluentTree->indexOfTopLevelItem(item);
-  const int count = parent ? parent->childCount() : m_fluentTree->topLevelItemCount();
-  const int other = index + delta;
-  if (other < 0 || other >= count) {
-    return;  // cov-exclude: the menu has Move up and Move down off at the ends
-  }
-  QTreeWidgetItem* neighbour =
-      parent ? parent->child(other) : m_fluentTree->topLevelItem(other);
-  const int id        = item->data(0, CategoryIDRole).toInt();
-  QHeaderView* header = ui->categoriesTable->verticalHeader();
-  const int from      = header->visualIndex(rowForID(id));
-  const int to = header->visualIndex(rowForID(neighbour->data(0, CategoryIDRole).toInt()));
-  header->moveSection(from, to);
-  refreshFluentTree();
-  selectID(id);
-}
-
-void CategoriesDialog::sortCategories()
-{
-  QTableWidget* table = ui->categoriesTable;
-  QHeaderView* header = table->verticalHeader();
-  std::vector<int> rows;
-  for (int row = 0; row < table->rowCount(); ++row) {
-    rows.push_back(row);
-  }
-  std::sort(rows.begin(), rows.end(), [table](int a, int b) {
-    const QString left  = table->item(a, 1) ? table->item(a, 1)->text() : QString();
-    const QString right = table->item(b, 1) ? table->item(b, 1)->text() : QString();
-    return left.localeAwareCompare(right) < 0;
-  });
-  for (int visual = 0; visual < static_cast<int>(rows.size()); ++visual) {
-    header->moveSection(header->visualIndex(rows[visual]), visual);
-  }
-  const int id = selectedID();
-  refreshFluentTree();
-  selectID(id);
-}
-
 void CategoriesDialog::showFluentListMenu(const QPoint& pos)
 {
   QTreeWidgetItem* item = m_fluentTree->itemAt(pos);
@@ -1869,9 +1844,6 @@ void CategoriesDialog::showFluentListMenu(const QPoint& pos)
                    addFluentCategory(0);
                  });
   if (item == nullptr) {
-    menu.addSeparator();
-    menu.addAction(FluentIcons::glyph(0xE8CB), tr("Sort A to Z"), this,
-                   &CategoriesDialog::sortCategories);
     menu.exec(m_fluentTree->viewport()->mapToGlobal(pos));
     return;
   }
@@ -1892,19 +1864,6 @@ void CategoriesDialog::showFluentListMenu(const QPoint& pos)
                    m_fluentNameEdit->setFocus();
                    m_fluentNameEdit->selectAll();
                  });
-  menu.addSeparator();
-
-  QTreeWidgetItem* parent = item->parent();
-  const int index = parent ? parent->indexOfChild(item) : m_fluentTree->indexOfTopLevelItem(item);
-  const int count = parent ? parent->childCount() : m_fluentTree->topLevelItemCount();
-  menu.addAction(FluentIcons::glyph(0xE74A), tr("Move up"), this, [this] {
-        moveCategory(-1);
-      })->setEnabled(index > 0);
-  menu.addAction(FluentIcons::glyph(0xE74B), tr("Move down"), this, [this] {
-        moveCategory(1);
-      })->setEnabled(index + 1 < count);
-  menu.addAction(FluentIcons::glyph(0xE8CB), tr("Sort A to Z"), this,
-                 &CategoriesDialog::sortCategories);
   menu.addSeparator();
 
   const QString name =

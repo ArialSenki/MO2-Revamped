@@ -162,11 +162,6 @@ bool ESP::File::isMedium() const
   return m_MainRecord.flagSet(Record::FLAG_MEDIUM);
 }
 
-bool ESP::File::isOverlay() const
-{
-  return m_MainRecord.flagSet(Record::FLAG_OVERLAY);
-}
-
 bool ESP::File::isDummy() const
 {
   return m_Header.numRecords == 0;

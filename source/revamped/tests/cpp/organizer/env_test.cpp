@@ -405,7 +405,6 @@ void processes()
   CHECK(me.pid() == self);
   CHECK(me.name() == "env_test.exe");   // looked up when asked for
   CHECK(me.ppid() == env::getProcessParentID(self));
-  CHECK(env::getProcessParentID(::GetCurrentProcess()) == env::getProcessParentID(self));
   env::Process invalid;
   CHECK(!invalid.isValid());
   env::Process made(1234, 5678, "made.exe");
@@ -727,6 +726,8 @@ void windowsInfo()
   CHECK(contains(environment.windowsInfo().toString(), "version "));
   CHECK(!env::runningUnderWine());
   CHECK(env::wineVersion().isEmpty());
+  env::fillWineGaps();   // not Wine: nothing to fill, nothing changes
+  CHECK(!env::runningUnderWine());
 
   // daylight saving or not, as Windows says it is today (the answer is the test's own)
   {
@@ -1135,10 +1136,6 @@ void dumps()
   CHECK(env::coreDumpTypeFromString("full") == env::CoreDumpTypes::Full);
   CHECK(env::coreDumpTypeFromString("mini") == env::CoreDumpTypes::Mini);
   CHECK(env::coreDumpTypeFromString("anything") == env::CoreDumpTypes::Mini);
-  CHECK(env::toString(env::CoreDumpTypes::Mini) == "mini");
-  CHECK(env::toString(env::CoreDumpTypes::Data) == "data");
-  CHECK(env::toString(env::CoreDumpTypes::Full) == "full");
-  CHECK(env::toString(env::CoreDumpTypes::None) == "?");
 
   const QString out = g_dir + "/dumps";
   QDir().mkpath(out);

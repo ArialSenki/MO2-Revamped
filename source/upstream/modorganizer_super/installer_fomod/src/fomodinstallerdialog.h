@@ -33,6 +33,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStringList>
 
 #include <functional>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -74,6 +75,7 @@ class Condition
 {
 public:
   Condition() {}
+  virtual ~Condition() = default;
   virtual std::pair<bool, QString> test(int maxIndex,
                                         const IConditionTester* tester) const = 0;
 
@@ -141,7 +143,8 @@ public:
     return tester->testCondition(maxIndex, this);
   }
   ConditionOperator m_Operator;
-  std::vector<Condition*> m_Conditions;
+  // Qt page properties and plugin types copy these trees by value.
+  std::vector<std::shared_ptr<const Condition>> m_Conditions;
 };
 Q_DECLARE_METATYPE(SubCondition)
 
@@ -242,7 +245,7 @@ class FomodInstallerDialog : public QDialog, public IConditionTester
 public:
   explicit FomodInstallerDialog(
       InstallerFomod* installer, const MOBase::GuessedValue<QString>& modName,
-      const QString& fomodPath,
+      const QString& fomodPath, const QString& moduleConfig,
       const std::function<MOBase::IPluginList::PluginStates(const QString&)>& fileCheck,
       QWidget* parent = 0);
   ~FomodInstallerDialog();
@@ -417,7 +420,6 @@ private:
 
   void updateNameEdit();
 
-  static int bomOffset(const QByteArray& buffer);
   static ItemOrder getItemOrder(const QString& orderString);
   static GroupType getGroupType(const QString& typeString);
   static PluginType getPluginType(const QString& typeString);
@@ -550,6 +552,9 @@ private:
   int m_ModID;
 
   QString m_FomodPath;
+  QString m_ModuleConfig;
+  QString m_ExtractedRoot;
+  QString screenshotPath(const QString& name) const;
   bool m_Manual;
 
   FileDescriptorList m_RequiredFiles;

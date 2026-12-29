@@ -20,7 +20,8 @@ class Game:
         self._version = version
 
     def version(self):
-        return mobase.VersionInfo(self._version)
+        # the MO2 plugin's own, never the game's
+        return mobase.VersionInfo("1.5.0")
 
     def gameVersion(self) -> str:
         return self._version

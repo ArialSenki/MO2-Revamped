@@ -107,13 +107,8 @@ public:  // Constructors, destructor, assignment.
 public:  // Operations
   bool Close() noexcept;
 
-  bool GetPosition(UInt64& position) noexcept;
-  bool GetLength(UInt64& length) const noexcept;
-
   bool Seek(Int64 distanceToMove, DWORD moveMethod, UInt64& newPosition) noexcept;
   bool Seek(UInt64 position, UInt64& newPosition) noexcept;
-  bool SeekToBegin() noexcept;
-  bool SeekToEnd(UInt64& newPosition) noexcept;
 
   // Note: Only the static version (unlike in 7z) because I want FileInfo to hold the
   // path to the file, and the non-static version is never used (except by the static

@@ -274,11 +274,36 @@ void keys()
   r.key(Qt::Key_Enter, Qt::ControlModifier | Qt::KeypadModifier);
   CHECK(fake::calls == N{"explore 1"});
   fake::calls.clear();
+  // Keep the focus on another plugin's priority without selecting it.
+  auto* selection = r.view->selectionModel();
+  selection->setCurrentIndex(r.index("Made.esp", PluginList::COL_PRIORITY),
+                             QItemSelectionModel::NoUpdate);
+  CHECK(r.selection() == "Plain.esp");
+  r.key(Qt::Key_Return, Qt::ControlModifier);
+  CHECK(fake::calls == N{"explore 1"});
+  fake::calls.clear();
+
+  r.select({"Made.esp"});
+  selection->setCurrentIndex(r.index("Plain.esp"), QItemSelectionModel::NoUpdate);
+  r.key(Qt::Key_Enter, Qt::ControlModifier | Qt::KeypadModifier);
+  CHECK(fake::calls == N{"explore 2"});
+  fake::calls.clear();
+
+  // A focused plugin with an origin cannot stand in for a missing selection
+  // or an unavailable origin. Never pass an invalid mod index to Explorer.
+  selection->clearSelection();
+  r.key(Qt::Key_Return, Qt::ControlModifier);
   r.select({"Lost.esp"});
+  selection->setCurrentIndex(r.index("Plain.esp"), QItemSelectionModel::NoUpdate);
   r.key(Qt::Key_Return, Qt::ControlModifier);
   r.select({"Plain.esp", "Made.esp"});
   r.key(Qt::Key_Return, Qt::ControlModifier);
   r.key(Qt::Key_A);
+  CHECK(fake::calls.isEmpty());
+
+  r.select({"Plain.esp"});
+  r.core.m_mods.setRowCount(1);
+  r.key(Qt::Key_Return, Qt::ControlModifier);
   CHECK(fake::calls.isEmpty());
 }
 
@@ -452,6 +477,22 @@ void selectionAndColumns()
   const int flags = h->sectionSize(PluginList::COL_FLAGS);
   QTest::qWait(60);
   CHECK(h->sectionSize(PluginList::COL_FLAGS) == flags);
+
+  // too narrow for the names even so: a long title is cut, what is under it isn't
+  r.core.m_plugins.setHorizontalHeaderItem(
+      PluginList::COL_FLAGS, new QStandardItem("A title as long as the Ukrainian ones"));
+  h->resizeSection(PluginList::COL_FLAGS, h->sectionSizeHint(PluginList::COL_FLAGS));
+  r.view->setFixedWidth(330);
+  QTest::qWait(60);
+  CHECK(h->sectionSize(PluginList::COL_FLAGS) < h->sectionSizeHint(PluginList::COL_FLAGS));
+  CHECK(h->sectionSize(PluginList::COL_FLAGS) >= 72);
+
+  // so narrow that every shown column is cut to its least and the names are still
+  // short: a hidden column is passed over
+  r.view->setFixedWidth(200);
+  QTest::qWait(60);
+  CHECK(h->isSectionHidden(PluginList::COL_MODINDEX));
+  CHECK(h->sectionSize(PluginList::COL_FLAGS) >= 72);
 }
 
 void savedColumnTitles()

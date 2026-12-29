@@ -257,7 +257,11 @@ void exitQuestions()
     CHECK(both("downloads in progress", QMessageBox::Yes));
     CHECK(seen == 2);
     CHECK(mw::count("wabbajack stopped") == 1);
-    CHECK(!mw::calls.isEmpty() && mw::calls.last() == "wabbajack stopped");
+    // The final refresh drains pending profile changes after the install stops.
+    // The process wait can still refuse the exit, so it must run before either.
+    const auto stopped = mw::calls.indexOf("wabbajack stopped");
+    CHECK(mw::called("wait processes") && mw::calls.indexOf("wait processes") < stopped);
+    CHECK(mw::calls.indexOf("wait refresh") > stopped);
     w.core->downloads.inProgress = false;
   }
 }

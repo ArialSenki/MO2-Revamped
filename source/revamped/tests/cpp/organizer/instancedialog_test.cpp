@@ -1481,6 +1481,35 @@ void nolvusMoving()
   CHECK(!r.rows().contains("Mine"));
 }
 
+// a copy that took the archives along, undone: what it copied stays, and is named
+void nolvusCopyUndone()
+{
+  Rig r;
+  Settings current(Rig::global("Beta") + "/ModOrganizer.ini", true);
+  const QString root = makeNolvus();
+  kit::write(root + "/Instances/ARCHIVE/One.7z", "one");
+  const auto found = Nolvus::findInstances(root);
+  CHECK(found.size() == 1);
+  Nolvus::TransferSource source;
+  source.info = found.at(0);
+  Nolvus::TransferOptions options;
+  options.archives = Nolvus::TransferOptions::Archives::Move;
+  Nolvus::TransferProgress progress;
+  Nolvus::runTransfer(source, options, progress);
+  CHECK(!progress.failed);
+  const QString dir = Rig::portable("Awakening");
+  r.open();
+  r.choose("Awakening");
+  r.driver.clear();
+  r.driver.answers = {QMessageBox::Ok, QMessageBox::Ok};
+  r.dialog->undoNolvusTransfer();
+  CHECK(r.driver.saw("no instance uses them"));
+  CHECK(r.driver.saw(QDir::toNativeSeparators(dir + "/mods")));
+  CHECK(kit::read(root + "/Instances/ARCHIVE/One.7z") == "one");
+  CHECK(QFileInfo::exists(dir + "/mods/ModA/a.txt"));
+  CHECK(!r.rows().contains("Awakening"));
+}
+
 void nolvusCutOff()
 {
   Rig r;
@@ -1781,6 +1810,7 @@ int main(int argc, char** argv)
       {"duplicatingFailures", duplicatingFailures},
       {"nolvusOpening", nolvusOpening},
       {"nolvusMoving", nolvusMoving},
+      {"nolvusCopyUndone", nolvusCopyUndone},
       {"nolvusCutOff", nolvusCutOff},
       {"switching", switching},
       {"organizing", organizing},

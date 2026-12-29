@@ -221,8 +221,6 @@ public:
   // rows and the refreshed callbacks
   void notifyStatesChanged();
 
-  void disconnectSlots();
-
 public:
   QStringList pluginNames() const;
 

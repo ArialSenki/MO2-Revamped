@@ -202,6 +202,20 @@ struct Tabs
   }
 };
 
+// A grab repaints the outgoing page synchronously. Count only the time
+// inside the key event, before any queued window updates are processed.
+struct PagePaintCounter : QObject
+{
+  int paints = 0;
+  bool eventFilter(QObject*, QEvent* e) override
+  {
+    if (e->type() == QEvent::Paint) {
+      ++paints;
+    }
+    return false;
+  }
+};
+
 void testWidget()
 {
   FluentMotion::setLevel(FluentMotion::Level::Off);
@@ -216,6 +230,15 @@ void testWidget()
   t.press(1);
   CHECK(t.tabs.currentIndex() == 1);
   CHECK(under(pillIn(*bar), bar->tabRect(1)));
+  CHECK(t.fading().isEmpty());
+
+  pump();
+  PagePaintCounter oldPage;
+  t.tabs.currentWidget()->installEventFilter(&oldPage);
+  QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+  QApplication::sendEvent(bar, &right);
+  CHECK(t.tabs.currentIndex() == 2);
+  CHECK(oldPage.paints == 0);
   CHECK(t.fading().isEmpty());
 }
 
@@ -234,6 +257,17 @@ void testFade()
   pump();
   t.settle();
 
+  // An unrelated Ctrl shortcut should not arm a later programmatic fade.
+  PagePaintCounter oldPage;
+  t.tabs.currentWidget()->installEventFilter(&oldPage);
+  QKeyEvent ctrl(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier);
+  QApplication::sendEvent(t.tabs.tabBar(), &ctrl);
+  CHECK(oldPage.paints == 0);
+  t.tabs.setCurrentIndex(1);
+  CHECK(t.fading().isEmpty());
+  t.tabs.setCurrentIndex(0);
+  t.tabs.currentWidget()->removeEventFilter(&oldPage);
+
   // a click on another tab: the page that was showing fades out over the new one
   t.press(1);
   CHECK(t.tabs.currentIndex() == 1);
@@ -243,6 +277,17 @@ void testFade()
     CHECK(picture->geometry() == t.pages()->rect());
     CHECK(!picture->pixmap().isNull());
   }
+  // Two more selections without letting the first fade finish. Keep the
+  // latest overlay and release every superseded picture on deferred deletion.
+  QPointer<QLabel> original = t.fading().value(0);
+  t.press(2);
+  CHECK(t.tabs.currentIndex() == 2);
+  CHECK(t.fading().size() == 1);
+  t.press(1);
+  CHECK(t.tabs.currentIndex() == 1);
+  CHECK(t.fading().size() == 1);
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  CHECK(original.isNull());
   t.settle();
   CHECK(t.fading().isEmpty());
 

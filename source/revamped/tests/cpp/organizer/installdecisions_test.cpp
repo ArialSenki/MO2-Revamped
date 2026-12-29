@@ -100,6 +100,35 @@ QVariant keyOf(const QString& ini, const QString& key)
 
 void testWriteMeta()
 {
+  {
+    const QString file = g_dir + "/reinstall/meta.ini";
+    QDir().mkpath(g_dir + "/reinstall");
+    QSettings old(file, QSettings::IniFormat);
+    old.setValue("version", "1.1.0.0");
+    old.setValue("modid", 9832);
+    old.setValue("gameName", "baldursgate3");
+    old.setValue("installationFile", "AahzLib.zip");
+    const QString date = "d2026.12.14";
+    auto pick = [&](QString name, int id, int mod = 9832, QString game = "baldursgate3") {
+      old.sync();
+      return versionForReinstall(file, name, game, mod, id, date);
+    };
+    CHECK(pick("C:/moved/AAHZLIB.zip", 0) == "1.1.0.0");
+    CHECK(pick("other.zip", 0) == date);
+    old.beginWriteArray("installedFiles");
+    old.setArrayIndex(0);
+    old.setValue("modid", 9832);
+    old.setValue("fileid", 78079);
+    old.endArray();
+    CHECK(pick("renamed.zip", 78079) == "1.1.0.0");
+    CHECK(pick("AahzLib.zip", 78080) == date);
+    CHECK(pick("AahzLib.zip", 78079, 14) == date);
+    CHECK(pick("AahzLib.zip", 78079, 9832, "skyrimse") == date);
+    old.setValue("version", "0.0");
+    CHECK(pick("AahzLib.zip", 78079) == date);
+    old.setValue("version", "");
+    CHECK(pick("AahzLib.zip", 78079) == date);
+  }
   const QString ini = g_dir + "/mod1/meta.ini";
   QDir().mkpath(g_dir + "/mod1");
 
@@ -407,6 +436,21 @@ void testExtraction()
         extractionPercent(100, 100) == 100 && extractionPercent(300, 100) == 100);
   // a real folder has room; a path with no disk is not full; nothing is room enough
   CHECK(!diskFull(g_dir));
+  {
+    const QString mod = g_dir + "/longpaths/mod";
+    QDir().mkpath(mod + "/textures");
+    for (const QString& name : {QStringLiteral("a.dds"), QString(40, 'x') + ".dds"}) {
+      QFile f(mod + "/textures/" + name);
+      CHECK(f.open(QIODevice::WriteOnly));
+    }
+    const int longest = QString(mod + "/textures/" + QString(40, 'x') + ".dds").size();
+    CHECK(longPaths(mod, longest + 1).count == 0);
+    const LongPaths one = longPaths(mod, longest);
+    CHECK(one.count == 1 && one.first.endsWith("xxx.dds") && !one.first.contains('/'));
+    CHECK(longPaths(mod, 1).count == 2);
+    CHECK(longPaths(mod + "/nothing", 1).count == 0);
+    windowsAllowsLongPaths();  // whatever this Windows says
+  }
   CHECK(diskFull(g_dir, std::numeric_limits<qint64>::max()));
 
   using E = Archive::Error;

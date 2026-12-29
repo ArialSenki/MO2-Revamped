@@ -30,6 +30,12 @@ plugin finds show in the notification bell; **Fix it** solves them when it can.
   manual installer.
 - Cyber Engine Tweaks and RED4ext load through MO2's virtual file system;
   nothing is copied into the game folder.
+- **New, off by default:** Settings > Workarounds > **Put the mods in the game's
+  folders for real**. MO2 puts the mods' files in the game folder before the
+  game starts and takes them out after it closes; the loaders then load as in a
+  manual install. What the game and its mods write still goes to Overwrite.
+  REDmod's deploy, profiles with their own saves, Root Builder and Linux keep
+  the virtual file system.
 - **REDmod:** changed REDmods are deployed before the game starts.
   - **Cyberpunk 2077 - skip REDmod deploy** starts without it.
   - **Manually deploy REDmod** runs the deploy alone.
@@ -80,8 +86,10 @@ Community wiki: <https://wiki.redmodding.org/cyberpunk-2077-modding>
 
 - `.pak` mods go to the game's `Mods` folder in your documents, Script
   Extender files to `Script Extender`, and each profile's own
-  `modsettings.lsx` to `PlayerProfiles/Public`, all through the virtual file
-  system.
+  `modsettings.lsx` to `PlayerProfiles/Public`. MO2 puts them there for real
+  while the game runs and takes them out after it closes. To use the virtual
+  file system instead, turn off Settings > Workarounds > **Put the mods in the
+  game's folders for real**. With Root Builder on it is always used.
 - The layouts used by Wabbajack lists (`Root/`, `PAK_FILES/`, `SE_CONFIG/`)
   and loose folders such as `Public`, `Mods`, `Generated` or `Localization`
   are accepted.
@@ -194,10 +202,20 @@ so instances made with MO2 2.5.2 or an earlier beta open as they are.
   and `.esl` files. **Sort** uses LOOT. For New Vegas and TTW it's off unless
   you turn on `enable_loot_sorting`, as most of their guides advise against it.
 - **Script extenders** (SKSE, F4SE, xNVSE/NVSE, FOSE, OBSE, SFSE and the VR
-  versions): when you install one, MO2 offers **Install it in the game
-  folder**, **I'll copy the files myself** or **Install it as a regular mod**,
-  and then starts the game through it. If its version doesn't match the game,
-  MO2 warns before starting.
+  versions): when you install one, MO2 offers **Install it as a mod**
+  (recommended), **Install it in the game folder** or **I'll copy the files
+  myself**, and then starts the game through it. As a mod, its loader and DLLs
+  go in the mod's `Root` folder: MO2 puts them next to the game's exe for the
+  run and takes them out when the game closes, so the game folder stays clean
+  and each profile can have its own version. If its version doesn't match the
+  game, MO2 warns before starting.
+- **Check the game's files**, in the Tools menu, for games installed with
+  Steam: which files of the game folder aren't the game's (mods put in by hand,
+  old script extenders, ENB), which were changed and which are missing, against
+  Steam's own list. It changes nothing; **Repair with Steam** asks Steam to
+  verify the game.
+- **New Vegas and TTW** warn when the game doesn't have the 4 GB patch, without
+  which it closes by itself with many mods (option `memory_patch_check`).
 - **Root folders without Root Builder:** script extender loaders, ENB, ReShade
   and DXVK files in a mod's `Root` folder load from the mod where that is
   reliable; otherwise they are copied in for the run, any game file they

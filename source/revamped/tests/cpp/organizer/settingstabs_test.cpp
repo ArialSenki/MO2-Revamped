@@ -17,6 +17,7 @@
 #include "fluenticons.h"
 #include "selfupdater.h"
 #include "settings.h"
+#include "settingstabs_game.h"
 #include "settingsutilities.h"
 #include "shared/appconfig.h"
 #include "spawn.h"
@@ -615,6 +616,81 @@ void workaroundsOptions()
   }
 }
 
+// the real deployment or the virtual file system: only for a game whose plugin supports it
+void workaroundsDeployment()
+{
+  {
+    // a plugin without the method
+    Instance_ i;
+    WorkaroundsSettingsTab tab(*i.settings, *i.dialog);
+    CHECK(i.box("realDeploymentBox") == nullptr);
+    tab.update();
+    CHECK(!i.has("Settings/deployment"));
+  }
+  {
+    // the Python bridge has the method for every game: no answer, no switch, and
+    // what is written by hand stays
+    DeployingGame other;
+    other.answer = QVariant();
+    Instance_ i("deployment=classic");
+    i.settings->game().setPlugin(&other);
+    WorkaroundsSettingsTab tab(*i.settings, *i.dialog);
+    CHECK(i.box("realDeploymentBox") == nullptr);
+    tab.update();
+    CHECK(i.stored("Settings/deployment").toString() == "classic");
+  }
+  DeployingGame game;
+  {
+    Instance_ i;
+    i.settings->game().setPlugin(&game);
+    WorkaroundsSettingsTab tab(*i.settings, *i.dialog);
+    auto* box = i.box("realDeploymentBox");
+    CHECK(box != nullptr && box->isChecked() && !box->toolTip().isEmpty());
+    // only asked whether it can, never for a profile's files
+    CHECK(!game.asked.isEmpty() && game.asked.join(QString()).isEmpty());
+    // OK without a change writes nothing
+    tab.update();
+    CHECK(!i.has("Settings/deployment"));
+    // off: the virtual file system, on OK only
+    box->setChecked(false);
+    CHECK(i.settings->game().realDeployment());
+    tab.update();
+    CHECK(!i.settings->game().realDeployment());
+    CHECK(i.stored("Settings/deployment").toString() == "classic");
+    // and on again
+    box->setChecked(true);
+    tab.update();
+    CHECK(i.settings->game().realDeployment());
+    CHECK(i.stored("Settings/deployment").toString() == "real");
+  }
+  {
+    // "classic" written by hand for beta 21 shows as off, and OK keeps it
+    Instance_ i("deployment=classic");
+    i.settings->game().setPlugin(&game);
+    WorkaroundsSettingsTab tab(*i.settings, *i.dialog);
+    CHECK(!i.box("realDeploymentBox")->isChecked());
+    tab.update();
+    CHECK(i.stored("Settings/deployment").toString() == "classic");
+  }
+  {
+    // off by default (Cyberpunk 2077): shown off and said so, nothing written
+    // until it is turned on
+    DeployingGame fresh;
+    fresh.answer = QVariantMap{{"executables", QStringList{"game.exe"}}, {"default", false}};
+    Instance_ i;
+    i.settings->game().setPlugin(&fresh);
+    WorkaroundsSettingsTab tab(*i.settings, *i.dialog);
+    auto* box = i.box("realDeploymentBox");
+    CHECK(box != nullptr && !box->isChecked() && box->toolTip().contains("new for this game"));
+    tab.update();
+    CHECK(!i.has("Settings/deployment"));
+    box->setChecked(true);
+    tab.update();
+    CHECK(i.settings->game().realDeployment(false));
+    CHECK(i.stored("Settings/deployment").toString() == "real");
+  }
+}
+
 void workaroundsSteamLogin()
 {
   const std::wstring password = L"ModOrganizer2_steam_password";
@@ -824,6 +900,7 @@ int main(int argc, char** argv)
     pathsGame(boxes);
     std::printf("-- workarounds\n");
     workaroundsOptions();
+  workaroundsDeployment();
     workaroundsSteamLogin();
     workaroundsLists(boxes);
     workaroundsButtons(boxes);

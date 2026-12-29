@@ -862,6 +862,12 @@ public:
   }
   QString gameName() const { return data().game; }
   QString instanceIdentifier() const { return data().identifier; }
+  QString iniPath() const { return QDir(m_dir).filePath("ModOrganizer.ini"); }
+  QString commandLineIdentifier() const
+  {
+    const auto id = instanceIdentifier();
+    return id.isEmpty() && isPortable() ? QStringLiteral("portable/") : id;
+  }
   QString directory() const { return m_dir; }
   bool isPortable() const { return m_portable; }
   bool isActive() const { return data().active; }
@@ -1033,6 +1039,7 @@ public:
   bool removedBetaLaunchers() const { return betaLaunchersRemoved; }
   bool deployedNow = false;
   bool deploymentInPlace() const { return deployedNow; }
+  bool modFilesInGameFolder() const { return deployedNow; }
   bool giveBackDeploymentNow(QString* why)
   {
     mw::note("give back now");
@@ -1151,7 +1158,8 @@ public:
   void setUpdateAvailable(bool b) { updateAvailable = b; }
   bool deployed = false;
   void setDeployed(bool b) { deployed = b; }
-  QAction* giveBackAction() const { return nullptr; }
+  QAction* giveBackAction() const { return m_giveBack; }
+  QAction* m_giveBack = new QAction(this);
   void updateNormalMessage(OrganizerCore&) { mw::note("statusbar message"); }
   void checkSettings(const Settings&) { mw::note("statusbar settings"); }
 
@@ -1269,7 +1277,8 @@ public:
   void retranslate() { mw::note("dashboard retranslated"); }
   // "Deployed" next to Run while a real deployment is in place
   void setDeployed(bool inPlace) { mw::note(inPlace ? "dashboard deployed" : "dashboard not deployed"); }
-  QPushButton* deployedButton() const { return nullptr; }
+  QPushButton* deployedButton() const { return m_deployed.get(); }
+  std::unique_ptr<QPushButton> m_deployed = std::make_unique<QPushButton>();
 };
 
 // ==== the windows
@@ -1522,8 +1531,12 @@ public:
   bool askToPause(QWidget*, const QString& action)
   {
     mw::note("collection pause " + action);
+    if (whilePausing) {
+      whilePausing();
+    }
     return pauseAnswer;
   }
+  std::function<void()> whilePausing;
   void setAutoStart(bool b) { mw::note(QString("collection autostart %1").arg(b)); }
   void setUpdateFrom(int revision) { mw::note(QString("collection update from %1").arg(revision)); }
   std::function<void(const QString&, int)> openUpdate;
@@ -1689,6 +1702,13 @@ namespace Nolvus
 inline bool keepsNxmHandler = false;
 inline bool skipsNxmRegistration(const QString&) { return keepsNxmHandler; }
 }  // namespace Nolvus
+
+class ModListContextMenu
+{
+public:
+  static void populateAllModsMenu(QMenu*, ModListView*) { mw::note("all mods menu"); }
+  static void populateAddToListMenu(QMenu*, ModListView*) { mw::note("add to list menu"); }
+};
 
 class ModListGlobalContextMenu : public QMenu
 {

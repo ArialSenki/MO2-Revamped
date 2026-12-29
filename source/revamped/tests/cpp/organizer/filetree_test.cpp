@@ -560,6 +560,7 @@ void testMenus()
   r.menu();
   CHECK(picker.entries.value(0) == "&Preview");
   CHECK(picker.bold == N{"&Preview"});
+  CHECK(picker.entries.contains("E&xpand all"));
   r.core.m_settings.m_interface.previews = false;
 
   // a folder
@@ -567,13 +568,13 @@ void testMenus()
   r.menu();
   CHECK(picker.entries.contains("Expand all below"));
   CHECK(!picker.entries.contains("&Hide"));
-  CHECK(picker.entries.contains("Ex&pand all"));
+  CHECK(picker.entries.contains("E&xpand all"));
 
   // nothing selected: only the commands for the whole list
   r.view->selectionModel()->clearSelection();
   r.menu();
   CHECK(picker.entries ==
-        N({"Ex&pand all", "&Collapse all", "&Refresh", "&Save tree as text…"}));
+        N({"E&xpand all", "&Collapse all", "&Refresh", "&Save tree as text…"}));
 
   // the entries do what they say
   r.select({"a.esp"});
@@ -799,7 +800,7 @@ void testSelectionCommands()
   // opening and closing folders is remembered in the item
   r.view->expand(r.find("textures"));
   r.view->collapse(r.find("textures"));
-  picker.choose = {"Ex&pand all"};
+  picker.choose = {"E&xpand all"};
   r.menu();
   CHECK(r.view->isExpanded(r.find("textures")));
   picker.choose = {"&Collapse all"};

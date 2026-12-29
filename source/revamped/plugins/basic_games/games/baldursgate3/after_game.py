@@ -141,7 +141,7 @@ def new_paks(overwrite: Path, since: float, exclude: set[str] | None = None) -> 
 def take_back_collected(game, since: float) -> bool:
     """The modsettings.lsx the game left in its folder, which the core
     collected aside when it gave the deployment back, becomes the profile's
-    if it is newer than the start and differs. after_run takes it back from
+    (the one the start was for, also when another is selected by now) if it is newer than the start and differs. after_run takes it back from
     the game's folder already when MO2 waited for the game; this is for when
     it didn't (the interface unlocked, or never locked): then after_run came
     before the game wrote anything."""
@@ -164,14 +164,14 @@ def take_back_collected(game, since: float) -> bool:
         if last.stat().st_mtime < since:
             return False
         data = last.read_bytes()
-        mine = game.modsettings_path
+        mine = game.run_profile / "modsettings.lsx"
         if mine.is_file() and mine.read_bytes() == data:
             return False
-        write(mine, data.decode("utf-8", "replace"), game.modsettings_backups)
+        write(mine, data.decode("utf-8", "replace"), mine.parent / "modsettings-backups")
     except OSError as e:
         log_warning(f"couldn't take back the game's modsettings.lsx: {e}")
         return False
-    log_info("the load order the game changed is the profile's now")
+    log_info(f"the load order the game changed is the profile's now ({mine.parent.name})")
     return True
 
 

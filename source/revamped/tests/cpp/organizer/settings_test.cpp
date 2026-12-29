@@ -70,6 +70,8 @@ QString InstanceManager::globalInstancesRootPath() const
   return g_instanceRoot;
 }
 
+#include "no_current_instance.inc"
+
 UpdateChannel SelfUpdater::buildChannel()
 {
   return g_buildChannel;
@@ -446,11 +448,12 @@ void gameSettings()
   g.setForceEnableCoreFiles(false);
   CHECK(!g.forceEnableCoreFiles());
   // a real deployment unless "classic" is written; an old "vfs" counts as real
-  CHECK(g.realDeployment());
+  // (a game that has it off until it is turned on: only "real" counts)
+  CHECK(g.realDeployment() && !g.realDeployment(false));
   g.setRealDeployment(false);
-  CHECK(!g.realDeployment());
+  CHECK(!g.realDeployment() && !g.realDeployment(false));
   g.setRealDeployment(true);
-  CHECK(g.realDeployment());
+  CHECK(g.realDeployment() && g.realDeployment(false));
   g.setRealDeployment(true);
   {
     // what an earlier test build's switch wrote, and "classic" by hand
@@ -1151,6 +1154,8 @@ void plugins()
   // the blacklist: added, replaced, and shrunk on disk
   p.addBlacklist("new.dll");
   CHECK(p.blacklisted("new.dll"));
+  CHECK(p.blacklisted("NEW.DLL"));
+  CHECK(!p.blacklisted("new_csharp.dll"));
   CHECK(p.blacklist().size() == 3);
   p.setBlacklist({"only.dll"});
   CHECK(p.blacklist() == QSet<QString>({"only.dll"}));
@@ -1696,6 +1701,20 @@ void globalSettings()
   CHECK(GlobalSettings::systemLanguage() == "es");      // the language alone
   kit::write(translations + "/" + prefix + "es_ES.qm");
   CHECK(GlobalSettings::systemLanguage() == "es_ES");   // the full tag
+  // languages with only Revamped's file
+  kit::write(translations + "/revamped_cs.qm");
+  GlobalSettings::setUiLanguages({"cs-CZ"});
+  CHECK(GlobalSettings::systemLanguage() == "cs");
+  kit::write(translations + "/revamped_nl_NL.qm");
+  GlobalSettings::setUiLanguages({"nl-BE"});
+  CHECK(GlobalSettings::systemLanguage() == "nl_NL");
+  // Hong Kong reads the traditional characters, not the first Chinese file there is
+  kit::write(translations + "/" + prefix + "zh_CN.qm");
+  kit::write(translations + "/" + prefix + "zh_TW.qm");
+  GlobalSettings::setUiLanguages({"zh-Hant-HK"});
+  CHECK(GlobalSettings::systemLanguage() == "zh_TW");
+  GlobalSettings::setUiLanguages({"zh-Hans-SG"});
+  CHECK(GlobalSettings::systemLanguage() == "zh_CN");
   GlobalSettings::setUiLanguages({});
 
   // the Nexus API key and sign-in live in the Windows Credential Manager

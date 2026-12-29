@@ -47,6 +47,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <hooks/kernel32.h>
 #include <hooks/ntdll.h>
 #include <logging.h>
+#include <maptracker.h>
 #include <shared_memory.h>
 #include <sharedparameters.h>
 #include <stringcast.h>
@@ -1997,6 +1998,10 @@ TEST_F(DirListingTest, NamesThatFoldAlikeAreListedOnce)
 {
   // the tree tells these two names apart, a listing does not
   auto& tree = m_context->redirectionTable();
+  // addFile() below runs in this program, whose copy of Boost.Filesystem writes the
+  // names as UTF-8 only once a tree was made here too
+  usvfs::RedirectionTreeContainer("usvfs_names_" +
+                                  std::to_string(::GetCurrentProcessId()));
   const sfs::path lower = m_root / L"lower" / L"\u00e4.txt";
   const sfs::path upper = m_root / L"upper" / L"\u00c4.txt";
   writeSized(lower, 2);
@@ -2534,6 +2539,306 @@ TEST_F(USVFSTest, AShortNameInThePathFindsTheMappedFile)
   EXPECT_EQ(INVALID_FILE_ATTRIBUTES,
             usvfs::hook_GetFileAttributesW((game.path / L"tilde~name\\virtual.txt").c_str()));
   context.reset();
+}
+
+// the tree moves to a bigger shared memory block while a move is under way: what the
+// hook kept of the old block is not touched again
+TEST_F(USVFSTest, TheTreeGrowsInTheMiddleOfAMove)
+{
+  auto params = defaultUsvfsParams();
+  ScratchFolder folder(L"usvfs_grow_test");
+  const sfs::path real = folder.path / L"real";
+  const sfs::path seen = folder.path / L"seen";
+  sfs::create_directories(real);
+
+  // fills the tree with files until it moves to a bigger block or has `most` of them
+  const auto fill = [&](usvfs::HookContext& context, int most) {
+    auto& tree = context.redirectionTable();
+    tree.addDirectory(seen.wstring(),
+                      usvfs::RedirectionDataLocal(narrow(real.wstring()) + "\\"),
+                      ush::FLAG_DIRECTORY | ush::FLAG_CREATETARGET);
+    const std::string block = tree.shmName();
+    int added               = 0;
+    for (; added < most && tree.shmName() == block; ++added) {
+      const std::wstring name = L"f" + std::to_wstring(100000 + added) +
+                                std::wstring(90, L'n');
+      tree.addFile((seen / name).wstring(),
+                   usvfs::RedirectionDataLocal(narrow((real / name).wstring())));
+    }
+    return added;
+  };
+
+  int room = 0;
+  {
+    std::unique_ptr<usvfs::HookContext> context(
+        usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+    room = fill(*context, 100000);
+  }
+  ASSERT_LT(200, room);
+  ASSERT_GT(100000, room);
+
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  ASSERT_EQ(room - 100, fill(*context, room - 100));
+  const std::string block = context->redirectionTable().shmName();
+  bool grown              = false;
+  int moves               = 0;
+  for (; !grown && moves < 1000; ++moves) {
+    writeSized(real / L"new.tmp", 1);
+    context->redirectionTable().addFile(
+        (seen / L"new.tmp").wstring(),
+        usvfs::RedirectionDataLocal(narrow((real / L"new.tmp").wstring())));
+    // only what the move itself adds counts
+    const bool before       = context->redirectionTable().shmName() == block;
+    const std::wstring name = std::to_wstring(moves) + std::wstring(90, L'n');
+    ASSERT_TRUE(
+        usvfs::hook_MoveFileW((seen / L"new.tmp").c_str(), (seen / name).c_str()));
+    ASSERT_NE(nullptr,
+              context->redirectionTable()->findNode((seen / name).wstring()).get());
+    ASSERT_EQ(nullptr, context->redirectionTable()
+                           ->findNode((seen / L"new.tmp").wstring())
+                           .get());
+    grown = before && context->redirectionTable().shmName() != block;
+    ASSERT_TRUE(before) << "it grew before the move";
+  }
+  EXPECT_TRUE(grown) << moves;
+}
+
+// paths of more than MAX_PATH characters: the ones a program gives with \\?\ and the
+// ones only a mod has
+TEST_F(USVFSTest, LongPathsThroughTheWin32Functions)
+{
+  if (underWine()) {
+    GTEST_SKIP() << "Wine takes long paths without the prefix";
+  }
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  ScratchFolder folder(L"usvfs_longpath_test");
+  const auto prefixed = [](const sfs::path& p) {
+    return LR"(\\?\)" + p.wstring();
+  };
+  const auto put = [&](const sfs::path& p) {
+    HANDLE h = ::CreateFileW(prefixed(p).c_str(), GENERIC_WRITE, 0, nullptr,
+                             CREATE_ALWAYS, 0, nullptr);
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    ::CloseHandle(h);
+  };
+  const auto exists = [&](const sfs::path& p) {
+    return ::GetFileAttributesW(prefixed(p).c_str()) != INVALID_FILE_ATTRIBUTES;
+  };
+  sfs::path deep = folder.path;
+  for (wchar_t c : {L'a', L'b'}) {
+    deep /= std::wstring(140, c);
+    ASSERT_TRUE(::CreateDirectoryW(prefixed(deep).c_str(), nullptr));
+  }
+
+  // not mapped, asked for with the prefix
+  put(deep / L"own.txt");
+  const std::wstring own = prefixed(deep / L"own.txt");
+  WIN32_FILE_ATTRIBUTE_DATA data{};
+  WIN32_FIND_DATAW found{};
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES, usvfs::hook_GetFileAttributesW(own.c_str()));
+  EXPECT_TRUE(
+      usvfs::hook_GetFileAttributesExW(own.c_str(), GetFileExInfoStandard, &data));
+  HANDLE search = usvfs::hook_FindFirstFileExW(own.c_str(), FindExInfoStandard, &found,
+                                               FindExSearchNameMatch, nullptr, 0);
+  EXPECT_NE(INVALID_HANDLE_VALUE, search);
+  ::FindClose(search);
+  EXPECT_STREQ(L"own.txt", found.cFileName);
+  EXPECT_TRUE(usvfs::hook_DeleteFileW(own.c_str()));
+  EXPECT_FALSE(exists(deep / L"own.txt"));
+
+  // a name that only exists with the prefix: not its neighbour without the dot
+  put(folder.path / L"dot");
+  put(folder.path / L"dot.");
+  EXPECT_TRUE(usvfs::hook_DeleteFileW(prefixed(folder.path / L"dot.").c_str()));
+  EXPECT_TRUE(exists(folder.path / L"dot"));
+
+  // a short path mapped to a long one
+  const sfs::path seen = folder.path / L"seen";
+  const auto map = [&](const wchar_t* name) {
+    put(deep / name);
+    context->redirectionTable().addFile(
+        (seen / name).wstring(),
+        usvfs::RedirectionDataLocal(narrow((deep / name).wstring())));
+  };
+  map(L"mod.txt");
+  const std::wstring mod = (seen / L"mod.txt").wstring();
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES, usvfs::hook_GetFileAttributesW(mod.c_str()));
+  EXPECT_TRUE(
+      usvfs::hook_GetFileAttributesExW(mod.c_str(), GetFileExInfoStandard, &data));
+  EXPECT_TRUE(usvfs::hook_SetFileAttributesW(mod.c_str(), FILE_ATTRIBUTE_ARCHIVE));
+  EXPECT_TRUE(usvfs::hook_CopyFileExW(mod.c_str(), (folder.path / L"copy.txt").c_str(),
+                                      nullptr, nullptr, nullptr, 0));
+  EXPECT_TRUE(exists(folder.path / L"copy.txt"));
+  EXPECT_TRUE(usvfs::hook_DeleteFileW(mod.c_str()));
+  EXPECT_FALSE(exists(deep / L"mod.txt"));
+  map(L"one.txt");
+  EXPECT_TRUE(usvfs::hook_MoveFileW((seen / L"one.txt").c_str(),
+                                    (folder.path / L"one.txt").c_str()));
+  EXPECT_TRUE(exists(folder.path / L"one.txt"));
+  map(L"two.txt");
+  EXPECT_TRUE(usvfs::hook_MoveFileExW((seen / L"two.txt").c_str(),
+                                      (folder.path / L"two.txt").c_str(), 0));
+  map(L"three.txt");
+  EXPECT_TRUE(usvfs::hook_MoveFileWithProgressW((seen / L"three.txt").c_str(),
+                                                (folder.path / L"three.txt").c_str(),
+                                                nullptr, nullptr, 0));
+
+  // a mapped folder, searched
+  context->redirectionTable().addDirectory(
+      (folder.path / L"dir").wstring(),
+      usvfs::RedirectionDataLocal(narrow(deep.wstring()) + "\\"),
+      ush::FLAG_DIRECTORY);
+  put(deep / L"inside.txt");
+  search = usvfs::hook_FindFirstFileExW((folder.path / L"dir" / L"ins*").c_str(),
+                                        FindExInfoStandard, &found,
+                                        FindExSearchNameMatch, nullptr, 0);
+  EXPECT_NE(INVALID_HANDLE_VALUE, search);
+  ::FindClose(search);
+  EXPECT_STREQ(L"inside.txt", found.cFileName);
+
+  // ends with a slash: an error of its own, not the last one there was
+  ::SetLastError(ERROR_SUCCESS);
+  EXPECT_EQ(INVALID_HANDLE_VALUE,
+            usvfs::hook_FindFirstFileExW((folder.path.wstring() + L"\\").c_str(),
+                                         FindExInfoStandard, &found,
+                                         FindExSearchNameMatch, nullptr, 0));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_FILE_NOT_FOUND), ::GetLastError());
+
+  // how a path is given to Windows
+  const std::wstring tail(300, L'x');
+  EXPECT_EQ(LR"(\\?\UNC\server\share\)" + tail,
+            static_cast<LPCWSTR>(
+                usvfs::CallPath((LR"(\\server\share\)" + tail).c_str(), true)));
+  for (const std::wstring& asIs :
+       {LR"(\\?\C:\)" + tail, LR"(\\.\)" + tail, LR"(sub\)" + tail, std::wstring(L"C:\\a")}) {
+    EXPECT_EQ(asIs, static_cast<LPCWSTR>(usvfs::CallPath(asIs.c_str(), true)));
+  }
+  EXPECT_EQ(nullptr, static_cast<LPCWSTR>(usvfs::CallPath(nullptr, true)));
+
+  std::error_code ec;
+  sfs::remove_all(prefixed(folder.path), ec);
+}
+
+// an INI of a mod or profile whose folder is named with characters that the program's
+// code page lacks, read and written through the ANSI functions
+TEST_F(USVFSTest, AnsiProfileFunctionsWithAFolderInAnotherScript)
+{
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  ScratchFolder folder(L"usvfs_ansi_test");
+  // Cyrillic, Japanese and Hebrew: no code page but UTF-8 has them all
+  const sfs::path real = folder.path / L"\x041f\x65e5\x05d0";
+  sfs::create_directories(real);
+  std::ofstream(real / L"game.ini", std::ios::binary)
+      << "[Display]\r\nwidth=1920\r\nheight=1080\r\n[Empty]\r\n";
+  const std::string seen = (folder.path / L"game.ini").string();
+  context->redirectionTable().addFile(
+      (folder.path / L"game.ini").wstring(),
+      usvfs::RedirectionDataLocal(narrow((real / L"game.ini").wstring())));
+
+  char text[64] = {};
+  EXPECT_EQ(4u, usvfs::hook_GetPrivateProfileStringA("Display", "width", "none", text,
+                                                     sizeof(text), seen.c_str()));
+  EXPECT_STREQ("1920", text);
+  EXPECT_EQ(4u, usvfs::hook_GetPrivateProfileStringA("Display", "depth", "none", text,
+                                                     sizeof(text), seen.c_str()));
+  EXPECT_STREQ("none", text);
+  // cut to the buffer
+  EXPECT_EQ(2u, usvfs::hook_GetPrivateProfileStringA("Display", "width", "none", text, 3,
+                                                     seen.c_str()));
+  EXPECT_STREQ("19", text);
+  EXPECT_EQ(0u, usvfs::hook_GetPrivateProfileStringA("Display", "width", "none", text, 0,
+                                                     seen.c_str()));
+  // lists: the keys of a section, the sections, a section
+  EXPECT_EQ(13u, usvfs::hook_GetPrivateProfileStringA("Display", nullptr, nullptr, text,
+                                                      sizeof(text), seen.c_str()));
+  EXPECT_EQ(std::string("width\0height\0\0", 14), std::string(text, 14));
+  EXPECT_EQ(14u, usvfs::hook_GetPrivateProfileStringA(nullptr, nullptr, nullptr, text,
+                                                      sizeof(text), seen.c_str()));
+  EXPECT_EQ(std::string("Display\0Empty\0\0", 15), std::string(text, 15));
+  EXPECT_EQ(23u, usvfs::hook_GetPrivateProfileSectionA("Display", text, sizeof(text),
+                                                       seen.c_str()));
+  EXPECT_EQ(std::string("width=1920\0height=1080\0\0", 24), std::string(text, 24));
+  EXPECT_EQ(6u, usvfs::hook_GetPrivateProfileSectionA("Display", text, 8, seen.c_str()));
+  EXPECT_EQ(std::string("width=\0\0", 8), std::string(text, 8));
+  // written where the mod is
+  EXPECT_TRUE(
+      usvfs::hook_WritePrivateProfileStringA("Display", "width", "2560", seen.c_str()));
+  EXPECT_TRUE(
+      usvfs::hook_WritePrivateProfileStringA("Display", "height", nullptr, seen.c_str()));
+  wchar_t wide[16] = {};
+  ::GetPrivateProfileStringW(L"Display", L"width", L"", wide, 16,
+                             (real / L"game.ini").c_str());
+  EXPECT_STREQ(L"2560", wide);
+  ::GetPrivateProfileStringW(L"Display", L"height", L"gone", wide, 16,
+                             (real / L"game.ini").c_str());
+  EXPECT_STREQ(L"gone", wide);
+}
+
+// the second end of a pipe whose first end has the handle value of a file that was
+// closed where no hook saw it
+TEST_F(USVFSTest, PipeWithTheHandleOfAClosedFile)
+{
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  ScratchFolder folder(L"usvfs_pipe_test");
+  std::ofstream((folder.path / L"old.txt").string()) << "old";
+  // closed with a plain CloseHandle; the values come back to the next handles made
+  std::vector<HANDLE> closed;
+  for (int i = 0; i < 64; ++i) {
+    HANDLE file = hooked_NtOpenFile((folder.path / L"old.txt").c_str(),
+                                    GENERIC_READ | SYNCHRONIZE, FILE_SHARE_READ,
+                                    FILE_SYNCHRONOUS_IO_NONALERT);
+    ASSERT_NE(INVALID_HANDLE_VALUE, file);
+    closed.push_back(file);
+  }
+  for (HANDLE file : closed) {
+    ::CloseHandle(file);
+  }
+  HANDLE pipe = INVALID_HANDLE_VALUE;
+  std::vector<HANDLE> others;
+  for (int i = 0; i < 200 && pipe == INVALID_HANDLE_VALUE; ++i) {
+    HANDLE end = ::CreateNamedPipeW(
+        (L"\\\\.\\pipe\\usvfs_pipe_test_" + std::to_wstring(::GetCurrentProcessId()) +
+         L"_" + std::to_wstring(i))
+            .c_str(),
+        PIPE_ACCESS_INBOUND, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 4096, 4096, 0, nullptr);
+    ASSERT_NE(INVALID_HANDLE_VALUE, end);
+    if (std::find(closed.begin(), closed.end(), end) != closed.end()) {
+      pipe = end;
+    } else {
+      others.push_back(end);
+    }
+  }
+  ASSERT_NE(INVALID_HANDLE_VALUE, pipe) << "the value never came back";
+
+  UNICODE_STRING none{};
+  OBJECT_ATTRIBUTES attributes{};
+  attributes.Length        = sizeof(attributes);
+  attributes.RootDirectory = pipe;
+  attributes.ObjectName    = &none;
+  IO_STATUS_BLOCK status{};
+  HANDLE other = nullptr;
+  EXPECT_GE(usvfs::hook_NtOpenFile(&other, GENERIC_WRITE | SYNCHRONIZE, &attributes,
+                                   &status, FILE_SHARE_READ,
+                                   FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE),
+            0);
+  EXPECT_EQ(static_cast<DWORD>(FILE_TYPE_PIPE), ::GetFileType(other));
+  DWORD written = 0, read = 0;
+  char text[4]  = {};
+  EXPECT_TRUE(::WriteFile(other, "abc", 3, &written, nullptr));
+  EXPECT_TRUE(::ReadFile(pipe, text, 3, &read, nullptr));
+  EXPECT_STREQ("abc", text);
+  ::CloseHandle(other);
+  ::CloseHandle(pipe);
+  for (HANDLE h : others) {
+    ::CloseHandle(h);
+  }
 }
 
 namespace

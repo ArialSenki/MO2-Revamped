@@ -308,6 +308,19 @@ class Overlay(TempCase):
             self.assertEqual(marshal.loads(payload[16:]).co_filename, "Lib/pkg/inner.py")
             self.assertEqual(archive.getinfo("mod.pyc").date_time, (2026, 10, 8, 0, 0, 0))
 
+    def test_sqlite_extension_requires_its_runtime(self):
+        self.fixture(extensions=("_sqlite3.pyd",))
+        write(self.root / "build" / "_sqlite3.pyd", make_pe(b"_sqlite3.pdb"))
+        error, _, _ = self.run_overlay()
+        self.assertIsInstance(error, FileNotFoundError)
+        self.assertIn("sqlite3.dll", str(error))
+        write(self.root / "build" / "sqlite3.dll", make_pe(b"sqlite3.pdb"))
+        out = self.root / "fixed"
+        self.assertEqual(self.run_overlay(**{"--output": out})[0], 0)
+        files = json.loads((out / "runtime-manifest.json").read_text(encoding="utf-8"))["files"]
+        for name in ("libs/_sqlite3.pyd", "libs/sqlite3.dll"):
+            self.assertEqual(files[name], hashlib.sha256((out / name).read_bytes()).hexdigest())
+
     def test_without_libffi_in_the_installed_runtime_it_is_not_copied(self):
         self.fixture(libffi=False)
         result, out, err = self.run_overlay()

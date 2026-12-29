@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef INSTALLATIONMANAGER_H
 #define INSTALLATIONMANAGER_H
 
+#include <atomic>
 #include <optional>
 #include <guessedvalue.h>
 #include <ifiletree.h>
@@ -27,6 +28,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <iplugininstaller.h>
 
 #include <QObject>
+#include <QTemporaryDir>
 #define WIN32_LEAN_AND_MEAN
 #include <QProgressDialog>
 #include <Windows.h>
@@ -179,7 +181,8 @@ public:
 
   // MO2 Revamped: stops the extraction under way (the collection window's
   // cancel, which has no progress window of its own to press)
-  void cancelExtraction();
+  // whether one was under way
+  bool cancelExtraction();
 
   /**
    * @brief retrieve a string describing the specified error code
@@ -427,10 +430,13 @@ private:
 
   // Archive management.
   std::unique_ptr<Archive> m_ArchiveHandler;
+  std::atomic_bool m_Extracting = false;  // m_ArchiveHandler is, on its thread
   // the 7-Zip handler while m_ArchiveHandler is a WinRAR-extracted folder
   std::unique_ptr<Archive> m_SevenZipHandler;
   QString m_WinRARFolder;
   QString m_CurrentFile;
+  QString m_ArchiveDateFallback;
+  int m_ArchiveFileID = 0;
   QString m_Password;
   bool m_PasswordAsked     = false;
   bool m_PasswordCancelled = false;
@@ -463,7 +469,10 @@ private:
   // Map from entries in the tree that is used by the installer and absolute
   // paths to temporary files.
   std::map<std::shared_ptr<const MOBase::FileTreeEntry>, QString> m_CreatedFiles;
-  std::set<QString> m_TempFilesToDelete;
+  // Lifetime is one install. No archive-controlled cleanup path is recorded.
+  std::unique_ptr<QTemporaryDir> m_WizardDirectory;
+  QString wizardDirectory();
+  std::shared_ptr<const MOBase::IFileTree> m_LoggerRoot;
 };
 
 #endif  // INSTALLATIONMANAGER_H

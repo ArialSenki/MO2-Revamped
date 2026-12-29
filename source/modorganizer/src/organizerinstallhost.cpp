@@ -148,6 +148,10 @@ OrganizerInstallHost::askText(QWidget* parent, const QString& title, const QStri
 std::optional<IInstallHost::OverwriteAnswer>
 OrganizerInstallHost::askOverwrite(QWidget* parent, const QString& modName, bool backup)
 {
+  if (m_Core.settings().instanceValue(
+          QStringLiteral("Settings/replaceWithoutAsking"), {}).toBool()) {
+    return OverwriteAnswer{OverwriteAction::Replace, backup};
+  }
   QueryOverwriteDialog overwriteDialog(parent, backup ? QueryOverwriteDialog::BACKUP_YES
                                                       : QueryOverwriteDialog::BACKUP_NO);
   overwriteDialog.setModName(modName);

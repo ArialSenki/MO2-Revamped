@@ -546,7 +546,7 @@ struct PrefetchJob
           } catch (...) {  // cov-exclude: needs an allocation to fail on a helper
             // out of memory on a helper, where nothing may escape: the folder keeps
             // the records read so far
-          }
+          }  // cov-exclude: as above
         }
       }
       if (helper) {
@@ -1087,9 +1087,9 @@ public:
     // a thousand closes and no listing since: see HandleTracker::erase in ntdll.cpp
     std::vector<std::shared_ptr<Value>> closed;  // cov-exclude: needs a thousand closes
     std::unique_lock lock(m_mutex, std::try_to_lock);  // cov-exclude: as above
-    if (lock.owns_lock()) {
-      takeClosed(closed);
-      closed.push_back(takeLocked(handle));
+    if (lock.owns_lock()) {                        // cov-exclude: as above
+      takeClosed(closed);                          // cov-exclude: as above
+      closed.push_back(takeLocked(handle));        // cov-exclude: as above
     }
   }
 
@@ -1345,8 +1345,8 @@ void forgetHandle(HANDLE handle) noexcept
   try {
     listings.forgetOnClose(handle);
     searchPaths.forgetOnClose(handle);
-  } catch (...) {
-  }  // cov-exclude: the destructors of the registries do not throw
+  } catch (...) {  // cov-exclude: the destructors of the registries do not throw
+  }  // cov-exclude: as above
 }
 
 void forgetListing(HANDLE handle) noexcept

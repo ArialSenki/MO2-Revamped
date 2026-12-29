@@ -71,13 +71,10 @@ public:
   GitHub(const char *clientId = nullptr);
   ~GitHub();
 
-  QJsonArray releases(const Repository &repo);
   void releases(const Repository &repo,
                 const std::function<void (const QJsonArray &)> &callback);
 
 private:
-  QJsonDocument request(Method method, const QString &path,
-                        const QByteArray &data, bool relative);
   void request(Method method, const QString &path, const QByteArray &data,
                const std::function<void (const QJsonDocument &)> &callback,
                bool relative);

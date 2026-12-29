@@ -166,8 +166,12 @@ public:
     for (;;) {
       DecomposablePath dp(name.string());
 
+      // another process may have moved the tree: what is added to the old block is
+      // seen by nobody
+      TreeT* tree = get();
+
       try {
-        return addNode(m_TreeMeta->tree.get(), dp, data, overwrite, flags, allocator());
+        return addNode(tree, dp, data, overwrite, flags, allocator());
       } catch (const bi::bad_alloc&) {
       }
 
@@ -192,9 +196,11 @@ public:
     for (;;) {
       DecomposablePath dp(name.string());
 
+      // see addFile()
+      TreeT* tree = get();
+
       try {
-        return addNode(m_TreeMeta->tree.get(), dp, data, overwrite,
-                       flags | FLAG_DIRECTORY, allocator());
+        return addNode(tree, dp, data, overwrite, flags | FLAG_DIRECTORY, allocator());
       } catch (const bi::bad_alloc&) {
       }
 

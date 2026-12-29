@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "../../revamped/safeinput.h"
 #include "loglist.h"
 #include "testerevents.h"
 #include "menuutils.h"
@@ -190,10 +191,9 @@ LogList::LogList(QWidget* parent)
   setModel(&LogModel::instance());
 
   header()->setMinimumSectionSize(0);
-  // The refined theme adds 6 px of horizontal padding on both sides of each
-  // item. Keep enough room for the style-sized icon plus a small safety gap.
+  // The dock-specific Fluent rule pads each side by 8 px. Leave 2 px spare.
   const int logIconSize = style()->pixelMetric(QStyle::PM_SmallIconSize);
-  header()->resizeSection(1, logIconSize + 14);
+  header()->resizeSection(1, logIconSize + 18);
   header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
 
   setAutoScroll(true);
@@ -396,10 +396,10 @@ void qtLogCallback(QtMsgType type, const QMessageLogContext& context,
   }
 
   if (file.empty()) {
-    log::log(convertQtLevel(type), "{}", message.toStdString());
+    log::log(convertQtLevel(type), "{}", Revamped::safeLog(message).toStdString());
   } else {
     log::log(convertQtLevel(type), "[{}:{}] {}", file, context.line,
-             message.toStdString());
+             Revamped::safeLog(message).toStdString());
   }
 }
 

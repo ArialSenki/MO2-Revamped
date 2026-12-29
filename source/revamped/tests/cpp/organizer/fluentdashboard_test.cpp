@@ -302,6 +302,14 @@ void layout()
   w.window.findChild<QFrame*>("counterFrame")->setProperty("lcdFrame", true);
   w.dash->retranslate();
   CHECK(w.window.findChild<QFrame*>("counterFrame")->isHidden());
+  // the "Deployed" pill: shown while the profile's files are in the game's folders
+  QPushButton* pill = w.dash->deployedButton();
+  CHECK(pill != nullptr && pill->isHidden() && pill->text() == "Deployed" &&
+        !pill->toolTip().isEmpty());
+  w.dash->setDeployed(true);
+  CHECK(!pill->isHidden());
+  w.dash->setDeployed(false);
+  CHECK(pill->isHidden());
   // no game: the bar stays as it was
   w.core.game = nullptr;
   w.dash->refreshGame();

@@ -18,6 +18,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "mainwindow.h"
+#include "../../revamped/wine/qtstartup.h"
+#include <QSaveFile>
 #include "nolvus.h"
 #include "eldenringsavesettings.h"
 #include "fluenticons.h"
@@ -69,6 +71,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "previewdialog.h"
 #include "previewgenerator.h"
 #include "problemsdialog.h"
+#include "gamefilesdialog.h"
 #include "profile.h"
 #include "revampedprompts.h"
 #include "revampedtheme.h"
@@ -78,6 +81,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "savestab.h"
 #include "fluentchoices.h"
 #include "fluentdashboard.h"
+#include "fluentstatusdelegate.h"
 #include "fluentdialogs.h"
 #include "revampedguide.h"
 #include "scriptextendersetup.h"
@@ -110,6 +114,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QAbstractItemDelegate>
 #include <QAction>
 #include <QApplication>
+#include <QAbstractNativeEventFilter>
 #include <QThread>
 #include <QTextDocument>
 #include <QBuffer>
@@ -182,6 +187,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QSignalBlocker>
 #include <QSize>
 #include <QSizePolicy>
+#include <QStyle>
+#include <QStyleOptionToolButton>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTime>
@@ -267,6 +274,200 @@ static QSize toolbarIconSize(const QSize& saved)
     return {20, 20};
   }
   return {28, 28};
+}
+
+// Scoped to Aetheris under Wine. Store the switch in this prefix's user
+// registry, outside the game's portable profile and toolbar preferences.
+static bool aetherisSession()
+{
+  static const bool active = mo2r::wine::nativeWine() &&
+                             !qEnvironmentVariableIsEmpty("AETHERIS_SESSION");
+  return active;
+}
+
+static QSettings aetherisPreferences()
+{
+  return QSettings(QSettings::NativeFormat, QSettings::UserScope,
+                   QStringLiteral("Aetheris"), QStringLiteral("MO2Revamped"));
+}
+
+// Aetheris asks only for the free interval between the command groups.
+// Publish physical client coordinates atomically, never titles or paths.
+static void publishAetherisGap(QToolBar* bar)
+{
+  static const auto path = QDir::temp().filePath(QStringLiteral("aetheris-mo2-bar"));
+  auto* window = bar->window();
+  const auto scale = window->devicePixelRatioF();
+  QRect area;
+  for (auto* action : bar->actions()) {
+    auto* widget = bar->widgetForAction(action);
+    if (widget && widget->isVisible() &&
+        widget->metaObject() == &QWidget::staticMetaObject &&
+        widget->sizePolicy().horizontalPolicy() == QSizePolicy::MinimumExpanding) {
+      area = QRect(widget->mapTo(window, QPoint()), widget->size());
+      break;
+    }
+  }
+  const int left = qRound(area.left() * scale);
+  const int right = qRound((area.right() + 1) * scale);
+  const auto data = QStringLiteral("%1 %2 %3 %4")
+      .arg(qRound(window->width() * scale)).arg(left).arg(right)
+      .arg(qRound(bar->height() * scale)).toLatin1();
+  if (bar->property("aetherisGap").toByteArray() == data) {
+    return;
+  }
+  QSaveFile file(path);
+  if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit()) {
+    if (!bar->property("aetherisGap").isValid()) {
+      QObject::connect(bar, &QObject::destroyed, [] { QFile::remove(path); });
+    }
+    bar->setProperty("aetherisGap", data);
+  }
+}
+
+static bool smallWineScreen(const QWidget* window)
+{
+  return mo2r::wine::nativeWine() && window->screen() &&
+         window->screen()->availableGeometry().height() <= 800;
+}
+
+static bool wineGamingSession()
+{
+  static const bool gamescope =
+      !qEnvironmentVariableIsEmpty("GAMESCOPE_WAYLAND_DISPLAY") ||
+      !qEnvironmentVariableIsEmpty("GAMESCOPE_LIMITER_FILE") ||
+      qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains("gamescope", Qt::CaseInsensitive);
+  return gamescope;
+}
+
+static bool compactWineDesktop(const QWidget* window)
+{
+  return smallWineScreen(window) && !wineGamingSession();
+}
+
+// On some X11 WMs Wine adds the invisible resize borders to the maximized
+// size but anchors the frame at the work area origin. Fix the pending size
+// in native pixels before the compositor sees it, preserving restore state.
+class WineMaximizedFrame final : public QObject, public QAbstractNativeEventFilter
+{
+public:
+  explicit WineMaximizedFrame(QWidget* window) : QObject(window), m_window(window)
+  {
+    qApp->installNativeEventFilter(this);
+  }
+
+  bool nativeEventFilter(const QByteArray& type, void* message, qintptr*) override
+  {
+    if (type != "windows_generic_MSG") {
+      return false;
+    }
+    const auto* msg = static_cast<MSG*>(message);
+    if (msg->message != WM_GETMINMAXINFO ||
+        msg->hwnd != reinterpret_cast<HWND>(m_window->internalWinId()) ||
+        m_window->isFullScreen() || !smallWineScreen(m_window)) {
+      return false;
+    }
+    auto* limits = reinterpret_cast<MINMAXINFO*>(msg->lParam);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST), &info)) {
+      const auto& work = info.rcWork;
+      const LONG width = work.right - work.left, height = work.bottom - work.top;
+      if (limits->ptMaxSize.x > width && limits->ptMaxSize.y > height) {
+        limits->ptMaxSize = {width, height};
+        limits->ptMaxPosition = {work.left - info.rcMonitor.left, work.top - info.rcMonitor.top};
+      }
+    }
+    return false;
+  }
+
+private:
+  QWidget* m_window;
+};
+
+
+static void fitWineBar(QToolBar* bar)
+{
+  if (bar->property("aetherisCenterPending").toBool()) {
+    return;
+  }
+  bar->setProperty("aetherisCenterPending", true);
+  QTimer::singleShot(0, bar, [bar] {
+    // Hide labels when a half or quarter is narrow. Change only the
+    // individual actions, leaving the user's saved toolbar mode intact.
+    const auto preferred = bar->toolButtonStyle();
+    const bool desktopControls = aetherisSession();
+    if (preferred == Qt::ToolButtonTextBesideIcon ||
+        preferred == Qt::ToolButtonTextOnly) {
+      // Budget for the translated labels, pinned programs, the drag area
+      // and the desktop controls. Keep the overflow menu reachable.
+      int required = desktopControls ? 72 + 48 + (preferred == Qt::ToolButtonTextOnly ? 180 : 30)
+                                     : (preferred == Qt::ToolButtonTextOnly ? 112 : 90);
+      for (auto* action : bar->actions()) {
+        auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+        if (!action->isVisible() || !button) {
+          continue;
+        }
+        required += 26 + (button->menu() ? 18 : 0);
+        if (preferred != Qt::ToolButtonTextOnly) {
+          required += button->iconSize().width() + 6;
+        }
+        if (action->objectName() != "actionFluentMore") {
+          required += button->fontMetrics().horizontalAdvance(button->text());
+        }
+      }
+      const int available = bar->contentsRect().width();
+      for (auto* action : bar->actions()) {
+        auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+        if (!button || action->icon().isNull()) {
+          continue;
+        }
+        const bool instance = action->objectName() == QStringLiteral("actionChange_Game");
+        const bool right = action->objectName() == "actionEndorseBar" ||
+                           action->objectName() == "actionNotifications";
+        const bool icon = (action->objectName() == "actionFluentMore" &&
+                           (desktopControls || available < required)) ||
+                          (available < required && (instance || right)) ||
+                          available < required - 180;
+        const auto style = icon ? Qt::ToolButtonIconOnly : preferred;
+        if (button->toolButtonStyle() != style) {
+          button->setMinimumSize(0, 0);
+          button->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+          button->setToolButtonStyle(style);
+          const auto size = button->sizeHint();
+          button->setFixedSize(size);
+          button->setProperty("mo2RevampedToolbarButtonSize", size);
+        }
+      }
+    }
+    if (bar->property("aetherisCompact").toBool()) {
+      for (auto* action : bar->actions()) {
+        auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+        if (button && action->isVisible()) {
+          const int top = (bar->height() - button->height()) / 2;
+          if (top >= 0 && button->y() != top) {
+            button->move(button->x(), top);
+          }
+        }
+      }
+    }
+    if (aetherisSession()) {
+      publishAetherisGap(bar);
+    }
+    bar->setProperty("aetherisCenterPending", false);
+  });
+}
+
+static void setAetherisBar(QToolBar* bar, bool compact)
+{
+  bar->setProperty("aetherisCompact", compact);
+  bar->setStyleSheet(compact ? QStringLiteral(
+      "QToolBar#toolBar QToolButton { padding-top: 2px; padding-bottom: 2px; }")
+                             : QString());
+  if (!compact) {
+    bar->setMinimumHeight(0);
+    bar->setMaximumHeight(QWIDGETSIZE_MAX);
+  }
 }
 
 QString UnmanagedModName()
@@ -507,11 +708,14 @@ public:
   }
 
 protected:
-  void paintEvent(QPaintEvent* event) override
+  void paintEvent(QPaintEvent*) override
   {
-    QToolButton::paintEvent(event);
-
+    // Keep the theme's button background, but draw the focus ring only once.
+    QStyleOptionToolButton option;
+    initStyleOption(&option);
+    option.state.setFlag(QStyle::State_HasFocus, false);
     QPainter painter(this);
+    style()->drawComplexControl(QStyle::CC_ToolButton, &option, &painter, this);
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QColor accent = palette().color(QPalette::ButtonText);
     if (underMouse() || isDown()) {
@@ -521,7 +725,11 @@ protected:
       fill.setAlpha(isDown() ? 42 : 22);
       QColor outline = accent;
       outline.setAlpha(isDown() ? 105 : 25);
-      painter.setPen(QPen(outline, 0.9));
+      if (hasFocus()) {
+        painter.setPen(Qt::NoPen);
+      } else {
+        painter.setPen(QPen(outline, 0.9));
+      }
       painter.setBrush(fill);
       painter.drawEllipse(QRectF(rect()).adjusted(3.0, 3.0, -3.0, -3.0));
     }
@@ -552,20 +760,20 @@ protected:
       return;
     }
 
+    // Centre the combined outlines, including the arrow, in glyph coordinates
+    // before device scaling. Keep the title lines on fractional coordinates.
+    const auto windowGlyph = [&](const QRectF& bounds, qreal radius, qreal offset) {
+      painter.drawRoundedRect(bounds, radius, radius);
+      painter.drawLine(bounds.topLeft() + QPointF(1.0, offset),
+                       bounds.topRight() + QPointF(-1.0, offset));
+    };
     if (m_Floating) {
-      const QRectF backWindow(centerX - 1.0, centerY - 7.0, 8.0, 7.5);
-      const QRectF frontWindow(centerX - 7.0, centerY - 1.5, 12.0, 9.5);
-      painter.drawRoundedRect(backWindow, 1.3, 1.3);
-      painter.drawLine(backWindow.left() + 1.0, backWindow.top() + 2.4,
-                       backWindow.right() - 1.0, backWindow.top() + 2.4);
-      painter.drawRoundedRect(frontWindow, 1.5, 1.5);
-      painter.drawLine(frontWindow.left() + 1.0, frontWindow.top() + 2.8,
-                       frontWindow.right() - 1.0, frontWindow.top() + 2.8);
+      painter.translate(0.0, -0.5);  // y spans -7 .. 8
+      windowGlyph(QRectF(centerX - 1.0, centerY - 7.0, 8.0, 7.5), 1.3, 2.4);
+      windowGlyph(QRectF(centerX - 7.0, centerY - 1.5, 12.0, 9.5), 1.5, 2.8);
     } else {
-      const QRectF window(centerX - 7.0, centerY - 2.5, 12.0, 10.0);
-      painter.drawRoundedRect(window, 1.5, 1.5);
-      painter.drawLine(window.left() + 1.0, window.top() + 2.8,
-                       window.right() - 1.0, window.top() + 2.8);
+      painter.translate(0.5, -1.75);  // x spans -7 .. 6, y spans -4 .. 7.5
+      windowGlyph(QRectF(centerX - 7.0, centerY - 2.5, 12.0, 10.0), 1.5, 2.8);
       painter.drawLine(QPointF(centerX - 1.0, centerY + 3.0),
                        QPointF(centerX + 6.0, centerY - 4.0));
       painter.drawLine(QPointF(centerX + 2.5, centerY - 4.0),
@@ -593,6 +801,11 @@ public:
         m_Animation(FluentMotion::createAnimation(this)),
         m_Foldable(true)
   {
+    // Keep at least one line when open, without forcing a tall initial
+    // window before the saved collapsed state is restored.
+    if (smallWineScreen(dock)) {
+      m_ExpandedMinimum = 64;
+    }
     setObjectName(QStringLiteral("logDockTitleBar"));
     setAttribute(Qt::WA_StyledBackground, true);
     // folding resizes the dock vertically: on a side it would do nothing yet be
@@ -1453,6 +1666,11 @@ private:
         // the "#" column only holds short numbers
         return widths[column];
       }
+      if (column == ModList::COL_CONFLICTFLAGS) {
+        // its labels are longer in some languages
+        return std::max({widths[column], naturalMinimum,
+                         FluentStatusDelegate::widestLabel(m_view->font())});
+      }
       if (column >= 0 && column < static_cast<int>(std::size(widths))) {
         return std::max(widths[column], naturalMinimum);
       }
@@ -1893,6 +2111,15 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
 
   setStartupDiagnosticPhase("mainwindow.setup_ui");
   ui->setupUi(this);
+  // Aetheris supplies the window actions at the top right. Reserve native
+  // layout space so the command bar moves both buttons and their hit areas.
+  if (aetherisSession()) {
+    auto edges = ui->toolBar->contentsMargins();
+    edges.setRight(edges.right() + 88);
+    ui->toolBar->setContentsMargins(edges);
+    setAetherisBar(ui->toolBar, aetherisPreferences()
+        .value(QStringLiteral("CompactToolbar"), true).toBool());
+  }
   LCDNumber::useFrames(this);
   ui->logDock->setTitleBarWidget(new LogDockTitleBar(ui->logDock));
   // This button is a custom QToolButton subclass with its own arrow hit area.
@@ -2101,8 +2328,9 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   ui->displayCategoriesBtn->setMaximumWidth(30);
   ui->displayCategoriesBtn->setMinimumWidth(28);
   ui->displayCategoriesBtn->setToolTip(tr("Filter options"));
-  ui->logDock->setMinimumHeight(175);
-  ui->logList->setMinimumHeight(140);
+  const bool smallScreen = smallWineScreen(this);
+  ui->logDock->setMinimumHeight(smallScreen ? 64 : 175);
+  ui->logList->setMinimumHeight(smallScreen ? 24 : 140);
   ui->startButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   ui->startButton->setPopupMode(QToolButton::MenuButtonPopup);
   ui->startButton->setMenu(ui->menuRun);
@@ -2154,6 +2382,15 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   setupToolbar();
   toggleRevampedEndorseState();
   setupFluentLayout();
+  // Allow the two cards and the launch row to shrink to a laptop half.
+  // Lower only their minima, preserving the normal size hints and splitter.
+  if (aetherisSession() || compactWineDesktop(this)) {
+    ui->profileBox->setMinimumWidth(108);
+    ui->executablesListBox->setMinimumWidth(130);
+    ui->modFilterEdit->setMinimumWidth(84);
+    ui->modList->setMinimumHeight(98);
+    ui->tabWidget->setMinimumSize(320, 176);
+  }
   setupMark("toolbar and layout");
 
   TaskProgressManager::instance().tryCreateTaskbar();
@@ -2219,7 +2456,9 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   } else {
     // room for the plugin table's names and every tab; small enough for the
     // window to fit a 1920 px screen at 175 %
-    ui->tabWidget->setMinimumWidth(440);
+    if (!aetherisSession() && !compactWineDesktop(this)) {
+      ui->tabWidget->setMinimumWidth(440);
+    }
   }
   if (!features.gameFeature<DataArchives>()) {
     ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->bsaTab));
@@ -2285,6 +2524,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
       m_fluentDashboard->setDeployed(inPlace);
       ui->statusBar->setDeployed(false);
     } else {
+      // cov-exclude: setupFluentLayout() always makes the dashboard
       ui->statusBar->setDeployed(inPlace);
     }
   };
@@ -2316,10 +2556,27 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   m_DataTabFollowTimer.setInterval(0);
   connect(&m_DataTabFollowTimer, &QTimer::timeout, this, [this] {
     m_DataTab->updateTree();
+    if (std::exchange(m_RootModEnabled, false)) {
+      listNewPrograms();
+    }
   });
-  connect(m_OrganizerCore.modList(), &ModList::modStatesChanged, this, [this] {
-    m_DataTabFollowTimer.start();
-  });
+  connect(m_OrganizerCore.modList(), &ModList::modStatesChanged, this,
+          [this](const QModelIndexList& indices) {
+            // a script extender installed as a mod is listed, and offered for Run,
+            // as soon as its mod is switched on
+            const Profile* profile = m_OrganizerCore.currentProfile();
+            for (const QModelIndex& index : indices) {
+              if (m_RootModEnabled || profile == nullptr) {
+                break;
+              }
+              const auto row = static_cast<unsigned int>(index.row());
+              m_RootModEnabled =
+                  index.isValid() && row < profile->numMods() &&
+                  profile->modEnabled(row) &&
+                  QFileInfo(ModInfo::getByIndex(row)->absolutePath() + "/Root").isDir();
+            }
+            m_DataTabFollowTimer.start();
+          });
   connect(m_OrganizerCore.directoryRefresher(),
           SIGNAL(progress(const DirectoryRefreshProgress*)), this,
           SLOT(refresherProgress(const DirectoryRefreshProgress*)));
@@ -2501,6 +2758,9 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
     ui->dataTabShowFromArchives->setEnabled(false);
   }
 
+  if (mo2r::wine::nativeWine() && !aetherisSession()) {
+    new WineMaximizedFrame(this);
+  }
   QApplication::instance()->installEventFilter(this);
 
   scheduleCheckForProblems();
@@ -2636,6 +2896,11 @@ void MainWindow::updateWindowTitle(const APIUserAccount& user)
   QString title = QString("%1 \xe2\x80\x93 Mod Organizer 2: Revamped v%2")
                       .arg(m_OrganizerCore.managedGame()->displayGameName(),
                            SelfUpdater::revampedVersionString());
+  // Identify this layout to the compositor without changing the app version
+  // used by the updater or the profile. Stock builds keep their original UI.
+  if (aetherisSession()) {
+    title.append(QStringLiteral("+aetheris"));
+  }
 
   if (!user.name().isEmpty()) {
     const QString premium = (user.type() == APIUserAccountTypes::Premium ? "*" : "");
@@ -2710,8 +2975,43 @@ void MainWindow::updateStyle(const QString&)
   }
 }
 
+static void translateModMenus(QToolBar* bar)
+{
+  for (auto* action : bar->actions()) {
+    if (action->objectName() == QStringLiteral("actionAllModsMenu")) {
+      action->setText(QCoreApplication::translate("ModListContextMenu", "All mods"));
+    } else if (action->objectName() == QStringLiteral("actionAddToListMenu")) {
+      action->setText(QCoreApplication::translate("ModListContextMenu", "Add to list"));
+    } else {
+      continue;
+    }
+    action->setIconText(QLatin1Char(' ') + action->text());
+  }
+}
+
 void MainWindow::setupToolbar()
 {
+  // Keep the existing Install button and its shortcut. Each additional menu
+  // can be enabled independently in the current instance's toolbar settings.
+  const QSettings saved(m_OrganizerCore.settings().filename(), QSettings::IniFormat);
+  const auto addMenu = [&](const QString& name, const QString& key,
+                           void (*populate)(QMenu*, ModListView*)) {
+    auto* action = new QAction(ui->toolBar);
+    action->setObjectName(name);
+    action->setProperty("modToolbarSetting", key);
+    ui->toolBar->insertAction(ui->actionModPage, action);
+    setupActionMenu(action);
+    action->setVisible(saved.value(key, false).toBool());
+    connect(action->menu(), &QMenu::aboutToShow, this, [this, action, populate] {
+      populate(action->menu(), ui->modList);
+    });
+  };
+  addMenu(QStringLiteral("actionAllModsMenu"), QStringLiteral("Settings/toolbar_all_mods"),
+          &ModListContextMenu::populateAllModsMenu);
+  addMenu(QStringLiteral("actionAddToListMenu"), QStringLiteral("Settings/toolbar_add_to_list"),
+          &ModListContextMenu::populateAddToListMenu);
+  translateModMenus(ui->toolBar);
+
   setupActionMenu(ui->actionModPage);
   setupActionMenu(ui->actionTool);
   setupActionMenu(ui->actionHelp);
@@ -2747,6 +3047,9 @@ void MainWindow::setupToolbar()
   if (m_linksSeparator) {
     auto* spacer = new QWidget(ui->toolBar);
     spacer->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
+    if (aetherisSession()) {
+      spacer->setMinimumWidth(32);
+    }
     ui->toolBar->insertWidget(m_linksSeparator, spacer);
 
   } else {
@@ -2777,7 +3080,9 @@ static void reserveRoomForControls(QWidget* window, QToolBar* bar, QComboBox* gr
   if (QScreen* screen = window->screen()) {
     barWidth = std::min(barWidth, screen->availableGeometry().width() - 40);
   }
-  bar->setMinimumWidth(barWidth);
+  // Under Aetheris the row can drop its labels. Let the actual contents
+  // constrain the window instead of the widest possible toolbar.
+  bar->setMinimumWidth((aetherisSession() || smallWineScreen(window)) ? 0 : barWidth);
   group->setMinimumWidth(group->sizeHint().width());
 }
 
@@ -2893,6 +3198,19 @@ QMenu* MainWindow::createPopupMenu()
   labels->addAction(ui->actionToolBarTextOnly);
   labels->addAction(ui->actionToolBarIconsAndText);
 
+  if (aetherisSession()) {
+    m->addSeparator();
+    auto* compact = m->addAction(QStringLiteral("Barra compacta de Aetheris (Linux)"));
+    compact->setCheckable(true);
+    compact->setChecked(ui->toolBar->property("aetherisCompact").toBool());
+    connect(compact, &QAction::triggered, this, [this](bool on) {
+      aetherisPreferences().setValue(QStringLiteral("CompactToolbar"), on);
+      setAetherisBar(ui->toolBar, on);
+      stabilizeToolbarButtonGeometry(true);
+      updateProblemsButton();
+    });
+  }
+
   // make sure the actions are updated
   updateToolbarMenu();
   updateViewMenu();
@@ -2984,6 +3302,8 @@ void MainWindow::setToolbarButtonStyle(Qt::ToolButtonStyle s)
 void MainWindow::stabilizeToolbarButtonGeometry(bool recapture)
 {
   constexpr auto SizeProperty = "mo2RevampedToolbarButtonSize";
+  const bool compact = ui->toolBar->property("aetherisCompact").toBool();
+  int tallest = 0;
 
   auto* toolbarLayout = ui->toolBar->layout();
   if (recapture) {
@@ -3007,6 +3327,13 @@ void MainWindow::stabilizeToolbarButtonGeometry(bool recapture)
       continue;
     }
 
+    if (aetherisSession()) {
+      // Keep the notification counter at its native resolution.
+      const QSize chosen = ui->toolBar->iconSize();
+      const int compactSize = chosen.height() <= 16 ? 14 : chosen.height() <= 20 ? 16 : 20;
+      const int pixels = action == ui->actionNotifications ? std::max(compactSize, 16) : compactSize;
+      button->setIconSize(compact ? QSize(pixels, pixels) : chosen);
+    }
     QSize stableSize = button->property(SizeProperty).toSize();
     if (recapture || !stableSize.isValid()) {
       button->setMinimumSize(0, 0);
@@ -3019,6 +3346,19 @@ void MainWindow::stabilizeToolbarButtonGeometry(bool recapture)
     }
 
     button->setFixedSize(stableSize);
+    if (action->isVisible()) {
+      tallest = std::max(tallest, stableSize.height());
+    }
+  }
+
+  if (compact) {
+    // The title buttons are 36 screen pixels tall. Qt uses logical units
+    // under Proton. Give larger fonts room rather than clipping the text.
+    const int height = qRound(36.0 / ui->toolBar->devicePixelRatioF());
+    ui->toolBar->setFixedHeight(std::max(height, tallest + 1));
+  }
+  if (compact || smallWineScreen(this)) {
+    fitWineBar(ui->toolBar);
   }
 
   reserveRoomForControls(this, ui->toolBar, ui->groupCombo);
@@ -3060,7 +3400,8 @@ void MainWindow::updateProblemsButton()
   const std::size_t numProblems = m_NumberOfProblems;
 
   if (numProblems > 0) {
-    ui->actionNotifications->setToolTip(tr("There are notifications to read"));
+    ui->actionNotifications->setToolTip(
+        tr("There are notifications to read") + QStringLiteral(" (%1)").arg(numProblems));
   } else {
     ui->actionNotifications->setToolTip(
         tr("There are no notifications. Open it to see what is checked."));
@@ -3379,8 +3720,8 @@ void MainWindow::createHelpMenu()
   reportAction->setObjectName(QStringLiteral("revampedBugReportAction"));
   reportAction->setIcon(FluentIcons::glyph(0xEBE8));
   reportAction->setToolTip(
-      tr("Preview a report with the logs and versions, without your private data, "
-         "then save or copy it."));
+      tr("Preview the logs and versions, save the ZIP or copy the summary. "
+         "Check each file for private information before sharing."));
   const auto diagnosticsAction = [this] {
     return findChild<QAction*>(QStringLiteral("mo2RevampedDiagnosticsAction"));
   };
@@ -3736,6 +4077,13 @@ bool MainWindow::canExit()
   }
 
   setCursor(Qt::WaitCursor);
+  // Finish queued profile writes while the event loop and the plugin model
+  // are still alive. After exit the refresher's completion cannot be delivered.
+  // A refresh can rebuild the archive tree from disk. Flush edits first,
+  // then any list scheduled by the rebuild, before the window is destroyed.
+  m_ArchiveListWriter.writeImmediately(true);
+  m_OrganizerCore.waitForDirectoryRefresh();
+  m_ArchiveListWriter.writeImmediately(true);
   return true;
 }
 
@@ -3773,6 +4121,42 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event)
   // Explorer is over the list, whichever widget the drag is routed to, and
   // goes with the drag
   const QEvent::Type type = event->type();
+  // Wine normally hands a rectangular frame to the X11 window manager.
+  // Some WMs revoke the maximize action when Wine drops the resize hint.
+  // A full window region keeps the non-client controls in Wine, scoped to
+  // this HWND. Never change prefix-wide decoration settings or game windows.
+  if (object == this && (type == QEvent::Show || type == QEvent::Resize ||
+                         type == QEvent::WindowStateChange) &&
+      mo2r::wine::nativeWine() && !aetherisSession()) {
+    const auto hwnd = reinterpret_cast<HWND>(internalWinId());
+    if (hwnd && !wineGamingSession() && !isMinimized()) {
+      constexpr auto key = "mo2WineFrameRegion";
+      const auto last = property(key).toSize();
+      RECT r{};
+      if (smallWineScreen(this) && !isFullScreen() && GetWindowRect(hwnd, &r)) {
+        const QSize size(r.right - r.left, r.bottom - r.top);
+        if (!size.isEmpty() && size != last) {
+          HRGN region = CreateRectRgn(0, 0, size.width(), size.height());
+          if (region) {
+            if (SetWindowRgn(hwnd, region, TRUE)) {
+              setProperty(key, size);
+            } else {
+              DeleteObject(region);
+            }
+          }
+        }
+      } else if (last.isValid() && SetWindowRgn(hwnd, nullptr, TRUE)) {
+        setProperty(key, QVariant());
+      }
+    }
+  }
+  // Wine can keep the previous offsets even when only the toolbar
+  // changes height. Centre the entire row together after layout.
+  if ((type == QEvent::Resize || type == QEvent::Show ||
+       type == QEvent::LayoutRequest) && ui && object == ui->toolBar &&
+      (aetherisSession() || smallWineScreen(this))) {
+    fitWineBar(ui->toolBar);
+  }
   if ((type == QEvent::DragEnter || type == QEvent::DragMove ||
        type == QEvent::DragLeave || type == QEvent::Drop) &&
       ui != nullptr &&
@@ -3973,7 +4357,33 @@ void MainWindow::updateToolMenu()
     wabbajack->addAction(steps);
   }
 
+  // MO2 Revamped: the game folder against Steam's own list of the game's files
+  const IPluginGame* game = m_OrganizerCore.managedGame();
+  if (game != nullptr && GameFilesDialog::availableFor(game->gameDirectory().absolutePath())) {
+    QAction* files =
+        toolMenu->addAction(FluentIcons::glyph(0xE9D9), tr("Check the game's files…"));
+    files->setToolTip(tr("Which files of the game folder aren't the game's, were changed or "
+                         "are missing. It changes nothing."));
+    connect(files, &QAction::triggered, this, &MainWindow::checkGameFiles,
+            Qt::QueuedConnection);
+  }
+
   m_ToolMenuDirty = false;
+}
+
+void MainWindow::checkGameFiles()
+{
+  const IPluginGame* game = m_OrganizerCore.managedGame();
+  GameFileCheck::Options options;
+  options.gameDir    = QDir::cleanPath(game->gameDirectory().absolutePath());
+  options.dataFolder = QDir(options.gameDir).relativeFilePath(game->dataDirectory().absolutePath());
+  if (options.dataFolder == QLatin1String(".") ||
+      options.dataFolder.startsWith(QLatin1String(".."))) {
+    options.dataFolder.clear();
+  }
+  GameFilesDialog dialog(this, game->displayGameName(), options,
+                         m_OrganizerCore.modFilesInGameFolder());
+  dialog.exec();
 }
 
 void MainWindow::registerModPage(IPluginModPage* modPage)
@@ -4010,6 +4420,7 @@ bool MainWindow::registerNexusPage(const QString& gameName)
       plugin->gameIcon(),
       QObject::tr("Visit %1 on Nexus").arg(plugin->displayGameName()),
       ui->actionModPage->menu());
+  action->setProperty("nexusPageGame", gameName);
 
   // Bind the action
   connect(
@@ -4082,11 +4493,13 @@ void MainWindow::updateModPageMenu()
   QAction* collection = new QAction(FluentIcons::glyph(0xE896),
                                     tr("Download a Nexus collection…"),
                                     ui->actionModPage->menu());
+  collection->setObjectName(QStringLiteral("nexusDownloadCollectionAction"));
   connect(collection, &QAction::triggered, this, &MainWindow::askForCollection,
           Qt::QueuedConnection);
   ui->actionModPage->menu()->addAction(collection);
   QAction* browse = new QAction(FluentIcons::glyph(0xE721), tr("Browse collections…"),
                                 ui->actionModPage->menu());
+  browse->setObjectName(QStringLiteral("nexusBrowseCollectionsAction"));
   connect(browse, &QAction::triggered, this, &MainWindow::browseCollections,
           Qt::QueuedConnection);
   ui->actionModPage->menu()->addAction(browse);
@@ -4115,7 +4528,8 @@ static QString pinnedTitle(const QAction* action)
 
 void MainWindow::startExeAction()
 {
-  QAction* action = qobject_cast<QAction*>(sender());
+  // the toolbar can be made again while the question below or the program is open
+  const QPointer<QAction> action = qobject_cast<QAction*>(sender());
 
   if (action == nullptr) {
     log::error("not an action?");
@@ -4131,19 +4545,25 @@ void MainWindow::startExeAction()
     log::warn("startExeAction(): executable '{}' not found", title);
     return;
   }
+  // a copy: a collection that ends behind the question can add programs to the list
+  const Executable executable = *itor;
 
   // MO2 Revamped: the collection's files aren't in the virtual folder yet
   if (m_CollectionDialog && !m_CollectionDialog->askToPause(this, tr("Running a program"))) {
     return;
   }
 
-  action->setEnabled(false);
+  if (action) {
+    action->setEnabled(false);
+  }
   Guard g([&] {
-    action->setEnabled(true);
+    if (action) {
+      action->setEnabled(true);
+    }
   });
 
   m_OrganizerCore.processRunner()
-      .setFromExecutable(*itor)
+      .setFromExecutable(executable)
       .setWaitForCompletion(ProcessRunner::TriggerRefresh)
       .run();
 }
@@ -4194,6 +4614,12 @@ void MainWindow::on_profileBox_currentIndexChanged(int index)
   // select has changed, save stuff
   if ((previousIndex != -1) && (m_OrganizerCore.currentProfile() != nullptr) &&
       m_OrganizerCore.currentProfile()->exists()) {
+    if (!m_OrganizerCore.currentProfile()->writeModlistNow(true)) {
+      QSignalBlocker block(ui->profileBox);
+      m_OldProfileIndex = previousIndex;
+      ui->profileBox->setCurrentIndex(previousIndex);
+      return;
+    }
     m_OrganizerCore.saveCurrentLists();
   }
 
@@ -4725,6 +5151,19 @@ void MainWindow::readSettings()
   // an instance that remembers another one
   GeometrySettings::moveToLastScreen(this);
 
+  // The same monitor can now have fewer logical pixels (DPI, a dock or
+  // a larger interface scale). Fit the saved normal rectangle before show.
+  if (smallWineScreen(this) && !isFullScreen()) {
+    const QRect area = screen()->availableGeometry().adjusted(8, 30, -8, -8);
+    const QRect normal = normalGeometry().isValid() ? normalGeometry() : geometry();
+    if (area.isValid() && !area.contains(normal)) {
+      const auto state = windowState();
+      setWindowState(state & ~Qt::WindowMaximized);
+      setGeometry(GeometrySettings::placedOnScreen(normal, area, area));
+      setWindowState(state);
+    }
+  }
+
   s.geometry().restoreState(this);
   s.geometry().restoreDocks(this);
   // the log folds vertically and docks at the bottom only (see
@@ -4912,6 +5351,8 @@ void MainWindow::launchSelectedExecutable()
   if (!selectedExecutable) {
     return;
   }
+  // a copy: see startExeAction()
+  const Executable executable = *selectedExecutable;
 
   // MO2 Revamped: the collection's files aren't in the virtual folder yet
   if (m_CollectionDialog && !m_CollectionDialog->askToPause(this, tr("Running a program"))) {
@@ -4926,7 +5367,7 @@ void MainWindow::launchSelectedExecutable()
   });
 
   m_OrganizerCore.processRunner()
-      .setFromExecutable(*selectedExecutable)
+      .setFromExecutable(executable)
       .setWaitForCompletion(ProcessRunner::TriggerRefresh)
       .run();
 }
@@ -5366,7 +5807,11 @@ void MainWindow::onDirectoryStructureChanged()
   // updated now
   scheduleCheckForProblems();
   m_DataTab->updateTree();
+  listNewPrograms();
+}
 
+void MainWindow::listNewPrograms()
+{
   // a mod just installed can bring a launcher the game plugin offers as an
   // executable (ELDEN RING Reforged's online mode): it is listed now instead
   // of on the next start, and saved so plugins reading the instance's
@@ -5881,7 +6326,8 @@ void MainWindow::on_actionSettings_triggered()
   bool oldArchiveParsing(settings.archiveParsing());
   bool proxy                    = settings.network().useProxy();
   DownloadManager* dlManager    = m_OrganizerCore.downloadManager();
-  const bool oldCheckForUpdates = settings.checkForUpdates();
+  const bool oldCheckForUpdates =
+      settings.checkForUpdates() && !settings.network().offlineMode();
   const auto oldChannel         = settings.updateChannel();
   const int oldMaxDumps         = settings.diagnostics().maxCoreDumps();
   const QString oldLanguage     = settings.interface().language();
@@ -6018,12 +6464,13 @@ void MainWindow::on_actionSettings_triggered()
 
   toggleRevampedEndorseState();
 
-  // switching the check on or changing the channel looks again right away;
-  // switched off, nothing says there is an update any more
-  if (!settings.checkForUpdates()) {
+  // Retire the old channel's notice even if the new check finds no data.
+  const bool enabled = settings.checkForUpdates() && !settings.network().offlineMode();
+  const bool channelChanged = oldChannel != settings.updateChannel();
+  if (!enabled || channelChanged) {
     clearUpdateAvailable();
-  } else if (
-      (!oldCheckForUpdates || oldChannel != settings.updateChannel())) {
+  }
+  if (enabled && (!oldCheckForUpdates || channelChanged)) {
     m_OrganizerCore.checkForUpdates();
   }
 }
@@ -6232,7 +6679,10 @@ void MainWindow::offerFirstSteps(int ticks, int idle)
   // isn't overtaken. The first check waits for the crash notice's 3 seconds;
   // after four minutes of questions it gives up until the next start
   const auto& settings = m_OrganizerCore.settings();
+  // A user picking an action from a menu or combo box is still busy. Let
+  // the popup close and observe two quiet checks before offering the guide.
   const bool busy = ticks == 0 || QApplication::activeModalWidget() != nullptr ||
+                    QApplication::activePopupWidget() != nullptr ||
                     !isVisible() || isMinimized() || settings.firstStart() ||
                     !settings.interface().themeChoicePromptCompleted();
   const int nowIdle = busy ? 0 : idle + 1;
@@ -6427,8 +6877,19 @@ void MainWindow::openCollection(const QString& text, bool autoStart, int updateF
 
   if (m_CollectionDialog) {
     const auto& open = m_CollectionDialog->link();
+    // A bare slug and the managed game's short name refer to its Nexus domain.
+    // Recheck a corrected game even if the collection and revision are unchanged.
+    const auto* game = m_OrganizerCore.managedGame();
+    const auto domain = [game](const QString& name) {
+      if (game && (name.isEmpty() ||
+                   name.compare(game->gameShortName(), Qt::CaseInsensitive) == 0)) {
+        return game->gameNexusName();
+      }
+      return name;
+    };
     if (open.slug.compare(link->slug, Qt::CaseInsensitive) == 0 &&
-        (link->revision < 0 || open.revision < 0 || open.revision == link->revision)) {
+        domain(open.game).compare(domain(link->game), Qt::CaseInsensitive) == 0 &&
+        open.revision == link->revision) {
       m_CollectionDialog->showNormal();
       m_CollectionDialog->raise();
       m_CollectionDialog->activateWindow();
@@ -6535,6 +6996,22 @@ void MainWindow::languageChange(const QString& newLanguage)
     installTranslator(QFileInfo(fileName).baseName());
   }
   ui->retranslateUi(this);
+  // These entries are created after setupUi. Keep the menu, its current action
+  // and the toolbar button in place when the user postpones the restart.
+  if (auto* pages = ui->actionModPage->menu()) {
+    for (auto* action : pages->actions()) {
+      const auto game = action->property("nexusPageGame");
+      if (game.isValid()) {
+        if (auto* plugin = m_OrganizerCore.getGame(game.toString())) {
+          action->setText(QObject::tr("Visit %1 on Nexus").arg(plugin->displayGameName()));
+        }
+      } else if (action->objectName() == QStringLiteral("nexusDownloadCollectionAction")) {
+        action->setText(tr("Download a Nexus collection…"));
+      } else if (action->objectName() == QStringLiteral("nexusBrowseCollectionsAction")) {
+        action->setText(tr("Browse collections…"));
+      }
+    }
+  }
   // the Data tree's column titles come from its model
   ui->dataTree->header()->viewport()->update();
   // that also put back the original help on the interface
@@ -6546,6 +7023,7 @@ void MainWindow::languageChange(const QString& newLanguage)
     m_fluentOverflowAction->setToolTip(tr("Links, updates and help"));
   }
   // the command bar labels carry a leading gap; rebuild them in the new language
+  translateModMenus(ui->toolBar);
   applyFluentActionIcons();
   // a change while the window is up: the buttons were sized for the old
   // labels, and retranslateUi() put back the texts the dashboard replaces
@@ -6698,8 +7176,12 @@ void MainWindow::clearUpdateAvailable()
 
 void MainWindow::showUpdateNotice(bool onlyIfNotSkipped)
 {
+  // Opening manually or replacing a notice supersedes its pending timer.
+  const auto request = ++m_UpdateNoticeRequest;
   const auto& releases = m_OrganizerCore.updater()->newerReleases();
-  if (releases.empty()) {
+  // Turning checks off restores the GitHub action, even when the updater
+  // still remembers releases from the last successful check.
+  if (!m_UpdateShown || releases.empty()) {
     revampedRepositoryTriggered();
     return;
   }
@@ -6719,19 +7201,13 @@ void MainWindow::showUpdateNotice(bool onlyIfNotSkipped)
 
   // the check answers while the window is still starting, or while a question
   // or the instance setup is open: the notice waits its turn
-  if (!isVisible() || QApplication::activeModalWidget() != nullptr) {
-    // one wait at a time: a second check while waiting needs no other
-    if (!m_UpdateNoticeWaiting) {
-      m_UpdateNoticeWaiting = true;
-      QTimer::singleShot(1000, this, [this, onlyIfNotSkipped] {
-        m_UpdateNoticeWaiting = false;
-        // MO2 Revamped: the update may be gone by now (the check switched off,
-        // or a channel with nothing newer, which opened the browser instead)
-        if (m_UpdateShown) {
-          showUpdateNotice(onlyIfNotSkipped);
-        }
-      });
-    }
+  if (!isVisible() || QApplication::activeModalWidget() != nullptr ||
+      UILocker::instance().locked()) {
+    QTimer::singleShot(1000, this, [this, onlyIfNotSkipped, request] {
+      if (m_UpdateShown && request == m_UpdateNoticeRequest) {
+        showUpdateNotice(onlyIfNotSkipped);
+      }
+    });
     return;
   }
 
@@ -7491,7 +7967,21 @@ void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVari
 bool MainWindow::extractProgress(QProgressDialog& progress, int percentage,
                                  std::string fileName)
 {
-  progress.setLabelText(fileName.c_str());
+  const QString path = QString::fromStdString(fileName);
+  QString display = path;
+  if (auto* label = progress.findChild<QLabel*>(Qt::FindDirectChildrenOnly)) {
+    if (label->toolTip() != path) {
+      label->setToolTip(path);
+      label->setAccessibleName(path);
+    }
+    const int room = label->contentsRect().width() - 2 * label->margin() - 2;
+    if (room > 0) {
+      display = label->fontMetrics().elidedText(path, Qt::ElideLeft, room);
+    }
+  }
+  if (display != progress.labelText()) {
+    progress.setLabelText(display);
+  }
   progress.setValue(percentage);
   QCoreApplication::processEvents();
   return !progress.wasCanceled();
@@ -7617,18 +8107,32 @@ void MainWindow::on_bsaList_itemChanged(QTreeWidgetItem*, int)
 
 void MainWindow::on_actionNotifications_triggered()
 {
+  // Keep the list available while the user resolves missing masters.
+  for (auto* open : findChildren<ProblemsDialog*>(QString(), Qt::FindDirectChildrenOnly)) {
+    if (open->isVisible()) {
+      if (open->isMinimized()) {
+        open->showNormal();
+      }
+      open->raise();
+      open->activateWindow();
+      return;
+    }
+  }
+
   auto future = checkForProblemsAsync();
-
   future.waitForFinished();
-
-  ProblemsDialog problems(m_PluginContainer, this);
-  connect(&problems, &ProblemsDialog::manageOverwriteRequested, this, [this, &problems]() {
-    problems.accept();
+  auto* problems = new ProblemsDialog(m_PluginContainer, this);
+  problems->setAttribute(Qt::WA_DeleteOnClose);
+  m_OrganizerCore.settings().geometry().restoreGeometry(problems);
+  connect(problems, &QDialog::finished, this, [this, problems] {
+    m_OrganizerCore.settings().geometry().saveGeometry(problems);
+    scheduleCheckForProblems();
+  });
+  connect(problems, &ProblemsDialog::manageOverwriteRequested, this, [this, problems] {
+    problems->accept();
     ui->modList->actions().displayModInformation(QStringLiteral("Overwrite"));
   });
-  problems.exec();
-
-  scheduleCheckForProblems();
+  problems->show();
 }
 
 void MainWindow::on_actionChange_Game_triggered()
@@ -7776,7 +8280,7 @@ void MainWindow::offerScriptExtenderLaunch()
     return;
   }
   const auto extender = m_OrganizerCore.gameFeatures().gameFeature<ScriptExtender>();
-  if (extender == nullptr || !extender->isInstalled()) {
+  if (extender == nullptr) {
     return;
   }
 
@@ -7787,11 +8291,35 @@ void MainWindow::offerScriptExtenderLaunch()
     return;
   }
 
-  // the program in the list that starts the loader
+  // the program in the list that starts the loader: the game folder's, or the
+  // one in an enabled mod's Root folder
   QString title;
+  const bool inGame = extender->isInstalled();
+  // a program can stay listed after its mod is switched off; only an enabled mod's
+  // Root folder (or Overwrite's) goes to the game folder
+  const auto inUse = [this](QDir mod) {
+    mod.cdUp();
+    const auto same = [&mod](const QString& path) {
+      return QDir::cleanPath(mod.absolutePath())
+                 .compare(QDir::cleanPath(path), Qt::CaseInsensitive) == 0;
+    };
+    if (same(m_OrganizerCore.settings().paths().overwrite())) {
+      return true;
+    }
+    const Profile* profile   = m_OrganizerCore.currentProfile();
+    const unsigned int index = ModInfo::getIndex(mod.dirName());
+    return profile != nullptr && index < profile->numMods() && profile->modEnabled(index) &&
+           same(ModInfo::getByIndex(index)->absolutePath());
+  };
   for (const auto& exe : *m_OrganizerCore.executablesList()) {
+    const QFileInfo binary = exe.binaryInfo();
+    const bool inMod =
+        binary.fileName().compare(extender->loaderName(), Qt::CaseInsensitive) == 0 &&
+        binary.dir().dirName().compare(QStringLiteral("Root"), Qt::CaseInsensitive) == 0 &&
+        binary.isFile() && inUse(binary.dir());
     if (!exe.hide() &&
-        ScriptExtenderSetup::isLoader(exe.binaryInfo().absoluteFilePath(), *extender)) {
+        (inMod ||
+         (inGame && ScriptExtenderSetup::isLoader(binary.absoluteFilePath(), *extender)))) {
       title = exe.title();
       break;
     }
@@ -8126,8 +8654,8 @@ void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrde
   QStringList failedParts;
 
   if (includeModList) {
-    profile->writeModlistNow(true);
-    if (!createBackup(profile->getModlistFileName(), now)) {
+    if (!profile->writeModlistNow(true) ||
+        !createBackup(profile->getModlistFileName(), now)) {
       failedParts.append(tr("mod list"));
     }
   }
@@ -8504,8 +9032,8 @@ void MainWindow::restoreModListBackup()
             tr("Restore backup"), tr("Cancel"))) {
       return;
     }
-    m_OrganizerCore.currentProfile()->writeModlistNow(true);
-    if (!backUpBeforeRestore({modlistName})) {
+    if (!m_OrganizerCore.currentProfile()->writeModlistNow(true) ||
+        !backUpBeforeRestore({modlistName})) {
       showProfileBackupPrompt(this, tr("Restore failed"),
                               tr("The current mod list could not be backed up."),
                               tr("No files were restored."), tr("OK"));

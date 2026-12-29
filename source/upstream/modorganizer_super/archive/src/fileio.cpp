@@ -40,22 +40,6 @@ bool FileBase::Close() noexcept
   return true;
 }
 
-bool FileBase::GetPosition(UInt64& position) noexcept
-{
-  return Seek(0, FILE_CURRENT, position);
-}
-
-bool FileBase::GetLength(UInt64& length) const noexcept
-{
-  DWORD sizeHigh;
-  DWORD sizeLow = ::GetFileSize(m_Handle, &sizeHigh);
-  if (sizeLow == 0xFFFFFFFF)
-    if (::GetLastError() != NO_ERROR)
-      return false;
-  length = (((UInt64)sizeHigh) << 32) + sizeLow;
-  return true;
-}
-
 bool FileBase::Seek(Int64 distanceToMove, DWORD moveMethod,
                     UInt64& newPosition) noexcept
 {
@@ -71,17 +55,6 @@ bool FileBase::Seek(Int64 distanceToMove, DWORD moveMethod,
 bool FileBase::Seek(UInt64 position, UInt64& newPosition) noexcept
 {
   return Seek(position, FILE_BEGIN, newPosition);
-}
-
-bool FileBase::SeekToBegin() noexcept
-{
-  UInt64 newPosition;
-  return Seek(0, newPosition);
-}
-
-bool FileBase::SeekToEnd(UInt64& newPosition) noexcept
-{
-  return Seek(0, FILE_END, newPosition);
 }
 
 bool FileBase::Create(std::filesystem::path const& path, DWORD desiredAccess,

@@ -113,36 +113,6 @@ Folder::Ptr Folder::readFolderSE(std::fstream& file, BSAUInt fileNamesLength,
   return result;
 }
 
-void Folder::writeHeader(std::fstream& file) const
-{
-  writeType<BSAHash>(file, m_NameHash);
-  writeType<BSAULong>(file, static_cast<BSAULong>(m_Files.size()));
-  writeType<BSAULong>(file, m_OffsetWrite);
-}
-
-void Folder::writeData(std::fstream& file, BSAULong fileNamesLength) const
-{
-  m_OffsetWrite = static_cast<BSAULong>(file.tellp()) + fileNamesLength;
-  writeBString(file, getFullPath());
-  for (std::vector<File::Ptr>::const_iterator iter = m_Files.begin();
-       iter != m_Files.end(); ++iter) {
-    (*iter)->writeHeader(file);
-  }
-}
-
-EErrorCode Folder::writeFileData(std::fstream& sourceFile,
-                                 std::fstream& targetFile) const
-{
-  for (std::vector<File::Ptr>::const_iterator iter = m_Files.begin();
-       iter != m_Files.end(); ++iter) {
-    EErrorCode error = (*iter)->writeData(sourceFile, targetFile);
-    if (error != ERROR_NONE) {
-      return error;
-    }
-  }
-  return ERROR_NONE;
-}
-
 std::string Folder::getFullPath() const
 {
   if (m_Parent != nullptr) {
@@ -292,31 +262,9 @@ const Folder::Ptr Folder::getSubFolder(unsigned int index) const
   return m_SubFolders.at(index);
 }
 
-unsigned int Folder::countFiles() const
-{
-  unsigned int result = 0;
-  for (std::vector<Folder::Ptr>::const_iterator iter = m_SubFolders.begin();
-       iter != m_SubFolders.end(); ++iter) {
-    result += (*iter)->countFiles();
-  }
-  return result + static_cast<unsigned int>(m_Files.size());
-}
-
 const File::Ptr Folder::getFile(unsigned int index) const
 {
   return m_Files.at(index);
-}
-
-Folder::Ptr Folder::addFolder(const std::string& folderName)
-{
-  Folder::Ptr newFolder(new Folder);
-  newFolder->m_Name   = folderName;
-  newFolder->m_Parent = this;
-  // MO2 Revamped: the hash of the folder's path, as the written record needs it
-  // (it stayed 0, which no game finds a folder by)
-  newFolder->m_NameHash = calculateBSAHash(newFolder->getFullPath());
-  m_SubFolders.push_back(newFolder);
-  return newFolder;
 }
 
 void Folder::collectFolders(std::vector<Folder::Ptr>& folderList) const

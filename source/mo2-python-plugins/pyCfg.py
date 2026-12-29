@@ -59,7 +59,7 @@ def tr(text: str) -> str:
 # --- INI files ---------------------------------------------------------------
 
 _SECTION = re.compile(r"^\s*\[([^\]]*)\]")
-_KEY_PATTERN = re.compile(r"^(\s*)([^=;#\[\s][^=]*?)(\s*=\s*)(.*?)(\r?\n?)$")
+_KEY_PATTERN = re.compile(r"^(\s*)([^=;#\[\s][^=]*?)(\s*=[ \t]*)(.*?)(\r?\n?)$")
 
 
 class _Key:
@@ -854,6 +854,12 @@ class ConfiguratorDialog(QDialog):
         return edit, GLYPH_TEXT
 
     def _number_box(self, spin: QAbstractSpinBox) -> None:
+        # Qt positions the internal editor independently of the spin box padding.
+        editor = spin.findChild(QLineEdit)
+        if editor is not None:
+            margins = editor.textMargins()
+            margins.setLeft(max(10, margins.left()))
+            editor.setTextMargins(margins)
         spin.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         spin.installEventFilter(self._wheel)
         spin.setKeyboardTracking(False)

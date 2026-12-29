@@ -28,7 +28,7 @@ public:
                       const QList<unsigned int>& toDisable) override;
   void cancelModlistWrite() override;
   void writeModlist() override;
-  void writeModlistNow(bool onlyIfPending) override;
+  bool writeModlistNow(bool onlyIfPending) override;
   void refreshModStatus() override;
   void modStatusChanged(const QList<unsigned int>& modIndices) override;
   std::optional<std::map<int, unsigned int>>
@@ -49,7 +49,7 @@ public:
                                     const QStringList& fileNames) override;
   std::optional<bool> askRemoveWithScriptExtender(const QString& displayName,
                                                   const QStringList& fileNames) override;
-  bool askRemove(const QString& displayName) override;
+  bool askRemove(const QString& displayName, bool single) override;
   void warnScriptExtenderFilesKept(const QStringList& failed) override;
   MOShared::ShellRemoveResult removeFolders(const QStringList& paths) override;
 

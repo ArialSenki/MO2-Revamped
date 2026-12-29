@@ -1,6 +1,6 @@
 # Release history
 
-[All projects](https://github.com/ArialSenki/ArialSenki/blob/main/HISTORY.md) · 2026-12-28
+[All projects](https://github.com/ArialSenki/ArialSenki/blob/main/HISTORY.md)
 
 **Version** opens the source tag or, where marked †, a commit that identifies the build. **Dates** open the Nexus file list or GitHub release. Archived files are for reference. A dash means no matching listing was found.
 
@@ -8,10 +8,11 @@
 
 [Files](https://www.nexusmods.com/site/mods/2612?tab=files) · [Nexus changelog](https://www.nexusmods.com/site/mods/2612?tab=logs) · [GitHub Releases](https://github.com/ArialSenki/MO2-Revamped/releases) · [CHANGELOG.md](https://github.com/ArialSenki/MO2-Revamped/blob/main/CHANGELOG.md)
 
-[RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) is the main Windows download and **still under review**. Use its [source tag](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.7) to build it. The code on `main` matches beta 21. The Linux preview stays on RC.6. [Compare downloads](README.md#which-version-should-i-use).
+**[2.0.0 for Windows x64](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** is the stable release. [Installation and recovery](docs/user-guide/installing-and-updating.md) · [Guía en español](docs/user-guide/es/instalar-y-actualizar.md). The Linux preview is a separate RC.6 download.
 
 | Version | Nexus Mods | GitHub Releases |
 | --- | --- | --- |
+| [`2.0.0`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0) | [Windows x64 ZIP](https://www.nexusmods.com/site/mods/2612?tab=files) | [Windows x64 EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0) |
 | [`2.0.0-rc.7`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.7) | [2026-12-28](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-28](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) |
 | [`2.0.0-rc.6`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.6) | [2026-12-26](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-26](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) |
 | [`2.0.0-rc.5`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.5) | [Check files](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-22](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.5) |
@@ -58,25 +59,32 @@ Some README files inside the tags still link to an earlier download. For example
 <details>
 <summary>SHA-256 · Betas 1–6 & 8</summary>
 
-**Beta 1**  
+**Beta 1**
+
 `475058056b6efede779eecad98e68514a36c3103f1556d048f906538bdc226b0`
 
-**Beta 2**  
+**Beta 2**
+
 `46565a591231aefdeae3a113b4d2da671df589dce5a62ab9688d1dbb7390aca9`
 
-**Beta 3**  
+**Beta 3**
+
 `483d5e0abb47933bdae1917e953c7bf9e18f6be8bca7ece4ce81498facfaf137`
 
-**Beta 4**  
+**Beta 4**
+
 `03e770040d6ce73b22a0f61036a0c93d1567cc4abb5fa6f243e73d78cb9174a2`
 
-**Beta 5**  
+**Beta 5**
+
 `e8fb9249d77775ea84bf8bfd140ba6837cd7a6ef72ac2a21ecd30f4b4c02b83f`
 
-**Beta 6**  
+**Beta 6**
+
 `8dbf8d286d401a815e5d762a4904a2699ed5d662ea7babee9d399dc14f0b7839`
 
-**Beta 8**  
+**Beta 8**
+
 `ab40fc995329c6bb7e45a3395e1da579a67024878c6da5eafc87c391218154b2`
 
 </details>

@@ -373,8 +373,8 @@ void asking()
   CHECK(!clicker.labelTexts.back().contains("is for version"));   // the DLL is for this game
   clicker.answers = {"copy the files myself"};
   CHECK(ScriptExtenderSetup::ask(nullptr, *e, game, layout) == C::Myself);
-  clicker.answers = {"regular mod"};
-  CHECK(ScriptExtenderSetup::ask(nullptr, *e, game, layout) == C::RegularMod);
+  clicker.answers = {"Install it as a &mod"};
+  CHECK(ScriptExtenderSetup::ask(nullptr, *e, game, layout) == C::Mod);
   clicker.answers = {"Cancel"};
   CHECK(ScriptExtenderSetup::ask(nullptr, *e, game, layout) == C::Cancel);
   clicker.answers = {};

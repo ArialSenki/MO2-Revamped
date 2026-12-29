@@ -371,29 +371,6 @@ const FilesOrigin* DirectoryEntry::findOriginByID(int ID) const
   return m_OriginConnection->findByID(ID);
 }
 
-int DirectoryEntry::anyOrigin() const
-{
-  bool ignore;
-
-  for (auto iter = m_Files.begin(); iter != m_Files.end(); ++iter) {
-    FileEntryPtr entry = m_FileRegister->getFile(iter->second);
-    if ((entry.get() != nullptr) && !entry->isFromArchive()) {
-      return entry->getOrigin(ignore);
-    }
-  }
-
-  // if we got here, no file directly within this directory is a valid indicator for a
-  // mod, thus we continue looking in subdirectories
-  for (DirectoryEntry* entry : m_SubDirectories) {
-    int res = entry->anyOrigin();
-    if (res != InvalidOriginID) {
-      return res;
-    }
-  }  // cov-exclude: a folder is always made for an origin, so none answers InvalidOriginID
-
-  return *(m_Origins.begin());
-}
-
 std::vector<FileEntryPtr> DirectoryEntry::getFiles() const
 {
   std::vector<FileEntryPtr> result;

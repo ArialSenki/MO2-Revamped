@@ -11,6 +11,7 @@
 #include <log.h>
 #include <scriptextender.h>
 #include <utility.h>
+#include <versioninfo.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -299,6 +300,11 @@ void CollectionSession::onExtractionProgress(int percent)
   }
   m_installPercent = percent;
   emit entryChanged(m_installRow);
+  // paused before this extraction began (an archive can need more than one): cut
+  // here, unless the user has pressed Continue since
+  if (m_unpackStopped && m_stage != Stage::Running) {
+    m_unpackCut = m_host.cancelInstall() || m_unpackCut;
+  }
 }
 
 void CollectionSession::setScaleForTest(int divisor)
@@ -1260,53 +1266,9 @@ QString CollectionSession::uniqueModName(int row, const QSet<QString>& taken) co
   return name;
 }
 
-void CollectionSession::buildEntries()
+void CollectionSession::followInstalled(const std::vector<int>& rows,
+                                        QSet<QString> claimed)
 {
-  m_entries.clear();
-  for (int index : m_manifest.installOrder()) {
-    Entry e;
-    e.mod             = index;
-    const auto& mod   = m_manifest.mods[index];
-    e.selected        = true;
-    e.fileVersion     = mod.version;
-    e.size            = mod.fileSize;
-    // a file of another game on Nexus: this instance takes no links for it
-    e.byHand = mod.type == SourceType::Nexus && !gameMatches(domainOf(e));
-    if (mod.type == SourceType::Nexus) {
-      auto it = m_files.find(mod.fileId);
-      if (it != m_files.end()) {
-        if (!it->second.uri.contains('/')) {
-          e.fileName = it->second.uri;
-        }
-        if (it->second.size > 0) {
-          e.size = it->second.size;
-        }
-        if (e.fileVersion.isEmpty()) {
-          e.fileVersion = it->second.version;
-        }
-        e.categoryId = it->second.categoryId;
-        e.category   = it->second.category;
-      }
-    }
-    m_entries.push_back(e);
-  }
-
-  // what was done before
-  const QJsonArray saved = m_saved.value("entries").toArray();
-  QHash<int, int> rowOfMod;
-  rowOfMod.reserve(static_cast<qsizetype>(m_entries.size()));
-  for (int row = static_cast<int>(m_entries.size()) - 1; row >= 0; --row) {
-    rowOfMod.insert(m_entries[row].mod, row);  // the first row of a mod wins
-  }
-  // MO2 Revamped: the folders the state file names, so a mod found under a new
-  // name is never one another entry installed
-  QSet<QString> claimed;
-  for (const auto& v : saved) {
-    const QString name = v.toObject().value("modName").toString().toLower();
-    if (!name.isEmpty()) {
-      claimed.insert(name);
-    }
-  }
   // what each mod of the instance was installed from, read from its meta.ini
   // once, and only when a mod the collection installed is gone
   struct Origin
@@ -1358,7 +1320,7 @@ void CollectionSession::buildEntries()
       if (claimed.contains(origin.name.toLower())) {
         continue;
       }
-      if (!e.fingerprint.isEmpty() && origin.fingerprint == e.fingerprint) {
+      if (sameFolder(origin.fingerprint, e.fingerprint)) {
         same.append(origin.name);
       } else if (hasIds && std::find(origin.files.begin(), origin.files.end(),
                                      std::make_pair(mod.modId, mod.fileId)) !=
@@ -1376,6 +1338,96 @@ void CollectionSession::buildEntries()
     }
     return matches.isEmpty() ? QString() : matches.first();
   };
+  for (int row : rows) {
+    Entry& e = m_entries[row];
+    // MO2 Revamped: a mod installed then but deleted since is installed
+    // again once the user says so at the next start (askAboutDeleted); it
+    // was counted as done and left out of the order. One the user
+    // only renamed is followed to its new name, and one the user marked as
+    // done (perhaps with no mod at all) stays done. Another mod of the same
+    // Nexus file is used as the user's own: shown in the row, and left alone
+    // by the file overrides, the categories and an update
+    QString renamed;
+    bool own = false;
+    if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
+        !m_host.modExists(e.modName) && !(renamed = replacementOf(e, &own)).isEmpty()) {
+      claimed.insert(renamed.toLower());
+      if (own) {
+        log::info("collection {}: '{}' was renamed to '{}'", m_link.slug, e.modName,
+                  renamed);
+      } else {
+        log::info("collection {}: '{}' is gone; '{}' has the same Nexus file and is used",
+                  m_link.slug, e.modName, renamed);
+        e.keptExisting = true;
+        e.reason       = tr("Uses your mod \"%1\"").arg(renamed);
+      }
+      e.modName = renamed;
+    }
+    if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
+        !m_host.modExists(e.modName)) {
+      log::info("collection {}: '{}' was installed before but is gone; the next "
+                "start asks whether to install it again",
+                m_link.slug, e.modName);
+      e.deletedByUser = true;
+      e.status = !e.archive.isEmpty() && QFile::exists(e.archive) ? Status::Downloaded
+                                                                  : Status::Pending;
+      e.reason.clear();
+      e.notes.clear();
+      e.presetResult.clear();
+      e.keptExisting = false;
+      e.fingerprint.clear();
+    }
+  }
+}
+
+void CollectionSession::buildEntries()
+{
+  m_entries.clear();
+  for (int index : m_manifest.installOrder()) {
+    Entry e;
+    e.mod             = index;
+    const auto& mod   = m_manifest.mods[index];
+    e.selected        = true;
+    e.fileVersion     = mod.version;
+    e.size            = mod.fileSize;
+    // a file of another game on Nexus: this instance takes no links for it
+    e.byHand = mod.type == SourceType::Nexus && !gameMatches(domainOf(e));
+    if (mod.type == SourceType::Nexus) {
+      auto it = m_files.find(mod.fileId);
+      if (it != m_files.end()) {
+        if (!it->second.uri.contains('/')) {
+          e.fileName = it->second.uri;
+        }
+        if (it->second.size > 0) {
+          e.size = it->second.size;
+        }
+        if (e.fileVersion.isEmpty()) {
+          e.fileVersion = it->second.version;
+        }
+        e.categoryId = it->second.categoryId;
+        e.category   = it->second.category;
+      }
+    }
+    m_entries.push_back(e);
+  }
+
+  // what was done before
+  const QJsonArray saved = m_saved.value("entries").toArray();
+  QHash<int, int> rowOfMod;
+  rowOfMod.reserve(static_cast<qsizetype>(m_entries.size()));
+  for (int row = static_cast<int>(m_entries.size()) - 1; row >= 0; --row) {
+    rowOfMod.insert(m_entries[row].mod, row);  // the first row of a mod wins
+  }
+  // MO2 Revamped: the folders the state file names, so a mod found under a new
+  // name is never one another entry installed
+  QSet<QString> claimed;
+  for (const auto& v : saved) {
+    const QString name = v.toObject().value("modName").toString().toLower();
+    if (!name.isEmpty()) {
+      claimed.insert(name);
+    }
+  }
+  std::vector<int> restored;
   for (const auto& v : saved) {
     const QJsonObject o = v.toObject();
     const int mod       = o.value("mod").toInt(-1);
@@ -1400,47 +1452,15 @@ void CollectionSession::buildEntries()
       for (const auto& n : o.value("notes").toArray()) {
         e.notes.append(n.toString());
       }
-      // MO2 Revamped: a mod installed then but deleted since is installed
-      // again once the user says so at the next start (askAboutDeleted); it
-      // was counted as done and left out of the order. One the user
-      // only renamed is followed to its new name, and one the user marked as
-      // done (perhaps with no mod at all) stays done. Another mod of the same
-      // Nexus file is used as the user's own: shown in the row, and left alone
-      // by the file overrides, the categories and an update
-      QString renamed;
-      bool own = false;
-      if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
-          !m_host.modExists(e.modName) && !(renamed = replacementOf(e, &own)).isEmpty()) {
-        claimed.insert(renamed.toLower());
-        if (own) {
-          log::info("collection {}: '{}' was renamed to '{}'", m_link.slug, e.modName,
-                    renamed);
-        } else {
-          log::info("collection {}: '{}' is gone; '{}' has the same Nexus file and is used",
-                    m_link.slug, e.modName, renamed);
-          e.keptExisting = true;
-          e.reason       = tr("Uses your mod \"%1\"").arg(renamed);
-        }
-        e.modName = renamed;
-      }
-      if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
-          !m_host.modExists(e.modName)) {
-        log::info("collection {}: '{}' was installed before but is gone; the next "
-                  "start asks whether to install it again",
-                  m_link.slug, e.modName);
-        e.deletedByUser = true;
-        e.status = !e.archive.isEmpty() && QFile::exists(e.archive) ? Status::Downloaded
-                                                                    : Status::Pending;
-        e.reason.clear();
-        e.notes.clear();
-        e.presetResult.clear();
-        e.keptExisting = false;
-        e.fingerprint.clear();
-      }
-      if (e.status == Status::Downloaded && !QFile::exists(e.archive)) {
-        e.status = Status::Pending;
-        e.archive.clear();
-      }
+      restored.push_back(found.value());
+    }
+  }
+  followInstalled(restored, std::move(claimed));
+  for (int row : restored) {
+    Entry& e = m_entries[row];
+    if (e.status == Status::Downloaded && !QFile::exists(e.archive)) {
+      e.status = Status::Pending;
+      e.archive.clear();
     }
   }
 
@@ -1641,6 +1661,8 @@ QJsonObject CollectionSession::stateObject() const
     if (e.leftOut && e.status == Status::Skipped) {
       j.insert("leftOut", true);
     }
+    // what an update knows a mod with no Nexus ids by
+    j.insert("name", m_manifest.mods[e.mod].name);
     j.insert("modId", m_manifest.mods[e.mod].modId);
     j.insert("notes", QJsonArray::fromStringList(e.notes));
     entries.append(j);
@@ -2180,6 +2202,13 @@ void CollectionSession::pause()
     setStage(Stage::Paused);
     saveState();
     flushState();
+    // MO2 Revamped: a mod of several GB kept unpacking for minutes after Pause, and
+    // the window couldn't close until it ended. It's cut, and installed again from
+    // its download on Continue
+    if (m_unpacking) {
+      m_unpackStopped = true;
+      m_unpackCut     = m_host.cancelInstall() || m_unpackCut;
+    }
   }
 }
 
@@ -2261,6 +2290,32 @@ QString CollectionSession::folderFingerprint(const QString& modName) const
       .arg(meta.value("modid").toString())
       .arg(meta.value("version").toString())
       .arg(meta.value("installationFile").toString());
+}
+
+bool CollectionSession::sameFolder(const QString& before, const QString& now)
+{
+  if (before.isEmpty() || now.isEmpty()) {
+    return false;
+  }
+  // an install can write "1.2" where MO2 writes "1.2.0.0" when it saves the mod
+  const auto plain = [](const QString& fingerprint) {
+    QStringList parts = fingerprint.split('|');
+    if (parts.size() > 2) {
+      parts[2] = VersionInfo(parts[2]).canonicalString();
+    }
+    return parts;
+  };
+  return before == now || plain(before) == plain(now);
+}
+
+void CollectionSession::setInstalledVersion(const QString& modName, const QString& path,
+                                            const QString& version)
+{
+  m_host.setModVersion(modName, version);
+  // MO2 writes it to the disk later: without it there now, the fingerprint taken
+  // next would stop matching the folder
+  QSettings meta(QDir(path).filePath("meta.ini"), QSettings::IniFormat);
+  meta.setValue("version", VersionInfo(version).canonicalString());
 }
 
 QStringList CollectionSession::approvedFor(const QString& modName) const
@@ -2911,13 +2966,17 @@ void CollectionSession::pumpInstall()
     return;  // the watchdog comes back
   }
 
-  // the earliest phase with something left
-  int phase = INT_MAX;
-  for (const auto& e : m_entries) {
-    if (!isFinished(e)) {
-      phase = std::min(phase, modOf(e).phase);
+  // buildEntries uses installOrder(), sorted by phase. A retry or selection
+  // while paused can bring back an earlier phase before the timer fires.
+  const auto nextPhase = [this] {
+    for (const auto& e : m_entries) {
+      if (!isFinished(e)) {
+        return modOf(e).phase;
+      }
     }
-  }
+    return INT_MAX;
+  };
+  const int phase = nextPhase();
   if (phase == INT_MAX) {
     finalize();
     return;
@@ -2933,7 +2992,7 @@ void CollectionSession::pumpInstall()
         (mod.type == SourceType::Bundle && e.status == Status::Pending)) {
       m_installing = true;
       QPointer<CollectionSession> self(this);
-      QTimer::singleShot(0, this, [self, row] {
+      QTimer::singleShot(0, this, [self, row, phase, nextPhase, ready = e.status] {
         if (!self) {
           return;  // cov-exclude: the timer's context is the session, so it doesn't fire after the session is gone
         }
@@ -2946,12 +3005,22 @@ void CollectionSession::pumpInstall()
             self->m_installRow     = -1;
             self->m_installPercent = -1;
             emit self->entryChanged(row);
+            if (!self) {
+              return;
+            }
             self->m_installing = false;
             self->saveState();
-            emit self->changed();
             self->scheduleScan();
+            emit self->changed();
           }
         });
+        // Pause or Skip can arrive after this install was queued, including
+        // during entryChanged(). Let the guard release the slot for Continue.
+        if (!self || self->m_stage != Stage::Running ||
+            self->isFinished(self->m_entries[row]) || self->m_entries[row].status != ready ||
+            nextPhase() != phase || self->m_host.installRunning()) {
+          return;
+        }
         try {
           self->installEntry(row);
         } catch (const std::exception& e) {
@@ -3049,9 +3118,13 @@ bool CollectionSession::installEntry(int row)
     // MO2 Revamped: the install runs events with no window of its own in
     // front (its progress is this window's); closing the window waits for it
     ++m_waiting;
+    m_unpacking       = true;
+    m_unpackStopped   = false;
+    m_unpackCut       = false;
     const auto waited = qScopeGuard([self] {
       if (self) {
         --self->m_waiting;
+        self->m_unpacking = false;
       }
     });
     installedName = m_host.installArchive(e.archive, e.modName, approvedBefore);
@@ -3066,6 +3139,15 @@ bool CollectionSession::installEntry(int row)
 
   if (!error.isEmpty()) {
     setStatus(row, Status::Failed, tr("Not installed: %1").arg(error));
+    return false;
+  }
+  // not when the user cancelled the installer's own window after a pause
+  if (installedName.isEmpty() && m_unpackCut) {
+    log::debug("collection {}: '{}' was cut by the pause", m_link.slug, e.modName);
+    // The user may have skipped this file while the extraction was stopping.
+    if (!isFinished(e)) {
+      setStatus(row, Status::Downloaded);
+    }
     return false;
   }
   if (installedName.isEmpty()) {
@@ -3239,8 +3321,9 @@ bool CollectionSession::installBundle(int row)
   m_host.refreshInstalledMod(created->name);
 
   e.modName = created->name;
-  m_host.setModVersion(e.modName, mod.version);
+  setInstalledVersion(e.modName, created->path, mod.version);
   m_host.setModActive(e.modName, true);
+  e.fingerprint = folderFingerprint(e.modName);
   setStatus(row, Status::Installed);
   return true;
 }
@@ -3389,7 +3472,7 @@ bool CollectionSession::installRootMod(int row, bool* handled)
   m_host.refreshInstalledMod(folder);
 
   e.modName = folder;
-  m_host.setModVersion(e.modName, mod.version);
+  setInstalledVersion(e.modName, created->path, mod.version);
   m_host.setModActive(e.modName, true);
   e.rootLayout = true;
   log::info("collection {}: '{}' installed for the game's folder ({} files, from '{}')",
@@ -3941,10 +4024,11 @@ void CollectionSession::prepareUpdate()
   // what each earlier file was, and what became of it
   struct Old
   {
-    QString status, modName, reason, fingerprint;
+    QString status, modName, reason, fingerprint, name;
     bool kept       = false;
     bool markedDone = false;
     bool leftOut    = false;
+    bool deleted    = false;
   };
   std::vector<RevisionFile> before;
   std::vector<Old> olds;
@@ -3953,18 +4037,40 @@ void CollectionSession::prepareUpdate()
     before.push_back({o.value("modId").toInt(), o.value("fileId").toInt()});
     olds.push_back({o.value("status").toString(), o.value("modName").toString(),
                     o.value("reason").toString(), o.value("fingerprint").toString(),
-                    o.value("kept").toBool(), o.value("markedDone").toBool(),
-                    o.value("leftOut").toBool()});
+                    o.value("name").toString(), o.value("kept").toBool(),
+                    o.value("markedDone").toBool(), o.value("leftOut").toBool(),
+                    o.value("deleted").toBool()});
   }
   std::vector<RevisionFile> after;
   for (const auto& e : m_entries) {
     after.push_back({modOf(e).modId, modOf(e).fileId});
   }
-  const RevisionDiff diff = diffRevisions(before, after);
+  RevisionDiff diff = diffRevisions(before, after);
+  // a mod with no Nexus ids (bundled, external) is the same one by its name in the
+  // collection; its files may have changed, so it counts as updated. State files
+  // from before that name was kept have only the mod's name in MO2
+  const auto unnumbered = [](const RevisionFile& f) {
+    return f.modId <= 0 && f.fileId <= 0;
+  };
+  std::erase_if(diff.removed, [&](int b) {
+    const auto it = std::find_if(diff.added.begin(), diff.added.end(), [&](int a) {
+      return unnumbered(before[b]) && unnumbered(after[a]) &&
+             (olds[b].name.isEmpty()
+                  ? olds[b].modName.compare(m_entries[a].modName, Qt::CaseInsensitive) == 0
+                  : olds[b].name == modOf(m_entries[a]).name);
+    });
+    if (it == diff.added.end()) {
+      return false;
+    }
+    diff.changed.emplace_back(b, *it);
+    diff.added.erase(it);
+    return true;
+  });
   const auto installedByUs = [](const Old& o) {
     return o.status == "installed" && !o.kept && o.reason.isEmpty();
   };
 
+  std::vector<int> installed;
   for (const auto& [b, a] : diff.same) {
     Entry& e = m_entries[a];
     if (olds[b].status == "installed") {
@@ -3973,17 +4079,36 @@ void CollectionSession::prepareUpdate()
       e.keptExisting = olds[b].kept;
       e.markedDone   = olds[b].markedDone;
       e.reason       = olds[b].reason;
+      e.fingerprint  = olds[b].fingerprint;
+      installed.push_back(a);
+    } else if (olds[b].deleted) {
+      // noticed before the update: still to be asked about
+      e.modName       = olds[b].modName;
+      e.deletedByUser = true;
     } else if (olds[b].status == "skipped") {
       e.status  = Status::Skipped;
       e.reason  = olds[b].reason;
       e.leftOut = olds[b].leftOut;
     }
   }
+  // renamed or deleted since, as when the same revision is opened again
+  QSet<QString> claimed;
+  for (const Old& o : olds) {
+    if (!o.modName.isEmpty()) {
+      claimed.insert(o.modName.toLower());
+    }
+  }
+  followInstalled(installed, std::move(claimed));
   for (const auto& [b, a] : diff.changed) {
-    // the new file goes into the same mod: replaced without asking, as updated
+    // the new file goes into the same mod: replaced without asking, as updated,
+    // while it is still the folder the collection installed. The user's own
+    // version in its place is asked about (askAboutExisting)
     if (installedByUs(olds[b]) && !olds[b].modName.isEmpty()) {
       m_entries[a].modName = olds[b].modName;
-      m_approved.insert(olds[b].modName.toLower(), folderFingerprint(olds[b].modName));
+      const QString now    = folderFingerprint(olds[b].modName);
+      if (sameFolder(olds[b].fingerprint, now)) {
+        m_approved.insert(olds[b].modName.toLower(), now);
+      }
     }
   }
   m_toRemove.clear();
@@ -3993,8 +4118,7 @@ void CollectionSession::prepareUpdate()
       continue;
     }
     // still the folder the collection installed: else it is the user's now
-    if (!olds[b].fingerprint.isEmpty() &&
-        olds[b].fingerprint == folderFingerprint(olds[b].modName)) {
+    if (sameFolder(olds[b].fingerprint, folderFingerprint(olds[b].modName))) {
       m_toRemove.append(olds[b].modName);
     } else if (m_host.modExists(olds[b].modName)) {
       m_keptNotes.append(olds[b].modName);

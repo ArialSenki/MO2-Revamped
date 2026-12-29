@@ -32,6 +32,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QRegion>
+#include "../../revamped/wine/qtstartup.h"
 #include <QProgressDialog>
 #include <QScreen>
 #include <QTextLayout>
@@ -155,7 +157,14 @@ MessageDialog::MessageDialog(const QString& text, QWidget* reference)
       m_timer(new QTimer(this))
 {
   setObjectName(QStringLiteral("MessageDialog"));
-  setAttribute(Qt::WA_TranslucentBackground);
+  // Wine can render transparent tool-window margins as an opaque rectangle.
+  // Composite the card directly over the owning widget instead.
+  if (reference && mo2r::wine::nativeWine()) {
+    setWindowFlags(Qt::Widget);
+    setAutoFillBackground(false);
+  } else {
+    setAttribute(Qt::WA_TranslucentBackground);
+  }
   setAttribute(Qt::WA_ShowWithoutActivating);
   setAttribute(Qt::WA_DeleteOnClose);
   setFocusPolicy(Qt::NoFocus);
@@ -176,7 +185,10 @@ MessageDialog::~MessageDialog() = default;
 QSize MessageDialog::sizeHint() const
 {
   const int textWidth = std::min(naturalWidth(m_text, font()), MaxText);
-  const int cardWidth = std::max(MinCard, PadX + GlyphSize + GlyphGap + textWidth + PadX);
+  int cardWidth = std::max(MinCard, PadX + GlyphSize + GlyphGap + textWidth + PadX);
+  if (!isWindow() && parentWidget()) {
+    cardWidth = std::min(cardWidth, std::max(MinCard, parentWidget()->width() - 2 * Shadow));
+  }
   const int inner     = cardWidth - (PadX + GlyphSize + GlyphGap + PadX);
   const int cardHeight =
       PadY + std::max(GlyphSize + 4, textHeight(inner)) + PadY;
@@ -253,6 +265,15 @@ void MessageDialog::place()
                       std::max(available.left(), available.right() - size.width() + 1)));
   pos.setY(std::clamp(pos.y(), available.top(),
                       std::max(available.top(), available.bottom() - size.height() + 1)));
+  if (!isWindow() && parentWidget()) {
+    pos = parentWidget()->mapFromGlobal(pos);
+    pos.setX(std::clamp(pos.x(), 0, std::max(0, parentWidget()->width() - width())));
+    pos.setY(std::clamp(pos.y(), 0, std::max(0, parentWidget()->height() - height())));
+  } else if (mo2r::wine::nativeWine()) {
+    QPainterPath outline;
+    outline.addRoundedRect(QRectF(cardRect()), Radius, Radius);
+    setMask(QRegion(outline.toFillPolygon().toPolygon()));
+  }
   move(pos);
 }
 
@@ -372,6 +393,10 @@ void MessageDialog::dismiss()
   m_timer->stop();
   // the ones above it move down into its place
   restack(parentWidget());
+  if (!isWindow()) {
+    close();
+    return;
+  }
   FluentMotion::fadeOut(this, [this] {
     close();
   });
@@ -569,11 +594,14 @@ void MessageDialog::showNotice(const QString& text, QWidget* reference, bool bri
 
   // the notice rises into place; it starts transparent so its first frame
   // does not flash at full opacity
-  const bool animate = FluentMotion::enabled();
+  const bool animate = notice->isWindow() && FluentMotion::enabled();
   if (animate) {
     notice->setWindowOpacity(0.0);
   }
   notice->show();
+  if (!notice->isWindow()) {
+    notice->raise();
+  }
   if (animate) {
     FluentMotion::popIn(notice, -6);
   }

@@ -139,6 +139,8 @@ std::unique_ptr<Instance> InstanceManager::currentInstance() const
   return std::make_unique<Instance>("C:/nowhere", false);
 }
 
+#include "global_instance_settings.inc"
+
 namespace env
 {
 ProfileShortcuts renameProfileInShortcuts(const Instance&, const QString& oldName,

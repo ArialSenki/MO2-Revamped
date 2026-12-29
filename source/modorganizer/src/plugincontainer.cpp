@@ -745,16 +745,6 @@ MOBase::IPlugin* PluginContainer::plugin(MOBase::IPluginDiagnose* diagnose) cons
   return it->second;
 }
 
-MOBase::IPlugin* PluginContainer::plugin(MOBase::IPluginFileMapper* mapper) const
-{
-  auto& map = bf::at_key<IPluginFileMapper>(m_AccessPlugins);
-  auto it   = map.find(mapper);
-  if (it == std::end(map)) {
-    return nullptr;
-  }
-  return it->second;
-}
-
 bool PluginContainer::isEnabled(QString const& pluginName) const
 {
   IPlugin* p = plugin(pluginName);
@@ -763,11 +753,6 @@ bool PluginContainer::isEnabled(QString const& pluginName) const
 bool PluginContainer::isEnabled(MOBase::IPluginDiagnose* diagnose) const
 {
   IPlugin* p = plugin(diagnose);
-  return p ? isEnabled(p) : false;
-}
-bool PluginContainer::isEnabled(MOBase::IPluginFileMapper* mapper) const
-{
-  IPlugin* p = plugin(mapper);
   return p ? isEnabled(p) : false;
 }
 
@@ -890,15 +875,83 @@ std::vector<QObject*> PluginContainer::loadProxied(const QString& filepath,
   return proxiedPlugins;
 }
 
+namespace
+{
+QString fomodDigest(const QString& path)
+{
+  QFile file(path);
+  QCryptographicHash sha(QCryptographicHash::Sha256);
+  if (!file.open(QIODevice::ReadOnly) || !sha.addData(&file))
+    return {};
+  return QString::fromLatin1(sha.result().toHex());
+}
+
+// Keep the plugin's logical name and blacklist entry. Never rewrite a user's
+// DLL or expose extracted files in a shared temp directory.
+QString selectFomod(const QString& bundled)
+{
+  const auto dir = applicationDirectory() + "/revamped-fomod/";
+  QFile receipt(dir + "sha256.txt");
+  if (!receipt.open(QIODevice::ReadOnly)) {
+    log::warn("FOMOD checksum unavailable, using installed plugin '{}'", bundled);
+    return bundled;
+  }
+  const auto expected = QString::fromLatin1(receipt.read(128)).trimmed().toLower();
+  const auto actual = fomodDigest(bundled);
+  if (expected.size() == 64 && expected == actual)
+    return bundled;
+
+  const auto fallback = dir + "installer_fomod.dll";
+  if (expected.size() == 64 && fomodDigest(fallback) == expected &&
+      QPluginLoader(fallback).metaData().value("IID").toString() ==
+          QStringLiteral("org.tannin.InstallerFomod")) {
+    log::warn("FOMOD checksum mismatch at '{}' (SHA256 {}), using verified copy '{}'",
+              bundled, actual, fallback);
+    return fallback;
+  }
+  log::error("FOMOD checksum mismatch at '{}' (SHA256 {}), no verified copy. "
+             "Repair the MO2 Revamped installation.", bundled, actual);
+  return {};
+}
+}
+
 QObject* PluginContainer::loadQtPlugin(const QString& filepath)
 {
-  std::unique_ptr<QPluginLoader> pluginLoader(new QPluginLoader(filepath, this));
+  const auto bundled = applicationDirectory() + "/" +
+                       ToQString(AppConfig::pluginPath()) + "/installer_fomod.dll";
+  const bool primary = QFileInfo(filepath).fileName().compare(
+                           "installer_fomod.dll", Qt::CaseInsensitive) == 0 &&
+                       QFileInfo(filepath) == QFileInfo(bundled);
+  const auto selected = primary ? selectFomod(bundled) : filepath;
+  if (selected.isEmpty()) {
+    m_FailedPlugins.push_back(filepath);
+    return nullptr;
+  }
+  std::unique_ptr<QPluginLoader> pluginLoader(new QPluginLoader(selected, this));
+  const auto metadata = pluginLoader->metaData();
+  const bool fomod = metadata.value("IID").toString() ==
+                     QStringLiteral("org.tannin.InstallerFomod");
+  if (fomod && !primary && QFileInfo::exists(bundled)) {
+    const auto preferred = selectFomod(bundled);
+    if (preferred.isEmpty())
+      return nullptr;
+    const auto other = QPluginLoader(preferred).metaData();
+    if (other.value("IID") == metadata.value("IID") &&
+        other.value("className") == metadata.value("className")) {
+      log::warn("skipping duplicate FOMOD installer '{}' in favor of '{}'", filepath,
+                preferred);
+      return nullptr;
+    }
+  }
   if (pluginLoader->instance() == nullptr) {
     m_FailedPlugins.push_back(filepath);
     log::error("failed to load plugin {}: {}", filepath, pluginLoader->errorString());
   } else {
     QObject* object = pluginLoader->instance();
     if (IPlugin* plugin = registerPlugin(object, filepath, nullptr); plugin) {
+      if (fomod)
+        log::info("loading FOMOD installer from '{}' version {} SHA256 {}", selected,
+                  plugin->version().displayString(), fomodDigest(selected));
       log::debug("loaded plugin '{}' from '{}' - [{}]", plugin->name(),
                  QFileInfo(filepath).fileName(),
                  implementedInterfaces(plugin).join(", "));
@@ -1202,7 +1255,7 @@ void PluginContainer::loadPlugins()
   while (iter.hasNext()) {
     iter.next();
 
-    if (skipPlugin == iter.fileName()) {
+    if (skipPlugin.compare(iter.fileName(), Qt::CaseInsensitive) == 0) {
       log::debug("plugin \"{}\" skipped for this session", iter.fileName());
       continue;
     }

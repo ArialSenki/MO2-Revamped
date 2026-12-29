@@ -40,6 +40,52 @@ Describe 'Test-FileContainsPathNeedle and Test-NoLocalBuildPaths' {
         Test-FileContainsPathNeedle -Path $file -Needles @('c:\needle\path') -ChunkSize 47 | Should -BeTrue
         Test-FileContainsPathNeedle -Path $file -Needles @('c:\needle\other') -ChunkSize 47 | Should -BeFalse
     }
+    It 'does not infer a checkout from words split at read boundaries' {
+        $file = Join-Path $script:needleDir 'words.bin'
+        foreach ($word in 'reported', 'preposition', 'myrepo', 'repoManager') {
+            foreach ($offset in 0..12) {
+                [IO.File]::WriteAllText($file, (' ' * $offset) + $word + ' ', [Text.Encoding]::ASCII)
+                Test-FileContainsPathNeedle -Path $file -Needles @('D:\work\repo') -CheckoutName 'repo' -ChunkSize 5 | Should -BeFalse
+            }
+        }
+        foreach ($value in 'repo', 'prefix repo', 'repo suffix', 'X\repo', 'X/repo/', 'src/RePo/file') {
+            [IO.File]::WriteAllText($file, $value, [Text.Encoding]::ASCII)
+            Test-FileContainsPathNeedle -Path $file -Needles @('D:\work\repo') -CheckoutName 'repo' -ChunkSize 3 | Should -BeTrue
+        }
+    }
+    It 'keeps partial paths but accepts ordinary words in <Name>' -ForEach @(
+        @{ Name='ASCII'; Wide=$false; Offset=0; Large=$false }
+        @{ Name='UTF-16LE'; Wide=$true; Offset=0; Large=$false }
+        @{ Name='unaligned UTF-16LE'; Wide=$true; Offset=1; Large=$false }
+        @{ Name='large ASCII'; Wide=$false; Offset=0; Large=$true }
+        @{ Name='large UTF-16LE'; Wide=$true; Offset=0; Large=$true }
+        @{ Name='large unaligned UTF-16LE'; Wide=$true; Offset=1; Large=$true }
+    ) {
+        $old = $script:repoRoot
+        try {
+            $script:repoRoot = 'D:\Work\repo'
+            $stage = New-Stage 'checkout-token'
+            $file = Join-Path $stage 'payload.bin'
+            $encoding = if ($Wide) { [Text.Encoding]::Unicode } else { [Text.Encoding]::ASCII }
+            foreach ($value in 'reported self-reported myrepo repository', 'RePo\source', 'rEpO/src', 'folder/repo', 'D:/Work/Repo/app.cpp') {
+                $stream = [IO.File]::Create($file)
+                try {
+                    if ($Large) {
+                        $stream.SetLength(4194400)
+                        # The first four characters end at the read boundary.
+                        $stream.Position = 4194304 - $encoding.GetByteCount('repo') + $Offset
+                    } else { $stream.Position = $Offset }
+                    $bytes = $encoding.GetBytes($value)
+                    $stream.Write($bytes, 0, $bytes.Length)
+                } finally { $stream.Dispose() }
+                if ($value.StartsWith('reported')) {
+                    Test-NoLocalBuildPaths -StagePaths @($stage)
+                } else {
+                    { Test-NoLocalBuildPaths -StagePaths @($stage) } | Should -Throw "*local build path in 'payload.bin'*"
+                }
+            }
+        } finally { $script:repoRoot = $old }
+    }
     It 'refuses a payload with this computer''s paths in it, small or large, and takes a clean one' {
         $saved = $env:USERPROFILE
         $env:USERPROFILE = 'C:\Users\Someone'
@@ -84,10 +130,19 @@ Describe 'the Elden Ring only payload' {
             'data\revamped_fluent.py', 'installer_wizard\dialog.py', 'mo2_revamped_tester\__init__.py',
             'basic_games\games\eldenring_mo2_bridge.dll', 'basic_games\games\eldenring_mo2_me3_compat.dll',
             'plugin_python\plugin_python.dll', 'installer_fomod_csharp.dll', 'installer_fomod_csharp\dotnet\installer_fomod_csharp.dll',
-            'plugin_python\dlls\python312.dll', 'plugin_python\libs\pythoncore.zip', 'plugin_python\libs\_ssl.pyd', 'plugin_python\libs\_hashlib.pyd')
+            'plugin_python\dlls\python312.dll', 'plugin_python\libs\pythoncore.zip', 'plugin_python\libs\_ssl.pyd', 'plugin_python\libs\_hashlib.pyd',
+            'plugin_python\libs\_sqlite3.pyd', 'plugin_python\libs\sqlite3.dll')
         $script:extra = @('DDSPreview.py', 'inibakery.dll', 'data\DDS\a.dds', 'basic_games\games\__init__.py', 'basic_games\games\eldenring\other.py', 'basic_games\lib\x.py')
+        $script:extra += 'installer_wizard\ui\other.py'
         $script:notCopied = @('unrelated.py', 'other_plugin\a.py', 'basic_games\games\game_skyrim.py', 'basic_games\games\skyrim\a.py', 'basic_games\games\eldenring\data.json', 'data\other.json', 'data\settings.json',
             'installer_omod\installer_omod.dll', 'basic_games\lib\psutil\tests\t.py', 'plugin_python\__pycache__\x.pyc')
+        $script:notCopied += @(
+            'basic_games\games\quarantine\game_masseffectlegendary.py', 'data\pyCfgDialog.py',
+            'installer_wizard\ui\__init__.py', 'installer_wizard\ui\wizardinstallercomplete.py',
+            'installer_wizard\ui\wizardinstallerdialog.py', 'installer_wizard\ui\wizardinstallererror.py',
+            'installer_wizard\ui\wizardinstallerpage.py', 'installer_wizard\ui\wizardinstallerrequires.py',
+            'installer_wizard\ui\__pycache__\wizardinstallerpage.cpython-312.opt-2.pyc'
+        )
         $script:completeStage = New-Stage 'complete'
         foreach ($file in $script:required + $script:extra + $script:notCopied) { Write-TestFile (Join-Path $script:completeStage "plugins\$file") $file }
     }
@@ -322,19 +377,76 @@ Describe 'the isolated edition as a list of the complete package' {
     }
 }
 
+Describe 'Test-QtVersionLiteral' {
+    It 'distinguishes the final version from a candidate in either direction' {
+        $rc = [Text.Encoding]::Unicode.GetBytes("prefix$([char]0)2.0.0-rc.7$([char]0)other")
+        $stable = [Text.Encoding]::Unicode.GetBytes("prefix$([char]0)2.0.0$([char]0)other")
+        Test-QtVersionLiteral $rc '2.0.0-rc.7' | Should -BeTrue
+        Test-QtVersionLiteral $stable '2.0.0' | Should -BeTrue
+        Test-QtVersionLiteral $rc '2.0.0' | Should -BeFalse
+        Test-QtVersionLiteral $stable '2.0.0-rc.7' | Should -BeFalse
+    }
+    It 'rejects a matching substring at either edge of a different version' {
+        $data = [Text.Encoding]::Unicode.GetBytes("$([char]0)12.0.0$([char]0)2.0.0-rc.70$([char]0)")
+        Test-QtVersionLiteral $data '2.0.0' | Should -BeFalse
+        Test-QtVersionLiteral $data '2.0.0-rc.7' | Should -BeFalse
+    }
+}
+
+Describe 'Test-QtInstallerVersion' {
+    It 'checks the exact Qt subtitle version in the deployed runtime' {
+        $folder = New-Stage 'qt-subtitle'
+        $ui = Join-Path $folder 'MO2RevampedSetupQt.exe'
+        $zip = Join-Path $script:root 'qt-subtitle.zip'
+        $data = [Text.Encoding]::Unicode.GetBytes("prefix$([char]0)9.8.7-rc.12$([char]0)other")
+        [IO.File]::WriteAllBytes($ui, $data)
+        [IO.Compression.ZipFile]::CreateFromDirectory($folder, $zip)
+        { Test-QtInstallerVersion $zip '9.8.7-rc.12' } | Should -Not -Throw
+        { Test-QtInstallerVersion $zip '9.8.7-rc.1' } | Should -Throw '*Qt installer version*'
+        { Test-QtInstallerVersion $zip '9.8.7-rc.13' } | Should -Throw '*Qt installer version*'
+        $empty = New-Stage 'qt-missing'
+        $missing = Join-Path $script:root 'qt-missing.zip'
+        [IO.Compression.ZipFile]::CreateFromDirectory($empty, $missing)
+        { Test-QtInstallerVersion $missing '9.8.7-rc.12' } | Should -Throw '*one MO2RevampedSetupQt.exe*'
+    }
+}
+
+Describe 'Test-SetupVersionResource' -Skip:([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    It 'checks both native versions and rejects a missing version resource' {
+        $folder = New-Stage 'setupversion'
+        $source = Join-Path $folder 'version.cs'
+        $exe = Join-Path $folder 'version.exe'
+        [IO.File]::WriteAllText($source, 'using System.Reflection; [assembly: AssemblyFileVersion("9.8.7.0")] [assembly: AssemblyInformationalVersion("9.8.7-rc.2")] class P { static void Main() {} }')
+        Invoke-TestCsc @('/target:winexe', "/out:$exe", $source)
+        { Test-SetupVersionResource $exe '9.8.7.0' '9.8.7-rc.2' } | Should -Not -Throw
+        { Test-SetupVersionResource $exe '9.8.6.0' '9.8.7-rc.2' } | Should -Throw '*RT_VERSION*'
+        { Test-SetupVersionResource $exe '9.8.7.0' '9.8.7-rc.1' } | Should -Throw '*RT_VERSION*'
+        $empty = Join-Path $folder 'empty.exe'
+        Write-TestFile $empty 'no resources'
+        { Test-SetupVersionResource $empty '9.8.7.0' '9.8.7-rc.2' } | Should -Throw '*RT_VERSION*'
+    }
+}
+
 Describe 'Test-EmbeddedResources' {
     BeforeAll {
         $folder = New-Stage 'resources'
         Write-TestFile (Join-Path $folder 'data1.txt') 'one'
         Write-TestFile (Join-Path $folder 'data2.txt') 'two'
         [IO.File]::WriteAllText((Join-Path $folder 'p.cs'), 'class P { static void Main() { } }')
-        Invoke-TestCsc @('/target:exe', "/out:$folder\p.exe", "/resource:$folder\data1.txt,Mo2RevampedSetup.one", "/resource:$folder\data2.txt,Mo2RevampedSetup.icon.ico", "$folder\p.cs")
+        $script:sourceDir = $folder
+        Write-TestFile (Join-Path $folder 'texts\xx.json') '{}'
+        Invoke-TestCsc @('/target:exe', "/out:$folder\p.exe", "/resource:$folder\texts\xx.json,Mo2RevampedSetup.texts.xx.json", "/resource:$folder\data1.txt,Mo2RevampedSetup.one", "/resource:$folder\data2.txt,Mo2RevampedSetup.icon.ico", "$folder\p.cs")
         $script:exe = Join-Path $folder 'p.exe'
         $script:iconPath = Join-Path $folder 'data1.txt'
     }
     It 'compares the embedded resources with the requested package, counting the icon when there is one' {
         { Test-EmbeddedResources -InstallerPath $script:exe -ExpectedResources @('Mo2RevampedSetup.one') } | Should -Not -Throw
         { Test-EmbeddedResources -InstallerPath $script:exe -ExpectedResources @('Mo2RevampedSetup.one', 'Mo2RevampedSetup.other') } | Should -Throw '*Embedded resources do not match the requested package*'
+        # a language whose texts are not in the executable
+        $second = Join-Path $script:sourceDir 'texts\yy.json'
+        Write-TestFile $second '{}'
+        { Test-EmbeddedResources -InstallerPath $script:exe -ExpectedResources @('Mo2RevampedSetup.one') } | Should -Throw '*Embedded resources do not match*'
+        Remove-Item -LiteralPath $second
         # without an icon file the icon is not expected, and the executable has one
         $script:iconPath = Join-Path $script:root 'no-icon.ico'
         { Test-EmbeddedResources -InstallerPath $script:exe -ExpectedResources @('Mo2RevampedSetup.one') } | Should -Throw '*Embedded resources do not match*'
@@ -366,6 +478,11 @@ Describe 'running the external tools' {
         $script:iconPath = Join-Path $folder 'icon.ico'
         $script:sourceFiles = @('One.cs', 'Two.cs')
         $script:qtRuntimeZip = Join-Path $folder 'qt.zip'
+        # the translated texts of the languages InstallerText.cs doesn't hold: every .json, no other file
+        $script:sourceDir = Join-Path $folder 'source'
+        Write-TestFile (Join-Path $script:sourceDir 'texts\de.json') '{}'
+        Write-TestFile (Join-Path $script:sourceDir 'texts\fr.json') '{}'
+        Write-TestFile (Join-Path $script:sourceDir 'texts\notes.txt') 'not a language'
         Write-TestFile $script:iconPath 'icon'
         Write-TestFile $script:qtRuntimeZip 'zip'
         $output = Join-Path $folder 'Setup.exe'
@@ -374,7 +491,8 @@ Describe 'running the external tools' {
         $call | Should -Match '/target:winexe'
         $call | Should -Match '/define:A;B'
         $call | Should -Match '/win32icon:.*icon\.ico /resource:.*icon\.ico,Mo2RevampedSetup\.icon\.ico'
-        $call | Should -Match '/resource:x\.zip,Setup\.x /resource:.*qt\.zip,Mo2RevampedSetup\.qt-runtime\.zip One\.cs Two\.cs'
+        $call | Should -Match '/resource:x\.zip,Setup\.x /resource:[^ ]*de\.json,Mo2RevampedSetup\.texts\.de\.json /resource:[^ ]*fr\.json,Mo2RevampedSetup\.texts\.fr\.json /resource:.*qt\.zip,Mo2RevampedSetup\.qt-runtime\.zip One\.cs Two\.cs'
+        $call | Should -Not -Match 'notes\.txt'
         $output | Should -Exist
         # no icon, no defines
         Remove-Item $script:iconPath

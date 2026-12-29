@@ -237,9 +237,9 @@ void ForcedLoadDialog::buildFluentLayout()
   head->addWidget(glyph, 0, Qt::AlignVCenter);
   auto* names = new QVBoxLayout;
   names->setSpacing(2);
-  m_name = new QLabel(card);
+  m_name = new FluentPanels::ElidedLabel(card);
   m_name->setObjectName(QStringLiteral("instanceDetailName"));
-  m_caption = new QLabel(card);
+  m_caption = new FluentPanels::ElidedLabel(card);
   m_caption->setObjectName(QStringLiteral("instanceDetailCaption"));
   names->addWidget(m_name);
   names->addWidget(m_caption);
@@ -478,18 +478,21 @@ void ForcedLoadDialog::refreshFluent()
   m_empty->setVisible(!has);
   m_duplicate->setEnabled(has);
   m_remove->setEnabled(has && !rule->getForced());
+  // Both labels are created by buildFluentLayout() before m_cardsBuilt is set.
+  auto* name = static_cast<FluentPanels::ElidedLabel*>(m_name);
+  auto* caption = static_cast<FluentPanels::ElidedLabel*>(m_caption);
   if (!has) {
-    m_name->setText(tr("No library selected"));
-    m_caption->setText(tr("Add one to load it into a program"));
+    name->setFullText(tr("No library selected"));
+    caption->setFullText(tr("Add one to load it into a program"));
     m_fluentSyncing = false;
     return;
   }
 
   const QString library = QFileInfo(rule->getLibraryPath()).fileName();
-  m_name->setText(library.isEmpty() ? tr("New library") : library);
-  m_caption->setText(rule->getProcess().isEmpty()
-                         ? tr("Choose the program it goes into")
-                         : tr("Loaded into %1").arg(rule->getProcess()));
+  name->setFullText(library.isEmpty() ? tr("New library") : library);
+  caption->setFullText(rule->getProcess().isEmpty()
+                           ? tr("Choose the program it goes into")
+                           : tr("Loaded into %1").arg(rule->getProcess()));
   m_enabled->setChecked(rule->getEnabled());
   if (m_library->text() != rule->getLibraryPath()) {
     m_library->setText(rule->getLibraryPath());

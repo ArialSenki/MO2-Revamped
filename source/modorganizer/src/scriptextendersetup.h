@@ -3,9 +3,10 @@
 
 // MO2 Revamped: the game's script extender (SKSE, F4SE, NVSE, OBSE...). Its
 // loader and DLLs have to sit next to the game's exe, where a mod can't put
-// them: when an archive of the extender is installed, MO2 offers to copy those
-// files into the game folder and installs the rest (Data\Scripts) as a mod
-// that keeps the list of what it copied. Before the game starts through the
+// them: when an archive of the extender is installed, MO2 offers to keep those
+// files in the mod's Root folder, which puts them there only while the game
+// runs, or to copy them into the game folder with the rest (Data\Scripts) as a
+// mod that keeps the list of what it copied. Before the game starts through the
 // loader, MO2 checks that the extender was made for the game's version.
 
 #include <ifiletree.h>
@@ -52,8 +53,9 @@ public:
     GameFolder,
     // Data as a mod; the user copies the rest
     Myself,
-    // the archive goes through the installers as before (Root Builder)
-    RegularMod,
+    // one mod with everything: the loader and DLLs in its Root folder (MO2's
+    // own or Root Builder's), Data as the mod's files
+    Mod,
     Cancel,
   };
 

@@ -339,6 +339,20 @@ void nexus()
   a1->m_nexusCategory                      = 0;
   r.open("A1");
   CHECK(!r.has("Nexus"));
+
+  // a mod from another site, with no Nexus id: its page opens for the new version
+  a1->m_nexusId = 0;
+  r.open("A1");
+  CHECK(r.has("Open the new version's page"));
+  g_explored.clear();
+  r.run("Open the new version's page");
+  CHECK(g_explored == QStringList{"https://example.invalid/page"});
+  a1->m_updateAvailable = false;
+  r.open("A1");
+  CHECK(!r.has("Open the new version's page"));
+  a1->m_updateAvailable = true;
+  r.open("A1", {"A1", "A2"});
+  CHECK(!r.has("Open the new version's page"));
 }
 
 // ---- folders and the clipboard
@@ -505,6 +519,14 @@ void wholeList()
   CHECK(run("Create separator") == N{"createSeparator "});
   CHECK(run("Enable all") == N{"allMatching 1"});
   CHECK(run("Disable all") == N{"allMatching 0"});
+  CHECK(run("Reposition legacy mods…") == N{"reviewLegacyMods"});
+  r.core.profile = nullptr;
+  emit menu.aboutToShow();
+  auto* review = menu.findChild<QAction*>("reviewLegacyMods");
+  CHECK(review && !review->isEnabled());
+  r.core.profile = &r.profile;
+  emit menu.aboutToShow();
+  CHECK(run("Reposition legacy mods…") == N{"reviewLegacyMods"});
   CHECK(run("Check for updates") == N{"checkAll"});
   CHECK(run("Auto assign categories") == N{"assignCategories"});
   CHECK(run("Refresh") == N{"refresh"});
@@ -627,6 +649,9 @@ void categories()
     return nullptr;
   };
   CHECK(radio("Armor") && radio("Armor")->isChecked());
+  // from A to Z
+  CHECK(primary->actions().size() == 2 &&
+        qobject_cast<QWidgetAction*>(primary->actions()[0])->defaultWidget() == radio("Armor"));
   calls.clear();
   emit primary->aboutToHide();
   CHECK(calls.isEmpty() && a2->primaryCategory() == 20);
@@ -794,6 +819,65 @@ void categoryOddities()
 
 // ---- no selection
 
+void toolbarMenus()
+{
+  Rig r;
+  QMenu menu;
+  ModListContextMenu::populateAllModsMenu(&menu, r.view.get());
+  CHECK(Rig::entries(menu) == N({"Install mod...", "Check for updates",
+                                 "Auto assign categories"}));
+  calls.clear();
+  for (auto* a : menu.actions()) {
+    a->trigger();
+  }
+  CHECK(calls == N({"installMod ", "checkAll", "assignCategories"}));
+  const auto show = [&](const QStringList& rows) {
+    r.select(rows);
+    ModListContextMenu::populateAddToListMenu(&menu, r.view.get());
+    return Rig::entries(menu);
+  };
+  const auto blocked = [&](const QStringList& rows) {
+    const auto names = show(rows);
+    return names == N{"Sort by priority and select one mod or separator."} &&
+           !menu.actions().front()->isEnabled();
+  };
+  CHECK(blocked({}));
+  CHECK(blocked({"A1", "B1"}));
+  CHECK(blocked({"Overwrite"}));
+  CHECK(blocked({"B1_backup"}));
+  r.core.list.headings.insert(r.index("A2").row());
+  CHECK(blocked({"A2"}));
+  r.core.list.headings.clear();
+  r.view->m_sortColumn = -1;
+  CHECK(blocked({"A1"}));
+  r.view->m_sortColumn = ModList::COL_PRIORITY;
+  CHECK(show({"A1"}) == N({"Install mod above…", "Create empty mod above",
+                           "Create separator above"}));
+  calls.clear();
+  for (auto* a : menu.actions()) {
+    a->trigger();
+  }
+  CHECK(calls == N({"installMod A1", "createEmptyMod A1", "createSeparator A1"}));
+  calls.clear();
+  r.select({"B1"});
+  for (auto* a : menu.actions()) {
+    a->trigger();
+  }
+  CHECK(calls.isEmpty());
+  r.select({"A1"});
+  r.view->m_sortOrder = Qt::DescendingOrder;
+  menu.actions().front()->trigger();
+  CHECK(calls.isEmpty());
+  CHECK(show({"B1"}) == N({"Install mod below…", "Create empty mod below",
+                           "Create separator above"}));
+  CHECK(show({"SepA"}) == N({"Install mod inside…", "Create empty mod inside",
+                             "Create separator above"}));
+  // The row number survived, but a refresh put a different mod there.
+  std::swap(ModInfo::all[0], ModInfo::all[1]);
+  menu.actions().front()->trigger();
+  CHECK(calls.isEmpty());
+}
+
 void nothingSelected()
 {
   Rig r;
@@ -821,6 +905,7 @@ int main(int argc, char** argv)
       {"folders", folders},       {"separators", separators}, {"others", others},
       {"wholeList", wholeList},   {"categories", categories},
       {"nothingSelected", nothingSelected},
+      {"toolbarMenus", toolbarMenus},
       {"nextToAMod", nextToAMod},
       {"expandableRows", expandableRows},
       {"headingSelected", headingSelected},

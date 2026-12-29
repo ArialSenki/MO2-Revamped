@@ -19,6 +19,14 @@ public:
   }
 };
 
+// a plugin whose method of that name takes something else: it can't be asked
+class OddListingGame : public QObject
+{
+  Q_OBJECT
+public:
+  Q_INVOKABLE QVariant archiveContents(int) const { return QVariant(1); }
+};
+
 class SilentGame : public QObject
 {
   Q_OBJECT

@@ -79,6 +79,7 @@ public:
   // start the "Export Mod List" dialog
   //
   void exportModListCSV() const;
+  void reviewLegacyMods() const;
 
   // display mod information
   //

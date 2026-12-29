@@ -9,13 +9,18 @@
 #pragma once
 
 #include "core/bethesdagame.h"
+#include "diagnose/memorydiagnose.h"
+
+#include <iplugindiagnose.h>
 
 namespace mo2r::bethesda
 {
 
-class TtwGame : public BethesdaGame
+class TtwGame : public BethesdaGame, public MOBase::IPluginDiagnose
 {
   Q_OBJECT
+  Q_INTERFACES(MOBase::IPlugin MOBase::IPluginGame MOBase::IPluginFileMapper
+                   MOBase::IPluginDiagnose)
   // the old plugin's IID; MO2 loads either the same way
   Q_PLUGIN_METADATA(IID "org.tannin.GameFalloutTTW" FILE "gamettw.json")
 
@@ -30,6 +35,18 @@ public:
   QStringList primarySources() const override;
   // New Vegas' apps, PCR edition included
   QString steamAPPId() const override;
+
+public:  // IPluginDiagnose
+  std::vector<unsigned int> activeProblems() const override;
+  QString shortDescription(unsigned int key) const override;
+  QString fullDescription(unsigned int key) const override;
+  bool hasGuidedFix(unsigned int) const override { return false; }
+  void startGuidedFix(unsigned int) const override {}
+
+private:
+  static constexpr unsigned int ProblemMemory = 1;
+
+  MemoryDiagnose m_MemoryDiagnose;
 };
 
 }  // namespace mo2r::bethesda

@@ -335,24 +335,6 @@ void DirectoryRefresher::stealModFilesIntoStructure(DirectoryEntry* directoryStr
   }
 }
 
-void DirectoryRefresher::addModFilesToStructure(DirectoryEntry* directoryStructure,
-                                                const QString& modName, int priority,
-                                                const QString& directory,
-                                                const QStringList& stealFiles)
-{
-  TimeThis tt("DirectoryRefresher::addModFilesToStructure()");
-
-  std::wstring directoryW = ToWString(QDir::toNativeSeparators(directory));
-  DirectoryStats dummy;
-
-  if (stealFiles.length() > 0) {
-    stealModFilesIntoStructure(directoryStructure, modName, priority, directory,
-                               stealFiles);
-  } else {
-    directoryStructure->addFromOrigin(ToWString(modName), directoryW, priority, dummy);
-  }
-}
-
 void DirectoryRefresher::addModToStructure(DirectoryEntry* directoryStructure,
                                            const QString& modName, int priority,
                                            const QString& directory,

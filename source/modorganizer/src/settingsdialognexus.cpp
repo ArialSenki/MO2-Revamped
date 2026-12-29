@@ -21,6 +21,7 @@
 #include <QLabel>
 #include <QLayout>
 #include <QLayoutItem>
+#include <QLineEdit>
 #include <QAbstractScrollArea>
 #include <QSizePolicy>
 #include <QVBoxLayout>
@@ -160,16 +161,16 @@ public:
     // disconnecting is the Disconnect button's job
     auto updateOk = [this] {
       ui->buttonBox->button(QDialogButtonBox::Ok)
-          ->setEnabled(!ui->key->toPlainText().trimmed().isEmpty());
+          ->setEnabled(!ui->key->text().trimmed().isEmpty());
     };
-    connect(ui->key, &QPlainTextEdit::textChanged, this, updateOk);
+    connect(ui->key, &QLineEdit::textChanged, this, updateOk);
     updateOk();
   }
 
   void accept() override
   {
     // a key has no spaces: a pasted one can bring a line break or a space along
-    m_key = ui->key->toPlainText().simplified().remove(QLatin1Char(' '));
+    m_key = ui->key->text().simplified().remove(QLatin1Char(' '));
     QDialog::accept();
   }
 
@@ -184,7 +185,7 @@ public:
   {
     const auto text = QApplication::clipboard()->text();
     if (!text.isEmpty()) {
-      ui->key->setPlainText(text);
+      ui->key->setText(text);
     }
   }
 

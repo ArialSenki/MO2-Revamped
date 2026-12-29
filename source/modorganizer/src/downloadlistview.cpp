@@ -373,6 +373,17 @@ void DownloadListView::onDoubleClick(const QModelIndex& index)
     emit resumeDownload(row);
 }
 
+void DownloadListView::addGroupingToggle(QMenu& menu)
+{
+  auto* grouped = menu.addAction(tr("Group by origin"), [this](bool on) {
+    if (m_Groups) {
+      m_Groups->groups().setGrouped(on);
+    }
+  });
+  grouped->setCheckable(true);
+  grouped->setChecked(m_Groups->groups().grouped());
+}
+
 void DownloadListView::onHeaderCustomContextMenu(const QPoint& point)
 {
   QMenu menu;
@@ -389,6 +400,11 @@ void DownloadListView::onHeaderCustomContextMenu(const QPoint& point)
     menu.addAction(checkableAction);
   }
 
+  // Sorting applies within each group. Offer the flat list where users sort.
+  if (m_Groups) {
+    menu.addSeparator();
+    addGroupingToggle(menu);
+  }
   menu.exec(header()->viewport()->mapToGlobal(point));
 
   // view/hide columns depending on check-state
@@ -399,10 +415,9 @@ void DownloadListView::onHeaderCustomContextMenu(const QPoint& point)
       const QCheckBox* checkBox =
           qobject_cast<const QCheckBox*>(widgetAction->defaultWidget());
       if (checkBox != nullptr) {
-        header()->setSectionHidden(i, !checkBox->isChecked());
+        header()->setSectionHidden(i++, !checkBox->isChecked());
       }
     }
-    ++i;
   }
 
   qobject_cast<DownloadListHeader*>(header())->ensureReadableSections();
@@ -1251,11 +1266,7 @@ void DownloadListView::addGroupActions(QMenu& menu, const QModelIndex& index)
     });
   }
 
-  QAction* grouped = menu.addAction(tr("Group by origin"), [this](bool on) {
-    m_Groups->groups().setGrouped(on);
-  });
-  grouped->setCheckable(true);
-  grouped->setChecked(groups.grouped());
+  addGroupingToggle(menu);
 
   if (groups.grouped() && model() != nullptr && model()->rowCount() > 1) {
     menu.addAction(tr("Expand all groups"), [this] {

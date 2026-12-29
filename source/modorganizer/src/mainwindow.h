@@ -267,6 +267,7 @@ private:
   void openCollection(const QString& link, bool autoStart = false, int updateFrom = -1);
   void askForCollection();
   void askForWabbajackList();
+  void checkGameFiles();
   void browseWabbajackLists();
   void openWabbajackList(const QString& path);
   // opens m_WabbajackPending once no question of the list's window is up
@@ -319,7 +320,11 @@ private:
   // MO2 Revamped: once per instance, when the script extender is installed
   // and Run starts something else: offers to start the game through it
   void offerScriptExtenderLaunch();
+
+  // the programs the mods bring, added to the list next to Run
+  void listNewPrograms();
   bool m_ScriptExtenderOffered      = false;
+  bool m_RootModEnabled = false;  // a mod with a Root folder was switched on
   bool m_ScriptExtenderOfferPending = false;
   QString queryRestore(const QString& filePath);
   void createProfileBackup(bool includeModList, bool includePluginOrder);
@@ -378,8 +383,8 @@ private:
   // openWabbajackList()
   QString m_WabbajackPending;
   QPointer<Wabbajack::ListBrowser> m_WabbajackBrowser;
-  // a notice waits for its turn, see showUpdateNotice()
-  bool m_UpdateNoticeWaiting = false;
+  // Only the latest request may open a deferred notice.
+  quint64 m_UpdateNoticeRequest = 0;
   // the Update command as it is without an update, to put back
   QString m_UpdateActionText, m_UpdateActionTip;
   bool m_UpdateShown = false;

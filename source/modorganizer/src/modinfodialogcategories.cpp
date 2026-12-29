@@ -4,6 +4,9 @@
 #include "ui_modinfodialog.h"
 #include <QSignalBlocker>
 
+#include <algorithm>
+#include <vector>
+
 CategoriesTab::CategoriesTab(ModInfoDialogTabContext cx)
     : ModInfoDialogTab(std::move(cx))
 {
@@ -49,11 +52,21 @@ void CategoriesTab::add(const CategoryFactory& factory,
                         const std::set<int>& enabledCategories, QTreeWidgetItem* root,
                         int rootLevel)
 {
+  // MO2 Revamped: from A to Z, not in the order of categories.dat
+  std::vector<int> indices;
   for (int i = 0; i < static_cast<int>(factory.numCategories()); ++i) {
-    if (factory.getParentID(i) != rootLevel) {
-      continue;
+    if (factory.getParentID(i) == rootLevel) {
+      indices.push_back(i);
     }
+  }
+  // "None", the first one, stays first
+  const bool none = !indices.empty() && factory.getCategoryID(indices.front()) == 0;
+  std::stable_sort(indices.begin() + (none ? 1 : 0), indices.end(), [&](int a, int b) {
+    return factory.getCategoryDisplayName(a).localeAwareCompare(
+               factory.getCategoryDisplayName(b)) < 0;
+  });
 
+  for (const int i : indices) {
     int categoryID = factory.getCategoryID(i);
 
     QTreeWidgetItem* newItem =

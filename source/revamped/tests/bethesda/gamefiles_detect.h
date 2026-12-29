@@ -148,6 +148,19 @@ void testExtenderChecks(const QString& root)
   CHECK(extenderRuntimeMissing(&s.game, &expected));
   CHECK_EQ(expected, runtime);
   CHECK(extenderRuntimeMissing(&s.game, nullptr));
+  // the game's script extender feature is gone: nothing to look the runtime up for
+  {
+    const auto features = s.organizer.features.list;
+    auto& list          = s.organizer.features.list;
+    list.erase(std::remove_if(list.begin(), list.end(),
+                              [](const auto& f) {
+                                return f->typeInfo() == typeid(ScriptExtender);
+                              }),
+               list.end());
+    CHECK(list.size() < features.size());
+    CHECK(!extenderRuntimeMissing(&s.game, nullptr));
+    list = features;
+  }
 
   // an active mod's Root/ folder puts it there at launch; an inactive one doesn't
   Mod inactive, active, bare;
@@ -166,6 +179,18 @@ void testExtenderChecks(const QString& root)
   CHECK(!extenderRuntimeMissing(&s.game, nullptr));
   QFile::remove(active.folder + "/Root/" + runtime);
   CHECK(extenderRuntimeMissing(&s.game, nullptr));
+  // the extender installed as a mod: its loader only in an active mod's Root/
+  QFile::remove(s.dir + "/skse64_loader.exe");
+  CHECK(!extenderRuntimeMissing(&s.game, nullptr));
+  write(inactive.folder + "/Root/skse64_loader.exe", "x");
+  CHECK(!extenderRuntimeMissing(&s.game, nullptr));
+  write(active.folder + "/Root/skse64_loader.exe", "x");
+  CHECK(extenderRuntimeMissing(&s.game, nullptr));
+  write(active.folder + "/Root/" + runtime, "x");
+  CHECK(!extenderRuntimeMissing(&s.game, nullptr));
+  QFile::remove(active.folder + "/Root/" + runtime);
+  QFile::remove(active.folder + "/Root/skse64_loader.exe");
+  write(s.dir + "/skse64_loader.exe", "x");
   write(s.dir + "/" + runtime, "x");
   CHECK(!extenderRuntimeMissing(&s.game, nullptr));
   QFile::remove(s.dir + "/" + runtime);

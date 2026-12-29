@@ -322,7 +322,7 @@ namespace Mo2RevampedSetup
         // its folder, except unins000.exe, whose folder is its own. On a
         // standard installation /removeall also needs /removeappdata, as the
         // instances in AppData are what it removes. The exit code is 0 when
-        // the task worked, 1 when it failed and 2 for a wrong command line
+        // the task worked, 3 for missing Visual C++, 1 for failure and 2 for a wrong command line
         // (an unknown switch, a stray word, /restore); the log is in
         // Program Files\MO2 Revamped Setup\Installer Logs (%TEMP%\MO2 Revamped\Installer
         // Logs for a run without elevation).
@@ -543,6 +543,20 @@ namespace Mo2RevampedSetup
                         process.WaitForExit();
                         exitCode = process.ExitCode;
                     }
+                    // Wine has no PowerShell cleanup helper. Once the child has
+                    // exited only our own temporary executable needs removing.
+                    if (WineHost.NativeWine)
+                    {
+                        try
+                        {
+                            SetupEngine.Changing("delete", copy);
+                            File.Delete(copy);
+                            SetupEngine.Changing("delete", work);
+                            Directory.Delete(work, false);
+                        }
+                        catch (IOException ex) { SetupDiagnostics.Info("Uninstaller cleanup deferred: " + ex.Message); }
+                        catch (UnauthorizedAccessException ex) { SetupDiagnostics.Info("Uninstaller cleanup deferred: " + ex.Message); }
+                    }
                     Environment.ExitCode = exitCode;
                     return true;
                 }
@@ -602,11 +616,11 @@ namespace Mo2RevampedSetup
                 }
                 SetupDiagnostics.BeginOperation(request);
                 OperationResult result = SetupEngine.Execute(request, null);
-                SetupDiagnostics.Info("Silent run finished: " + (result.Success ? "success" : "needs attention") + ". " +
+                exitCode = !result.Success ? 1 : result.MissingVcRuntime ? 3 : 0;
+                SetupDiagnostics.Info("Silent run finished: " + (exitCode == 0 ? "success" : "needs attention") + ". " +
                     InstallerText.T(result.Message ?? "") + " " + (result.Details ?? ""));
                 if (result.Success && !String.IsNullOrEmpty(result.LaunchPath) && !UnelevatedLauncher.Start(result.LaunchPath))
                     SetupDiagnostics.Info("MO2 could not be opened after the silent run.");
-                exitCode = result.Success ? 0 : 1;
             }
             catch (Exception ex)
             {
@@ -617,7 +631,7 @@ namespace Mo2RevampedSetup
             return true;
         }
 
-        private static bool IsSwitch(string argument, string name)
+        internal static bool IsSwitch(string argument, string name)
         {
             if (String.IsNullOrEmpty(argument)) return false;
             string value = argument.TrimStart('/', '-');
@@ -651,7 +665,8 @@ namespace Mo2RevampedSetup
                     string programFiles = SetupEngine.FolderPath(Environment.SpecialFolder.ProgramFiles);
                     string parent = Path.Combine(programFiles, "MO2 Revamped Setup");
                     SetupEngine.Changing("write", parent);
-                    Directory.CreateDirectory(parent);
+                    string problem = SetupEngine.PrepareProtectedFolder(parent);
+                    if (problem != null) throw new UnauthorizedAccessException(problem);
                     // what a power cut or a killed setup left behind
                     foreach (string old in Directory.GetDirectories(parent))
                     {
@@ -714,7 +729,7 @@ namespace Mo2RevampedSetup
 
         private static Exception WorkFolderRefused(Exception error)
         {
-            return new InvalidOperationException(String.Format(InstallerText.T("Windows no dejó crear la carpeta de trabajo protegida en Archivos de programa, así que el instalador no continuó. Comprueba el espacio libre y que ningún antivirus la esté bloqueando, y vuelve a intentarlo.\n\n{0}"), error.Message));
+            return new InvalidOperationException(String.Format(InstallerText.T("Windows no dejó crear la carpeta de trabajo protegida en Program Files, así que el instalador no continuó. Comprueba el espacio libre y que ningún antivirus la esté bloqueando, y vuelve a intentarlo.\n\n{0}"), error.Message));
         }
 
         internal static void RemoveWorkFolder(string folder)
@@ -732,7 +747,10 @@ namespace Mo2RevampedSetup
 
         internal static bool IsElevated()
         {
-            return SetupEngine.ElevatedProcess();
+            // Wine reports an administrator token without a Windows elevation
+            // boundary. Use the same user workspace for Qt, IPC and VC setup.
+            // Registry hints must never relax the Windows path checks.
+            return !WineHost.NativeWine && SetupEngine.ElevatedProcess();
         }
 
         // An elevated run reads its request and writes its answers only in the
@@ -743,6 +761,7 @@ namespace Mo2RevampedSetup
         {
             if (!IsElevated()) return;
             string protectedRoot = Path.Combine(SetupEngine.FolderPath(Environment.SpecialFolder.ProgramFiles), "MO2 Revamped Setup");
+            SafeFiles.CheckPath(Path.GetDirectoryName(Path.GetFullPath(path)));
             string prefix = Path.GetFullPath(protectedRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (!Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(InstallerText.T("Un instalador con permisos de administrador solo trabaja dentro de su carpeta protegida: ") + path);
@@ -945,7 +964,7 @@ namespace Mo2RevampedSetup
             bool pending = state != null && !String.Equals(state.Status, "Restored", StringComparison.OrdinalIgnoreCase) &&
                 !String.Equals(state.Status, "Uninstalled", StringComparison.OrdinalIgnoreCase);
             bool validBackup = false;
-            if (pending && !String.IsNullOrWhiteSpace(state.BackupDirectory) && Directory.Exists(state.BackupDirectory))
+            if (pending && !String.IsNullOrWhiteSpace(state.BackupDirectory) && SafeFiles.BackupDirectoryExists(state.BackupDirectory))
             {
                 foreach (InstallFileState file in state.Files ?? new List<InstallFileState>())
                 {
@@ -954,7 +973,7 @@ namespace Mo2RevampedSetup
                     {
                         string root = Path.GetFullPath(state.BackupDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                         string backup = Path.GetFullPath(Path.Combine(state.BackupDirectory, file.Path));
-                        if (backup.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(backup)) { validBackup = true; break; }
+                        if (backup.StartsWith(root, StringComparison.OrdinalIgnoreCase) && SetupEngine.BackupFileExists(backup)) { validBackup = true; break; }
                     }
                     catch { }
                 }
@@ -1259,6 +1278,49 @@ namespace Mo2RevampedSetup
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
         private static extern IntPtr GetProcAddress(IntPtr module, string name);
 
+        // A registry key is useful for compatibility, but must never decide
+        // where an elevated Windows installer puts its uninstaller.
+        internal static bool NativeWine
+        {
+            get
+            {
+                IntPtr module = GetModuleHandle("ntdll.dll");
+                return module != IntPtr.Zero && GetProcAddress(module, "wine_get_version") != IntPtr.Zero;
+            }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetProcessWindowStation();
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr LoadLibraryEx(string name, IntPtr file, uint flags);
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
+        private delegate int NativeMessageBox(IntPtr hwnd, string message, string title, uint flags);
+
+        // Older Wine Mono cannot resolve user32 after the System32-only loader
+        // policy. Probe the actual capability, not a distribution/version name.
+        internal static bool MissingSystemImports(string[] args)
+        {
+            if (!NativeWine || Type.GetType("Mono.Runtime") == null) return false;
+            try { GetProcessWindowStation(); return false; }
+            catch (DllNotFoundException) { }
+            const string reason = "MO2 Revamped could not load user32.dll with Wine Mono. " +
+                "Use Wine Mono 11.2.0 or a compatible newer version in this prefix, or try UMU-Proton 11. " +
+                "No installation changes were made.";
+            Console.Error.WriteLine(reason);
+            foreach (string arg in args ?? new string[0])
+                if (InstallerBackend.IsSwitch(arg, "S") || InstallerBackend.IsSwitch(arg, "silent") ||
+                    InstallerBackend.IsSwitch(arg, "quiet") || InstallerBackend.IsSwitch(arg, "verysilent")) return true;
+            // Windows Forms itself needs the unavailable import.
+            IntPtr user = LoadLibraryEx(Path.Combine(Environment.SystemDirectory, "user32.dll"), IntPtr.Zero, 0x800);
+            IntPtr address = user == IntPtr.Zero ? IntPtr.Zero : GetProcAddress(user, "MessageBoxW");
+            if (address != IntPtr.Zero)
+                ((NativeMessageBox)Marshal.GetDelegateForFunctionPointer(address, typeof(NativeMessageBox)))(
+                    IntPtr.Zero, reason, "MO2 Revamped Setup", 0x10);
+            return true;
+        }
+
         private static bool? running;
 
         public static bool IsRunning
@@ -1269,8 +1331,7 @@ namespace Mo2RevampedSetup
                 {
                     try
                     {
-                        IntPtr ntdll = GetModuleHandle("ntdll.dll");
-                        running = ntdll != IntPtr.Zero && GetProcAddress(ntdll, "wine_get_version") != IntPtr.Zero;
+                        running = NativeWine;
                     }
                     catch { running = false; } // cov-exclude: GetModuleHandle and GetProcAddress answer a null pointer, they don't throw
                     // as MO2 does (env::runningUnderWine): Wine builds that hide

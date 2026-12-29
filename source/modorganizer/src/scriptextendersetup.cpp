@@ -27,7 +27,7 @@ namespace
 
 constexpr char16_t GameFolderGlyph = 0xE896;  // Download
 constexpr char16_t MyselfGlyph     = 0xE8B7;  // Folder
-constexpr char16_t RegularModGlyph = 0xE7B8;  // Package
+constexpr char16_t ModGlyph        = 0xE7B8;  // Package
 
 const QString RecordGroup = QStringLiteral("scriptExtender");
 
@@ -251,10 +251,10 @@ ScriptExtenderSetup::Choice ScriptExtenderSetup::ask(QWidget* parent,
 
   FluentContentDialog dialog(
       parent, QStringLiteral("ScriptExtenderSetupDialog"),
-      tr("Install %1 in the game folder?").arg(name),
+      tr("How do you want to install %1?").arg(name),
       tr("%1 is the game's script extender. Mods that need it work only when the game "
          "starts through its loader, which has to be next to the game's exe with its "
-         "DLLs. The rest of the archive goes in as a mod.")
+         "DLLs.")
           .arg(name));
 
   const QString gameVersion = game.gameVersion();
@@ -274,25 +274,26 @@ ScriptExtenderSetup::Choice ScriptExtenderSetup::ask(QWidget* parent,
   {
     GameFolder = 101,
     Myself,
-    RegularMod
+    Mod
   };
+  FluentChoices::addOption(
+      dialog, ModGlyph, tr("Install it as a &mod"),
+      tr("The game folder stays clean: MO2 puts the loader and its DLLs there when the "
+         "game starts and takes them out when it closes. Each profile can have its own "
+         "version, and you update or remove it like any mod."),
+      Mod)
+      ->setRecommended(true);
   FluentChoices::addOption(
       dialog, GameFolderGlyph, tr("&Install it in the game folder"),
       tr("MO2 copies the loader and its DLLs next to the game's exe and keeps their list "
          "in the mod, so removing the mod can send them to the Recycle Bin. The files "
          "of an older %1 there go to the Recycle Bin.")
           .arg(name),
-      GameFolder)
-      ->setRecommended(true);
+      GameFolder);
   FluentChoices::addOption(dialog, MyselfGlyph, tr("I'll &copy the files myself"),
                            tr("MO2 installs the rest as a mod and shows which files go "
                               "into the game folder."),
                            Myself);
-  FluentChoices::addOption(dialog, RegularModGlyph, tr("Install it as a &regular mod"),
-                           tr("The whole archive goes into a mod: for tools "
-                              "that put a mod's files in the game folder when it starts, "
-                              "such as Root Builder."),
-                           RegularMod);
   auto* cancel = dialog.addButton(tr("Cancel"));
   QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
   fitHeight(dialog, 600);
@@ -302,8 +303,8 @@ ScriptExtenderSetup::Choice ScriptExtenderSetup::ask(QWidget* parent,
     return Choice::GameFolder;
   case Myself:
     return Choice::Myself;
-  case RegularMod:
-    return Choice::RegularMod;
+  case Mod:
+    return Choice::Mod;
   default:
     return Choice::Cancel;
   }

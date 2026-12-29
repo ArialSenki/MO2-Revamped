@@ -31,7 +31,6 @@ public:
 
   QDir currentSavesDir() const;
 
-  void startMonitorSaves();
   void stopMonitorSaves();
   void hideSaveGameInfo();
 

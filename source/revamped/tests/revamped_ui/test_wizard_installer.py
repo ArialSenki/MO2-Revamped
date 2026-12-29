@@ -100,9 +100,10 @@ class Organizer:
     def pluginList(self):
         return self.plugins
 
-    def findFiles(self, parent, pattern):
-        self.last_search = (parent, pattern)
-        return self.found.get((parent, pattern), [])
+    def findFiles(self, parent, wanted):
+        # as MO2: the filter gets each file's name, the answer is full paths
+        self.last_search = parent
+        return [f for f in self.found.get(parent, []) if wanted(Path(f).name)]
 
     def pluginSetting(self, plugin, key):
         return self.settings.get(key, {"priority": 120, "enabled": True}.get(key))
@@ -167,6 +168,8 @@ class Manager(Case):
         manager = self.manager(mobase.private.makeTree())
         self.assertEqual(manager.getPluginLoadOrder("A.esp"), 3)
         self.assertEqual(manager.getPluginLoadOrder("none.esp"), -1)
+        self.assertEqual(manager.getPluginLoadOrder("none.esp", 99), 99)
+        self.assertEqual(manager.getPluginLoadOrder("A.esp", 99), 3)
         self.assertEqual(manager.getPluginStatus("A.esp"), 2)
         self.assertEqual(manager.getPluginStatus("B.esp"), 0)
         self.assertEqual(manager.getPluginStatus("none.esp"), -1)
@@ -186,13 +189,17 @@ class Manager(Case):
         self.assertEqual(manager.getFolder("..\\gone"), "")
         self.assertEqual(manager.getFilename("..\\gone"), "")
         # others go through the VFS
-        self.org.found[("", "*plugin.esp")] = [str(self.root / "plugin.esp")]
-        self.org.found[("Sub", "*x.nif")] = [str(data / "a.nif")]
+        self.org.found[""] = [str(self.root / "OtherPlugin.esp"), str(self.root / "[Patch] Plugin.esp")]
+        self.org.found["Sub"] = [str(data / "a.nif")]
+        # a file whose name only ends the same is another file
+        self.assertFalse(manager.dataFileExists("plugin.esp"))
+        self.org.found[""].append(str(self.root / "Plugin.esp"))
         self.assertTrue(manager.dataFileExists("plugin.esp"))
-        self.assertTrue(manager.dataFileExists("Sub/x.nif", "plugin.esp"))
+        self.assertTrue(manager.dataFileExists("[patch] plugin.esp"))
+        self.assertTrue(manager.dataFileExists("Sub/A.nif", "plugin.esp"))
         self.assertFalse(manager.dataFileExists("plugin.esp", "missing.esp"))
-        self.assertEqual(self.org.last_search, ("", "*missing.esp"))
-        self.assertEqual(manager.getFilename("Sub/x.nif"), "a.nif")
+        self.assertEqual(self.org.last_search, "")
+        self.assertEqual(manager.getFilename("Sub/A.nif"), "a.nif")
         self.assertEqual(manager.getFilename("missing.esp"), "")
         self.assertTrue(manager.dataFileExists())
 
@@ -306,11 +313,10 @@ class Installer(Case):
         self.assertEqual(mod.settings, {"select0-description": "Pick one", "select0-option0": "High",
                                         "select1-description": "Two"})
 
-    def test_fomod_and_omod_flags(self):
+    def test_fomod_flag(self):
         self.assertFalse(self.plugin._hasFomodInstaller())
-        self.org.enabled = {"Fomod Installer", "Omod Installer"}
+        self.org.enabled = {"Fomod Installer"}
         self.assertTrue(self.plugin._hasFomodInstaller())
-        self.assertTrue(self.plugin._hasOmodInstaller())
 
     def test_entries_to_extract(self):
         tree = make_tree({"00 Core": ["a.PNG", "b.jpg", "c.txt", "d.ini", "e.esp"]})
@@ -459,6 +465,51 @@ class Installer(Case):
         images = FakeDialog.instances[-1].args[4]
         self.assertEqual(sorted(str(k).replace("\\", "/") for k in images),
                          ["00 Core/pic.png", "01 High/sub/h.jpg"])
+
+    def test_images_of_an_archive_with_a_top_folder(self):
+        # the script names them from its own folder, not from the archive's
+        tree = mobase.private.makeTree()
+        for path in ("Mod/wizard.txt", "Mod/00 Core/core.esp", "Mod/images/a.png", "Mod/images/b.INI"):
+            tree.addFile(path)
+        self.prepare(tree)
+        self.install(tree)
+        images = FakeDialog.instances[-1].args[4]
+        self.assertEqual([str(k).replace("\\", "/") for k in images], ["images/a.png"])
+
+    def tweaked(self, files, ini, chosen=("00 Core",)):
+        """The INI files install() makes: their path in the mod and their text."""
+        tree = self.prepare(make_tree({"00 Core": list(files)}))
+
+        def choose(dlg):
+            dlg.chosen, dlg.ini = list(chosen), ini
+
+        self.answer(choose)
+        self.result = self.install(tree)
+        return {k.replace("\\", "/"): v.read_text(encoding="utf-8") for k, v in self.created.items()}
+
+    def test_tweaks_of_a_file_that_is_not_an_ini(self):
+        # only images and .ini files are extracted before the questions
+        made = self.tweaked(["cfg/Mod.cfg"], {"cfg/Mod.cfg": [WizardINISettingEdit("cfg/Mod.cfg", "S", "k", 1)]})
+        self.assertEqual(made, {"cfg/Mod.cfg": "; from cfg/Mod.cfg\nset a to 1\n\n[S]\nk = 1\n"})
+
+    def test_a_file_that_cannot_be_extracted_fails_the_install(self):
+        tree = self.prepare(make_tree({"00 Core": ["Mod.cfg"]}),
+                            paths=lambda made: made if len(made) > 1 or made[0].endswith("wizard.txt") else [])
+        self.answer(lambda dlg: setattr(dlg, "ini", {"Mod.cfg": [WizardINISettingEdit("Mod.cfg", "S", "k", 1)]}))
+        self.assertIs(self.install(tree), mobase.InstallResult.FAILED)
+
+    def test_one_file_named_in_several_ways(self):
+        both = [WizardINISettingEdit("New.ini", "S", "a", 1), WizardINISettingEdit("new.ini", "S", "b", 2)]
+        # the state gives every tweak of a file under each spelling of its name
+        made = self.tweaked([], {
+            "New.ini": both, "new.ini": both,
+            "INI Tweaks/NEW.ini": [WizardINISettingEdit("INI Tweaks/NEW.ini", "S", "c", 3)],
+        })
+        self.assertEqual(made, {"INI Tweaks/New.ini": "[S]\na = 1\nb = 2\nc = 3"})
+
+    def test_tweaks_of_a_file_in_ini_tweaks_named_without_the_folder(self):
+        made = self.tweaked(["INI Tweaks/Mine.ini"], {"Mine.ini": [WizardINISettingEdit("Mine.ini", "S", "k", 1)]})
+        self.assertEqual(made, {"INI Tweaks/Mine.ini": "; from 00 Core/INI Tweaks/Mine.ini\nset a to 1\n\n[S]\nk = 1\n"})
 
     def test_accepted_builds_the_tree(self):
         tree = self.prepare()

@@ -250,6 +250,7 @@
                                                       ],
                                        "interfaces":  [
                                                           "com.tannin.ModOrganizer.Plugin/2.0",
+                                                          "com.tannin.ModOrganizer.PluginDiagnose/1.1",
                                                           "com.tannin.ModOrganizer.PluginFileMapper/2.0",
                                                           "com.tannin.ModOrganizer.PluginGame/2.0"
                                                       ]
@@ -470,6 +471,7 @@
                                                 ],
                                  "interfaces":  [
                                                     "com.tannin.ModOrganizer.Plugin/2.0",
+                                                    "com.tannin.ModOrganizer.PluginDiagnose/1.1",
                                                     "com.tannin.ModOrganizer.PluginFileMapper/2.0",
                                                     "com.tannin.ModOrganizer.PluginGame/2.0"
                                                 ]
@@ -1154,7 +1156,6 @@
                                                    "msvcp140.dll",
                                                    "oleaut32.dll",
                                                    "shell32.dll",
-                                                   "user32.dll",
                                                    "usvfs_x64.dll",
                                                    "vcruntime140.dll",
                                                    "vcruntime140_1.dll"
@@ -1178,7 +1179,6 @@
                                                    "msvcp140.dll",
                                                    "oleaut32.dll",
                                                    "shell32.dll",
-                                                   "user32.dll",
                                                    "usvfs_x86.dll",
                                                    "vcruntime140.dll"
                                                ],

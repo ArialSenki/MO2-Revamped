@@ -92,17 +92,6 @@ private:
        std::vector<FO4TextureChunk>& texChunks);
 
   /**
-   * construct from loose file
-   * @param name the base name of the file inside the archive
-   * @param sourceFile the file to read from
-   * @param folder the folder to add the file to
-   * @param toggleCompressed if true, the default compression mode of the
-   *                         archive is overwritten
-   */
-  File(const std::string& name, const std::filesystem::path& sourceFile, Folder* folder,
-       bool toggleCompressed);
-
-  /**
    * @return true if its compression mode for this file differs from the archive default
    */
   bool compressToggled() const { return m_ToggleCompressed; }
@@ -112,16 +101,11 @@ private:
    *         an archive
    */
   BSAHash getDataOffset() const { return m_DataOffset; }
-  void writeHeader(std::fstream& file) const;
-  EErrorCode writeData(std::fstream& sourceArchive, std::fstream& targetArchive) const;
-
-  void setFileSize(BSAULong fileSize) { m_FileSize = fileSize; }
 
   void readFileName(std::fstream& file, bool testHashes);
 
 private:
   Folder* m_Folder;
-  bool m_New;
 
   BSAHash m_NameHash;
   std::string m_Name;
@@ -133,9 +117,6 @@ private:
   FO4TextureHeader m_TextureHeader = {};
   std::vector<FO4TextureChunk> m_TextureChunks;
 
-  std::filesystem::path m_SourceFile;
-  bool m_ToggleCompressedWrite;
-  mutable BSAULong m_DataOffsetWrite;
 };
 
 extern bool ByOffset(const File::Ptr& LHS, const File::Ptr& RHS);

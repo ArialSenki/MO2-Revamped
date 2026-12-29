@@ -33,6 +33,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QTimer>
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <iomanip>
 #include <memory>
 #include <qstandardpaths.h>
@@ -103,22 +104,6 @@ static std::string makeShmId(const QString& settingsFile)
 }
 using namespace MOBase;
 
-std::string to_hex(void* bufferIn, size_t bufferSize)
-{
-  unsigned char* buffer = static_cast<unsigned char*>(bufferIn);
-  std::ostringstream temp;
-  temp << std::hex;
-  for (size_t i = 0; i < bufferSize; ++i) {
-    temp << std::setfill('0') << std::setw(2) << (unsigned int)buffer[i];
-    if ((i % 16) == 15) {
-      temp << "\n";
-    } else {
-      temp << " ";
-    }
-  }
-  return temp.str();
-}
-
 LogWorker::LogWorker()
     : m_Buffer(1024, '\0'), m_QuitRequested(false),
       m_LogFile(
@@ -126,8 +111,12 @@ LogWorker::LogWorker()
           QString("/logs/usvfs-%1.log")
               .arg(QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd_hh-mm-ss")))
 {
-  m_LogFile.open(QIODevice::WriteOnly);
-  log::debug("usvfs log messages are written to {}", m_LogFile.fileName());
+  if (m_LogFile.open(QIODevice::WriteOnly)) {
+    log::debug("usvfs log messages are written to {}", m_LogFile.fileName());
+  } else {
+    log::warn("cannot open usvfs log {}: {}", m_LogFile.fileName(),
+              m_LogFile.errorString());
+  }
 }
 
 LogWorker::~LogWorker() {}
@@ -139,9 +128,17 @@ void LogWorker::process()
   int noLogCycles = 0;
   while (!m_QuitRequested) {
     if (usvfsGetLogMessages(&m_Buffer[0], m_Buffer.size(), false)) {
-      m_LogFile.write(m_Buffer.c_str());
-      m_LogFile.write("\n");
-      m_LogFile.flush();
+      // Keep draining the queue even when the log directory is unavailable.
+      // Report a failed write once instead of retrying on each message.
+      if (m_LogFile.isOpen()) {
+        const auto length = static_cast<qint64>(std::strlen(m_Buffer.c_str()));
+        if (m_LogFile.write(m_Buffer.data(), length) != length ||
+            m_LogFile.write("\n", 1) != 1 || !m_LogFile.flush()) {
+          log::warn("cannot write usvfs log {}: {}", m_LogFile.fileName(),
+                    m_LogFile.errorString());
+          m_LogFile.close();
+        }
+      }
       noLogCycles = 0;
     } else {
       QThread::msleep(std::min(40, noLogCycles) * 5);

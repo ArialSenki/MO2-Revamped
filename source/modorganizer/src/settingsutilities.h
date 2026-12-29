@@ -138,14 +138,11 @@ public:
     setImpl(m_settings, settingName(m_name, key), "", key, value);
   }
 
-  void remove(const QString& key);
-
-  QStringList keys() const;
 
   template <class F>
   void for_each(F&& f) const
   {
-    for (const QString& key : keys()) {
+    for (const QString& key : m_settings.childKeys()) {
       f(key);
     }
   }

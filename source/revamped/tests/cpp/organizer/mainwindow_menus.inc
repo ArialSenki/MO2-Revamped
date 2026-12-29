@@ -574,6 +574,19 @@ void settingsChanged()
   CHECK(mw::called("check updates"));
   change([](Settings& s) { s.setUpdateChannel(UpdateChannel::Beta); });
   CHECK(mw::called("check updates"));
+
+  // An old beta notice cannot describe the stable channel while offline.
+  w.core->selfUpdater.releases = {{"v9.0.0-rc.1", "Nine", "Changes"}};
+  emit w.core->selfUpdater.updateAvailable();
+  CHECK(status->updateAvailable);
+  change([](Settings& s) {
+    s.network().setOfflineMode(true);
+    s.setUpdateChannel(UpdateChannel::Stable);
+  });
+  CHECK(!status->updateAvailable);
+  CHECK(!mw::called("check updates"));
+  change([](Settings& s) { s.network().setOfflineMode(false); });
+  CHECK(mw::count("check updates") == 1);
 }
 
 // =============================================================================
@@ -942,6 +955,18 @@ void firstSteps()
   CHECK(!wasOffered(w));
   win.show();
   {
+    // A popup must keep the offer pending even on the last idle check.
+    QMenu menu(&win);
+    menu.addAction("Open");
+    menu.popup(win.mapToGlobal(QPoint(12, 12)));
+    CHECK(QApplication::activePopupWidget() == &menu);
+    Dialogs d({press("Not now")});
+    offer(120, 1);
+    CHECK(!wasOffered(w));
+    CHECK(d.titles.isEmpty() && menu.isVisible());
+    menu.close();
+  }
+  {
     Dialogs d({press("Not now")});
     mw::calls.clear();
     offer(1, 1);
@@ -1052,6 +1077,41 @@ void collectionWindow()
     CHECK(d.done() && d.saw("This isn't the address of a Nexus collection."));
     CHECK(current() == nullptr);
   }
+  // Correcting the game must replace the wrong-game dialog, even if the
+  // collection slug and revision are unchanged.
+  mw::calls.clear();
+  open("nxm://fallout4/collections/shared01/revisions/2");
+  CHECK(current() && current()->link().game == "fallout4");
+  open("nxm://skyrimspecialedition/collections/shared01/revisions/2");
+  CHECK(made("shared01") == 2);
+  CHECK(current() && current()->link().game == "skyrimspecialedition");
+  closeAll<CollectionDialog>(win);
+
+  // Case alone keeps the same window. A different game still needs its
+  // own validation when the current window already matches the instance.
+  mw::calls.clear();
+  open("nxm://skyrimspecialedition/collections/shared01/revisions/2");
+  auto* skyrim = current();
+  open("nxm://SKYRIMSPECIALEDITION/collections/shared01/revisions/2");
+  CHECK(skyrim && current() == skyrim && made("shared01") == 1);
+  open("nxm://skyrimse/collections/shared01/revisions/2");
+  CHECK(skyrim && current() == skyrim && made("shared01") == 1);
+  // An unpinned link requests the latest revision. It cannot safely reuse
+  // a pinned dialog (or vice versa), even for the same game and slug.
+  open("shared01");
+  CHECK(made("shared01") == 2 && current() && current()->link().revision == -1);
+  open(collectionPage("shared01"));
+  CHECK(made("shared01") == 2);
+  open("nxm://skyrimspecialedition/collections/shared01/revisions/2");
+  CHECK(made("shared01") == 3 && current() && current()->link().revision == 2);
+  open("nxm://fallout4/collections/shared01/revisions/2");
+  CHECK(made("shared01") == 4);
+  CHECK(current() && current()->link().game == "fallout4");
+  open("shared01");
+  CHECK(made("shared01") == 5);
+  CHECK(current() && current()->link().game.isEmpty());
+  closeAll<CollectionDialog>(win);
+
   mw::calls.clear();
   open(collectionPage("first001", 2), true, 1);
   CollectionDialog* first = current();
@@ -1062,10 +1122,10 @@ void collectionWindow()
   CHECK(first->isVisible());
   CHECK(mw::called("collection autostart 1"));
   CHECK(mw::called("collection update from 1"));
-  // the same one again, in any case, or its newest: shown
+  // the same pinned revision again, in any case: shown
   mw::calls.clear();
   first->hide();
-  open(collectionPage("FIRST001"));
+  open(collectionPage("FIRST001", 2));
   CHECK(first->isVisible());
   open(collectionPage("first001", 2));
   CHECK(mw::count("collection ") == 0);

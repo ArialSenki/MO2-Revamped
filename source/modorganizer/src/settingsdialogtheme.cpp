@@ -17,6 +17,8 @@
 #include "fluentmotion.h"
 #include "messagedialog.h"
 #include <QAbstractItemView>
+#include <QAction>
+#include <QSettings>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDockWidget>
@@ -479,6 +481,26 @@ void ThemeSettingsTab::loadToolbarCard()
         styleIndex = ui->toolbarButtonStyleCombo->count() - 1;
       }
       ui->toolbarButtonStyleCombo->setCurrentIndex(styleIndex);
+      // The card heading inserts a row above the form. Append full-width
+      // rows to the live layout so the switches never cover a combo box.
+      auto* layout = ui->toolbarViewLayout;
+      bool hasMenuHeading = false;
+      for (auto* action : mainToolbar->actions()) {
+        if (!action->property("modToolbarSetting").isValid()) {
+          continue;
+        }
+        if (!hasMenuHeading) {
+          auto* label = new QLabel(QObject::tr("Toolbar menus"), ui->toolbarViewGroup);
+          label->setObjectName(QStringLiteral("fluentSettingSubheading"));
+          label->setWordWrap(true);
+          layout->addWidget(label, layout->rowCount(), 0, 1, 2);
+          hasMenuHeading = true;
+        }
+        auto* box = new QCheckBox(action->text(), ui->toolbarViewGroup);
+        box->setObjectName(action->objectName() + QStringLiteral("Visible"));
+        box->setChecked(action->isVisible());
+        layout->addWidget(box, layout->rowCount(), 0, 1, 2);
+      }
     } else {
       ui->toolbarIconSizeCombo->setEnabled(false);
       ui->toolbarButtonStyleCombo->setEnabled(false);
@@ -538,6 +560,21 @@ void ThemeSettingsTab::updateDisplayAndToolbar()
   }
 
   if (auto* mainWindow = qobject_cast<QMainWindow*>(dialog().parentWidget())) {
+    // Apply on OK, before the toolbar is measured at its new size.
+    if (auto* bar = mainWindow->findChild<QToolBar*>(QStringLiteral("toolBar"))) {
+      for (auto* action : bar->actions()) {
+        const auto key = action->property("modToolbarSetting").toString();
+        if (key.isEmpty()) {
+          continue;
+        }
+        auto* box = ui->toolbarViewGroup->findChild<QCheckBox*>(
+            action->objectName() + QStringLiteral("Visible"));
+        if (box && box->isChecked() != action->isVisible()) {
+          action->setVisible(box->isChecked());
+          QSettings(settings().filename(), QSettings::IniFormat).setValue(key, box->isChecked());
+        }
+      }
+    }
     const QVariant iconSizeData = ui->toolbarIconSizeCombo->currentData();
     const QVariant buttonStyleData = ui->toolbarButtonStyleCombo->currentData();
     if (iconSizeData.isValid() && buttonStyleData.isValid()) {

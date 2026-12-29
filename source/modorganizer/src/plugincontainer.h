@@ -265,7 +265,6 @@ public:
    */
   MOBase::IPlugin* plugin(QString const& pluginName) const;
   MOBase::IPlugin* plugin(MOBase::IPluginDiagnose* diagnose) const;
-  MOBase::IPlugin* plugin(MOBase::IPluginFileMapper* mapper) const;
 
   /**
    * @brief Find the game plugin corresponding to the given name.
@@ -295,7 +294,6 @@ public:
   // These are friendly methods that called isEnabled(plugin(arg)).
   bool isEnabled(QString const& pluginName) const;
   bool isEnabled(MOBase::IPluginDiagnose* diagnose) const;
-  bool isEnabled(MOBase::IPluginFileMapper* mapper) const;
 
   /**
    * @brief Enable or disable a plugin.

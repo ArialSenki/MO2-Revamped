@@ -4,6 +4,9 @@ ModOrganizer2 repositories at the commits of the Mod Organizer 2.5.2 release
 The repository of <name> is https://github.com/ModOrganizer2/modorganizer-<name>,
 except cmake_common, which is https://github.com/ModOrganizer2/cmake_common.
 Changes made for MO2 Revamped are in later commits of this repository.
+game_gamebryo and the game_* plugins are no longer in this folder: MO2 Revamped
+has its own (source/revamped/games/bethesda), written with those commits as
+reference. They stay in the list so Check-Upstream.ps1 reports their fixes.
 lootcli's src/ is from a later commit (MO2's port to libloot 0.29), not 2.5.2's.
 bsatk takes wide paths as in MO2's later 9c941f9ea9 ("Make BSATK wide character
 compatible"), adapted: that commit's inverted source-file test, and its path /

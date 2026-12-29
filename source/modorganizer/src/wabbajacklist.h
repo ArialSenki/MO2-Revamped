@@ -250,7 +250,6 @@ struct ModList
   // directive and source types this doesn't know
   QStringList unknownTypes;
 
-  qint64 downloadSize() const;
 };
 
 // reads a .wabbajack; nullopt and the reason in *error when it can't.

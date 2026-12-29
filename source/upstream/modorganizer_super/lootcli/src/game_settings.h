@@ -37,14 +37,10 @@ enum struct GameId : uint8_t
 
 GameType GetGameType(const GameId gameId);
 
-float GetMinimumHeaderVersion(const GameId gameId);
-
 std::filesystem::path GetDataPath(const GameId gamiId,
                                   const std::filesystem::path& gamePath);
 
 std::string ToString(const GameId gameId);
-
-bool SupportsLightPlugins(const GameType gameType);
 
 std::string GetMasterFilename(const GameId gameId);
 
@@ -68,7 +64,6 @@ public:
   std::string Name() const;  // Returns the game's name, eg. "TES IV: Oblivion".
   std::string FolderName() const;
   std::string Master() const;
-  float MinimumHeaderVersion() const;
   std::string MasterlistSource() const;
   std::filesystem::path GamePath() const;
   std::filesystem::path GameLocalPath() const;
@@ -76,7 +71,6 @@ public:
 
   GameSettings& SetName(const std::string& name);
   GameSettings& SetMaster(const std::string& masterFile);
-  GameSettings& SetMinimumHeaderVersion(float minimumHeaderVersion);
   GameSettings& SetMasterlistSource(const std::string& source);
   GameSettings& SetGamePath(const std::filesystem::path& path);
   GameSettings& SetGameLocalPath(const std::filesystem::path& GameLocalPath);
@@ -87,7 +81,6 @@ private:
   GameType type_{GameType::tes4};
   std::string name_;
   std::string masterFile_;
-  float minimumHeaderVersion_{0.0f};
 
   std::string lootFolderName_;
 

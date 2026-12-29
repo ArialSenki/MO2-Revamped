@@ -148,8 +148,12 @@ internal static partial class UninstallTest
         return Path.Combine(root, "sys", folder.ToString());
     }
 
+    private static bool usersThrows;
+    private static readonly Guid UsersFolder = new Guid("0762D272-C50A-4BB0-A382-697DCD729B80");
+
     private static string KnownFolderFor(Guid id)
     {
+        if (id == UsersFolder && usersThrows) throw new InvalidOperationException("test: no Users folder");
         if (id == OneDrive) return null;
         if (id == Music) throw new InvalidOperationException("test: no known folder");
         return Path.Combine(root, "known", id.ToString("N").Substring(0, 8));
@@ -239,10 +243,21 @@ internal static partial class UninstallTest
     // ---- files
     private static string P(params string[] parts) { return Path.Combine(root, Path.Combine(parts)); }
 
+    // SafeFiles can create deep backups even when the system's long-path
+    // policy is off. The test must also be able to populate and remove them.
+    private static string ExtendedPath(string path)
+    {
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
+        string full = Path.GetFullPath(path);
+        return full.StartsWith(@"\\", StringComparison.Ordinal)
+            ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+    }
+
     private static string Write(string path, string text)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path));
-        File.WriteAllText(path, text);
+        string file = path.Length >= 260 ? ExtendedPath(path) : path;
+        Directory.CreateDirectory(Path.GetDirectoryName(file));
+        File.WriteAllText(file, text);
         return path;
     }
 
@@ -281,7 +296,8 @@ internal static partial class UninstallTest
         BitConverter.GetBytes((ushort)print.Length).CopyTo(buffer, 14);
         substitute.CopyTo(buffer, 16);
         print.CopyTo(buffer, 16 + substitute.Length + 2);
-        using (SafeFileHandle handle = CreateFile(link, 0x40000000, 0, IntPtr.Zero, 3, BackupSemantics | OpenReparsePoint, IntPtr.Zero))
+        // shared (7): an antivirus or the indexer may be looking at the new folder
+        using (SafeFileHandle handle = CreateFile(link, 0x40000000, 7, IntPtr.Zero, 3, BackupSemantics | OpenReparsePoint, IntPtr.Zero))
         {
             if (handle.IsInvalid) throw new Win32Exception();
             int returned;
@@ -431,15 +447,15 @@ internal static partial class UninstallTest
         try
         {
             setup = Assembly.LoadFrom(args[2]);
+            // the setup's own call, now that its assembly is there (the switches are set already)
+            setup.GetType("Mo2RevampedSetup.InstallerBackend", true).GetMethod("EnableLongPaths", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null);
             engine = setup.GetType("Mo2RevampedSetup.SetupEngine", true);
             setup.GetType("Mo2RevampedSetup.InstallerText", true).GetMethod("SetLanguage").Invoke(null, new object[] { "es" });
-            // what an aborted earlier run left (its own key and folders only)
-            using (RegistryKey software = Registry.CurrentUser.OpenSubKey("Software", true))
-                foreach (string name in software.GetSubKeyNames())
-                    if (name.StartsWith("MO2R-" + Name + "-test-", StringComparison.Ordinal)) software.DeleteSubKeyTree(name, false);
-            foreach (string old in Directory.GetDirectories(Path.GetTempPath(), "mo2r-" + Name + "-*")) RemoveTree(old);
+            // Only remove this run's key and folder in finally. Another test
+            // may be using the same account and TEMP at the same time.
             string id = Guid.NewGuid().ToString("N");
-            root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "mo2r-" + Name + "-" + id)).TrimEnd('\\');
+            root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "mo2r-" + id.Substring(0, 20))).TrimEnd('\\');
+            if (Directory.Exists(root)) { root = null; throw new IOException("Test folder already exists"); }
             Directory.CreateDirectory(root);
             registry = Registry.CurrentUser.CreateSubKey(@"Software\MO2R-" + Name + "-test-" + id);
             registryName = registry.Name;
@@ -471,6 +487,7 @@ internal static partial class UninstallTest
             Run("nxm", Nxm);
             Run("unregistered", Unregistered);
             Run("reverse", Reverse);
+            Run("restore entry messages", RestoreEntryMessages);
             Run("shared saves", SharedSaves);
             Run("handle checks", HandleChecks);
 #endif
@@ -513,7 +530,7 @@ internal static partial class UninstallTest
         sessionThrows = false;
         folderThrowAt = 0;
         sessionUser = sessionDomain = null;
-        registryThrows = registryReadOnly = manifestThrows = false;
+        registryThrows = registryReadOnly = manifestThrows = usersThrows = false;
         scheduleResult = true;
         scheduled.Clear();
         resources.Clear();
@@ -528,6 +545,7 @@ internal static partial class UninstallTest
     // the test's own folder, never through a link
     private static void RemoveTree(string directory)
     {
+        directory = ExtendedPath(directory);
         foreach (string entry in Directory.GetFileSystemEntries(directory))
         {
             FileAttributes attributes = File.GetAttributes(entry);
@@ -905,19 +923,66 @@ internal static partial class UninstallTest
                 File.GetLastWriteTimeUtc(Path.Combine(inside, "full", "y.txt")) == File.GetLastWriteTimeUtc(Path.Combine(inside, "full", "x.txt")), "handles: a copy keeps the text and the time");
             Expect(Fails(() => Call("CopyFile", Path.Combine(inside, "full", "x.txt"), Path.Combine(inside, "full", "y.txt"), false)) is IOException, "handles: a copy never overwrites unasked");
 
-            // the installation's own path a link the user made: followed; swapped later: refused
+            // the installation's own path a link: refused both before and after a swap
             string real = P("hc", "real"), other = P("hc", "other");
             Directory.CreateDirectory(real);
             Directory.CreateDirectory(other);
             string redirected = P("hc", "redirected");
             Junction(redirected, real);
             SafeCall("Trust", redirected);
-            Call("WriteBytes", Path.Combine(redirected, "ModOrganizer.ini"), Encoding.UTF8.GetBytes("[General]"));
-            Expect(File.Exists(Path.Combine(real, "ModOrganizer.ini")), "handles: an installation folder that is a link is followed");
+            error = Throws("WriteBytes", Path.Combine(redirected, "ModOrganizer.ini"), Encoding.UTF8.GetBytes("[General]"));
+            Expect(Refused(error) && !File.Exists(Path.Combine(real, "ModOrganizer.ini")), "refuse junction at installation root");
             Directory.Delete(redirected);
             Junction(redirected, other);
             error = Throws("WriteBytes", Path.Combine(redirected, "ModOrganizer.ini"), Encoding.UTF8.GetBytes("x"));
             Expect(Refused(error) && !File.Exists(Path.Combine(other, "ModOrganizer.ini")), "handles: an installation folder pointed elsewhere meanwhile is refused");
+
+            // a path that is none can't be trusted, and nothing is said
+            SafeCall("Trust", "a\0b");
+            SafeCall("Trust", @"C:\" + new string('t', 40000));
+
+            // a rename to another drive is a copy and a delete
+            string otherDrive = null;
+            foreach (DriveInfo drive in DriveInfo.GetDrives())
+                if (drive.DriveType == DriveType.Fixed && drive.IsReady && drive.AvailableFreeSpace > (1 << 20) &&
+                    !String.Equals(drive.RootDirectory.FullName, Path.GetPathRoot(root), StringComparison.OrdinalIgnoreCase)) { otherDrive = drive.RootDirectory.FullName; break; }
+            if (otherDrive == null) log.WriteLine("note: no second drive, the rename between drives was not tried");
+            else
+            {
+                string away = Path.Combine(otherDrive, "mo2r-" + Name + "-drive-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    Directory.CreateDirectory(away);
+                    SafeCall("Trust", away);
+                    Write(Path.Combine(inside, "moving.txt"), "moving");
+                    SafeCall("Rename", Path.Combine(inside, "moving.txt"), Path.Combine(away, "moved.txt"), false);
+                    Expect(File.ReadAllText(Path.Combine(away, "moved.txt")) == "moving" && !File.Exists(Path.Combine(inside, "moving.txt")),
+                        "handles: a rename to another drive copies the file and deletes the first");
+                }
+                catch (UnauthorizedAccessException) { log.WriteLine("note: no right to write on " + otherDrive + ", the rename between drives was not tried"); }
+                finally { try { if (Directory.Exists(away)) Directory.Delete(away, true); } catch { } }
+            }
+
+            // an installation folder whose path is longer than the buffer that names it
+            string deep = P("hc", "long");
+            for (int level = 0; level < 60; level++) deep = Path.Combine(deep, new string('d', 20));
+            try
+            {
+                // The fixture must not depend on LongPathsEnabled. Keep the
+                // ordinary path for both calls to the installer under test.
+                string extended = deep.StartsWith(@"\\") ? @"\\?\UNC\" + deep.Substring(2) : @"\\?\" + deep;
+                Directory.CreateDirectory(extended);
+                SafeCall("Trust", deep);
+                Call("WriteBytes", Path.Combine(deep, "f.txt"), Encoding.UTF8.GetBytes("long"));
+                Expect(File.ReadAllText(Path.Combine(extended, "f.txt")) == "long", "handles: an installation folder with a path of over a thousand characters");
+            }
+            catch (PathTooLongException) { log.WriteLine("note: paths this long are not allowed here, the long installation path was not tried"); }
+            finally
+            {
+                string folder = P("hc", "long");
+                string extendedRoot = folder.StartsWith(@"\\") ? @"\\?\UNC\" + folder.Substring(2) : @"\\?\" + folder;
+                if (Directory.Exists(extendedRoot)) Directory.Delete(extendedRoot, true);
+            }
 
             // without the checks (Wine): paths as before
             FieldInfo available = safeFiles.GetField("available", BindingFlags.NonPublic | BindingFlags.Static);
@@ -927,6 +992,17 @@ internal static partial class UninstallTest
                 Call("WriteBytes", Path.Combine(inside, "plain.txt"), Encoding.UTF8.GetBytes("plain"));
                 Call("DeleteFile", Path.Combine(inside, "plain.txt"));
                 Expect(!File.Exists(Path.Combine(inside, "plain.txt")), "handles: without the checks the paths are used");
+                // a swap, and a rename over a file, by Windows' own calls
+                Write(Path.Combine(inside, "swap-new.txt"), "new");
+                Write(Path.Combine(inside, "swap-old.txt"), "old");
+                Call("ReplaceFile", Path.Combine(inside, "swap-new.txt"), Path.Combine(inside, "swap-old.txt"));
+                Expect(File.ReadAllText(Path.Combine(inside, "swap-old.txt")) == "new" && !File.Exists(Path.Combine(inside, "swap-new.txt")), "handles: without the checks a file is swapped by Windows");
+                Write(Path.Combine(inside, "over-new.txt"), "new");
+                Write(Path.Combine(inside, "over-old.txt"), "old");
+                Call("MoveOver", Path.Combine(inside, "over-new.txt"), Path.Combine(inside, "over-old.txt"));
+                Expect(File.ReadAllText(Path.Combine(inside, "over-old.txt")) == "new" && !File.Exists(Path.Combine(inside, "over-new.txt")), "handles: without the checks a rename takes the place of the file");
+                error = Throws("MoveOver", Path.Combine(inside, "nothing-here.txt"), Path.Combine(inside, "over-old.txt"));
+                Expect(error is IOException && File.ReadAllText(Path.Combine(inside, "over-old.txt")) == "new", "handles: a file that isn't there can't take its place; the one there stays");
             }
             finally { available.SetValue(null, (bool?)true); }
         }
@@ -1116,6 +1192,21 @@ internal static partial class UninstallTest
         notes = (List<string>)Call("RemoveRuntimeLeftovers", target, null, Recorded(target));
         Allow(target);
         Expect(File.Exists(Path.Combine(target, "notes.txt")), "a folder that can't be listed: nothing of the user's goes");
+        // the network cache folder that can't be listed: named, nothing else stops
+        Write(Path.Combine(target, @"webcache\x"), "x");
+        Deny(Path.Combine(target, "webcache"));
+        notes = (List<string>)Call("RemoveRuntimeLeftovers", target, null, Recorded(target));
+        Allow(Path.Combine(target, "webcache"));
+        Expect(notes.Exists(note => note.StartsWith("webcache", StringComparison.OrdinalIgnoreCase)) && Directory.Exists(Path.Combine(target, "webcache")), "a network cache folder that can't be listed: named, left: " + String.Join("; ", notes));
+        // the same for what says a folder is MO2's
+        Directory.CreateDirectory(Path.Combine(target, "profiles", "Default"));
+        Write(Path.Combine(target, @"profiles\Default\modlist.txt"), "x");
+        Expect((bool)Call("HoldsMo2Data", "profiles", Path.Combine(target, "profiles")), "a profile with a modlist: MO2's");
+        Deny(Path.Combine(target, "profiles"));
+        Expect(!(bool)Call("HoldsMo2Data", "profiles", Path.Combine(target, "profiles")), "a folder that can't be listed: nothing says it is MO2's");
+        Allow(Path.Combine(target, "profiles"));
+        Directory.Delete(Path.Combine(target, "profiles"), true);
+        Directory.Delete(Path.Combine(target, "webcache"), true);
         // everything left, when the folder was empty before MO2
         Write(Path.Combine(target, "ModOrganizer.exe"), "exe");
         Write(Path.Combine(target, "MO2-Revamped.install"), "marker");
@@ -1502,6 +1593,7 @@ internal static partial class UninstallTest
             Expect((string)nxm.GetValue("") == "URL:NXM Protocol" && nxm.GetValue("URL Protocol") != null, "as nxmhandler.exe writes it");
         registryThrows = true;
         Expect((string)Call("RegisteredNxmHandler") == "", "a registry that can't be read: none");
+        Expect((string)Call("RegisteredNxmCommand") == "", "nor the whole command");
         registryThrows = false;
 
         string ini = Path.Combine(FolderFor(Environment.SpecialFolder.LocalApplicationData), @"ModOrganizer\nxmhandler.ini");
@@ -1723,6 +1815,47 @@ internal static partial class UninstallTest
     }
 
     private static object Record(string target) { return Call("LoadState", target); }
+
+    private static void RestoreEntryMessages()
+    {
+        foreach (string scenario in new[] { "missing", "foreign", "unreadable", "neither", "no-version", "unknown-unreadable" })
+        {
+            string target = Installed("entry-" + scenario, true, false);
+            object state = RestoreReady(target, "uibase.dll");
+            if (scenario != "no-version" && scenario != "unknown-unreadable") Set(state, "PreviousDisplayVersion", "1.0.9");
+            if (scenario == "neither")
+            {
+                object uninstaller = ((IList)Get(state, "Files")).Cast<object>().Single(f => (string)Get(f, "Path") == "unins000.exe");
+                Set(uninstaller, "ExistedBefore", false);
+            }
+            Call("SaveState", state);
+            bool absent = scenario == "missing" || scenario == "neither";
+            if (absent)
+                using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+                    machine.DeleteSubKeyTree(UninstallKey(target));
+            if (scenario == "foreign") Register(target, "MO2 Revamped", P("v", "other-folder"));
+            object result;
+            registryThrows = scenario == "unreadable" || scenario == "unknown-unreadable";
+            try { result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null); }
+            finally { registryThrows = false; }
+            string details = (string)Get(result, "Details");
+            Expect((bool)Get(result, "Success") && Registered(target) == !absent &&
+                File.Exists(Path.Combine(target, "unins000.exe")) == (scenario != "neither") &&
+                (scenario == "no-version" ? Contains(details, "entrada de desinstalación se mantienen") :
+                    !Contains(details, "entrada de desinstalación") && Contains(details, target)),
+                "restore only reports a verified uninstall entry (" + scenario + "): " + details);
+            if (scenario == "no-version" || scenario == "unknown-unreadable" || scenario == "foreign")
+            {
+                using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target)))
+                    Expect(entry != null && (string)entry.GetValue("DisplayVersion") == (scenario == "no-version" ? null : "1.1.0"),
+                        "only clear the version of a writable matching entry: " + scenario);
+                if (scenario != "foreign")
+                    Expect((string)Call("InstalledReleaseVersion", target) == "",
+                        "an unknown restored version stays unknown when the entry is readable again: " + scenario);
+            }
+        }
+    }
 
     private static void Reverse()
     {

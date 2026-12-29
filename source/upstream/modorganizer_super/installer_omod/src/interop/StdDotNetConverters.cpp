@@ -4,13 +4,6 @@
 
 #include <msclr\marshal_cppstd.h>
 
-std::wstring toWString(System::String^ string)
-{
-  if (string)
-    return msclr::interop::marshal_as<std::wstring>(string);
-  return L"null .NET string";
-}
-
 System::String^ toDotNetString(const std::wstring& wString)
 {
   return msclr::interop::marshal_as<System::String^>(wString);

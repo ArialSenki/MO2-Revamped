@@ -56,9 +56,10 @@ they are and how many are kept.
 
 ## Create a bug report
 
-**…** > **Create bug report** shows a report with the logs and versions.
-Review it for personal details before sharing any part of it. It comes from the **MO2 Revamped Information**
-plugin; if that plugin is off, turn it on in Settings > Plugins and restart MO2.
+Press **Ctrl+H** to open the **…** menu, then select **Create bug report**.
+If the command is missing, enable **MO2 Revamped Information** in
+**Settings → Plugins** and restart MO2. The report can still contain
+personal information. Review the preview before sharing any part of it.
 
 The preview, **This is exactly what the report will share**, lists every file
 and shows its content. **Save ZIP…** saves it, and **Copy summary** copies the
@@ -77,7 +78,7 @@ main text.
 **What it never contains:** mods, downloads, saves or the crash dumps
 themselves.
 
-**What it removes from the text**
+**What the report tries to remove**
 
 | Private data | Replaced with |
 | --- | --- |
@@ -89,9 +90,15 @@ themselves.
 
 ## Report a problem
 
-Check [reports by build](../KNOWN-ISSUES.md). When [opening an issue](https://github.com/ArialSenki/MO2-Revamped/issues/new/choose), include the MO2 Revamped version, game, operating system, what you did, what you expected and what happened.
+Open a [GitHub issue](https://github.com/ArialSenki/MO2-Revamped/issues/new/choose).
+Include your Revamped version, installation type, game version and edition,
+Windows version, steps to
+reproduce the problem, expected result and what actually happened.
 
-Inspect the report and share only relevant lines. Remove personal paths, IDs, private links and keys. Crash dumps (`.dmp`) can contain memory data. Keep them private, along with saves and account details.
+Check the preview and every file before sharing anything. Remove personal
+paths, account details, keys and private links. If you are unsure, share a
+short summary instead. Leave out saves and crash dumps. A dump can contain
+private data from the program's memory.
 
 ## Logs and files
 

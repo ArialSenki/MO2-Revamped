@@ -1363,7 +1363,7 @@ void splash()
     // an old logo that earlier versions left there is removed
     QFile::remove(dir + "/splash.png");
     CHECK(QFile::copy(g_source +
-                          "/upstream/modorganizer_super/game_morrowind/src/splash.png",
+                          "/revamped/tests/cpp/organizer/fixtures/oldlogo/splash.png",
                       dir + "/splash.png"));
     QFile::setPermissions(dir + "/splash.png",
                           QFileDevice::ReadOwner | QFileDevice::WriteOwner);
@@ -1418,10 +1418,8 @@ void startFailures(MOApplication& app, MOMultiProcess& multi)
   reset();
   emit multi.messageSent("nxm://skyrim/mods/1/files/2?key=secret");
   emit multi.messageSent("moshortcut://:game");
-  CHECK(waitFor([] {
-    return kit::logHas("ignoring external message", false);
-  }));
-  CHECK(kit::logHas("keeping a link until the main window is open", false));
+  pump(60);
+  CHECK(called("runner.") == 0);
   CHECK(!kit::logHas("secret"));
   CHECK(app.setup(multi, false) == 1);
   CHECK(called("instances.select") == 1);
@@ -1514,6 +1512,16 @@ void startThemes(MOApplication& app, MOMultiProcess& multi)
   CHECK(start("dark.qss") == "dark.qss");
   CHECK(kit::logHas("stylesheets are missing"));
   writeSheets();
+
+  // an instance with a language of its own: the program changes to it before the
+  // organizer names anything, and the next instance without one is back to the global
+  CHECK(start("dark.qss") == "dark.qss");
+  CHECK(app.property("mo2Language").toString() != "zz");
+  app.resetForRestart();
+  reset();
+  g_currentDir = instance("language", "style=dark.qss\nlanguage=zz\n");
+  CHECK(app.setup(multi, false) == 0);
+  CHECK(app.property("mo2Language").toString() == "zz");
 }
 
 void startAndRun(MOApplication& app, MOMultiProcess& multi, MOMultiProcess& second)
@@ -1714,52 +1722,21 @@ void messages(MOApplication& app, MOMultiProcess& multi)
     pump(60);
   };
 
-  send("moshortcut://:The Game");
-  CHECK(called("runner.shortcut moshortcut://:The Game") == 1);
-  CHECK(called("runner.wait 1") == 1 && called("runner.run") == 1);
-  app_fakes::runThrows = true;
-  send("moshortcut://x:Tool");
-  CHECK(called("runner.run") == 1);
-  CHECK(dialogs.texts.empty());
-  app_fakes::runThrows = false;
-  send("moshortcut://");
-  CHECK(called("runner.") == 0);
+  // The private channel carries Nexus downloads and refresh only.
+  for (const auto* unsupported : {"moshortcut://:The Game", "moshortcut://x:Tool",
+                                  "moshortcut://", "C:/lists/List.wabbajack",
+                                  "something --help", "run x", "-i Other", "-p"}) {
+    send(unsupported);
+    CHECK(called("runner.") == 0 && called("cl.process") == 0);
+    CHECK(called("cl.postOrganizer") == 0 && called("core.wabbajack") == 0);
+    CHECK(called("core.nxm") == 0 && called("core.refresh") == 0);
+  }
   send("nxm://game/mods/1/files/2?key=secret");
   CHECK(called("core.nxm") == 1);
-  send("C:/lists/List.wabbajack");
-  CHECK(called("core.wabbajack C:/lists/List.wabbajack") == 1);
-
-  // a command line
-  app_fakes::processResult = 0;
-  send("something --help");
-  CHECK(called("cl.process") == 1 && called("cl.postOrganizer") == 0);
-  app_fakes::processResult.reset();
-  send("run x");
-  CHECK(called("cl.postOrganizer") == 1);
-
-  // for another instance, or profile: told, not run
-  g_currentDir = {};
-  app_fakes::messageInstance = "Other";
-  send("-i Other");
-  CHECK(called("cl.postOrganizer") == 0);
-  CHECK(dialogs.texts.back().contains("instance 'Other'"));
-  g_currentDir = g_root + "/messages";
-  send("-i Other");
-  CHECK(dialogs.texts.back().contains("Shown name"));
-  for (const char* name : {"CLI-NAME", "Identifier-name", "shown NAME"}) {
-    app_fakes::messageInstance = name;
-    send("-i");
-    CHECK(called("cl.postOrganizer") == 1);
-  }
-  app_fakes::messageProfile = "Other profile";
-  send("-p");
-  CHECK(called("cl.postOrganizer") == 0);
-  CHECK(dialogs.texts.back().contains("profile 'Other profile'"));
-  app_fakes::messageProfile = "Default";
-  send("-p");
-  CHECK(called("cl.postOrganizer") == 1);
-  app_fakes::messageInstance.reset();
-  app_fakes::messageProfile.reset();
+  CHECK(!kit::logHas("secret"));
+  send("refresh");
+  CHECK(called("core.refresh") == 1);
+  CHECK(dialogs.texts.empty());
   app.resetForRestart();
 }
 }  // namespace

@@ -327,6 +327,54 @@ void __stdcall ddsInfo(bsa_archive_t, const wchar_t* path, bsa_dds_info_t* info,
   info->mipmaps = qMax<quint32>(1, mips);
 }
 
+// the list a complete install is of: the same name can be another version
+QJsonObject listIdentity(const ModList& list)
+{
+  return {{"name", list.name},
+          {"version", list.version},
+          {"archives", qint64(list.archives.size())},
+          {"directives", list.directiveCount},
+          {"size", list.installSize}};
+}
+
+// what makes the instance, kept: when it can't be made, or MO2 closes before, the next
+// try only makes it
+void writeComplete(const InstallPlan& plan, const ModList& list, const InstallResult& r)
+{
+  // what must still be there then: an instance deleted from MO2 can leave this file
+  QStringList top;
+  for (const QFileInfo& f : QDir(plan.installFolder)
+                                .entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot)) {
+    if (f.fileName() != QFileInfo(installStateFolder(plan.installFolder)).fileName() &&
+        f != QFileInfo(plan.downloadsFolder)) {
+      top.append(f.fileName());
+    }
+  }
+  const QJsonObject o{{"list", listIdentity(list)},
+                      {"top", QJsonArray::fromStringList(top)},
+                      {"written", r.written},
+                      {"modOrganizer", r.modOrganizer},
+                      {"unsupported", QJsonArray::fromStringList(r.unsupported)},
+                      {"plugins", QJsonArray::fromStringList(r.plugins)},
+                      {"notes", QJsonArray::fromStringList(r.notes)},
+                      {"profiles", QJsonArray::fromStringList(r.profiles)},
+                      {"ini", QString::fromLatin1(r.modOrganizerIni.toBase64())}};
+  QSaveFile f(QDir(installStateFolder(plan.installFolder)).filePath("complete"));
+  if (f.open(QIODevice::WriteOnly)) {
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    f.commit();
+  }
+}
+
+QStringList strings(const QJsonValue& v)
+{
+  QStringList list;
+  for (const QJsonValue& s : v.toArray()) {
+    list.append(s.toString());
+  }
+  return list;
+}
+
 class Installer
 {
 public:
@@ -1370,6 +1418,9 @@ InstallResult Installer::run()
       owner.commit();
     }
   }
+  // neither again until this install ends
+  QFile::remove(QDir(m_state).filePath("complete"));
+  QFile::remove(QDir(m_state).filePath("finished"));
   m_result.profiles = m_list->profiles;
   m_total           = 0;
   for (const Directive& d : m_list->directives) {
@@ -1465,12 +1516,8 @@ InstallResult Installer::run()
   m_result.cancelled = m_cancel.load();
   m_result.ok        = !m_result.cancelled && m_result.error.isEmpty();
   if (m_result.ok && m_result.failed == 0) {
-    // a finished install: its folder isn't one to go on in
-    QSaveFile finished(QDir(m_state).filePath("finished"));
-    if (finished.open(QIODevice::WriteOnly)) {
-      finished.write(m_list->name.toUtf8());
-      finished.commit();
-    }
+    // "finished" comes once its instance is made (markFinished())
+    writeComplete(m_plan, *m_list, m_result);
   }
   if (m_result.ok) {
     m_done = m_total;
@@ -1490,6 +1537,42 @@ InstallResult Installer::run()
 bool isFinishedInstall(const QString& installFolder)
 {
   return QFileInfo::exists(QDir(installStateFolder(installFolder)).filePath("finished"));
+}
+
+void markFinished(const QString& installFolder, const QString& listName)
+{
+  QSaveFile f(QDir(installStateFolder(installFolder)).filePath("finished"));
+  if (f.open(QIODevice::WriteOnly)) {
+    f.write(listName.toUtf8());
+    f.commit();
+  }
+}
+
+std::optional<InstallResult> completeInstall(const QString& installFolder,
+                                             const ModList& list)
+{
+  QFile f(QDir(installStateFolder(installFolder)).filePath("complete"));
+  if (!f.open(QIODevice::ReadOnly)) {
+    return {};
+  }
+  const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+  const QStringList top = strings(o.value("top"));
+  if (o.value("list").toObject() != listIdentity(list) ||
+      !std::all_of(top.begin(), top.end(), [&](const QString& name) {
+        return QFileInfo::exists(QDir(installFolder).filePath(name));
+      })) {
+    return {};
+  }
+  InstallResult r;
+  r.ok              = true;
+  r.written         = o.value("written").toInt();
+  r.modOrganizer    = o.value("modOrganizer").toInt();
+  r.unsupported     = strings(o.value("unsupported"));
+  r.plugins         = strings(o.value("plugins"));
+  r.notes           = strings(o.value("notes"));
+  r.profiles        = strings(o.value("profiles"));
+  r.modOrganizerIni = QByteArray::fromBase64(o.value("ini").toString().toLatin1());
+  return r;
 }
 
 QString installListName(const QString& installFolder)

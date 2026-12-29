@@ -1,5 +1,6 @@
 #include "settingsdialogworkarounds.h"
 #include "circularuihelpers.h"
+#include "deploymentapi.h"
 #include "eldenringsavesettings.h"
 #include "fluenticons.h"
 #include "settings.h"
@@ -156,6 +157,31 @@ WorkaroundsSettingsTab::WorkaroundsSettingsTab(Settings& s, SettingsDialog& d)
 
   // options
   ui->forceEnableBox->setChecked(settings().game().forceEnableCoreFiles());
+
+  // MO2 Revamped: a real deployment or the virtual file system, for a game
+  // whose plugin supports both (Baldur's Gate 3, Cyberpunk 2077)
+  auto* game = const_cast<QObject*>(static_cast<const QObject*>(settings().game().plugin()));
+  if (DeploymentApi::supported(game)) {
+    const bool byDefault = DeploymentApi::onByDefault(game);
+    m_RealDeploymentBox =
+        new QCheckBox(QObject::tr("Put the mods in the game's folders for real"),
+                      ui->workaroundsOptionsBox);
+    m_RealDeploymentBox->setObjectName(QStringLiteral("realDeploymentBox"));
+    m_RealDeploymentBox->setToolTip(QObject::tr(
+        "MO2 places the profile's files where the game looks for them and takes them "
+        "out after it closes. Turn it off to use the virtual file system instead. It "
+        "applies from the next start. With Root Builder on, the virtual file system "
+        "is always used."));
+    if (!byDefault) {
+      m_RealDeploymentBox->setToolTip(
+          m_RealDeploymentBox->toolTip() + QStringLiteral("\n\n") +
+          QObject::tr("It is new for this game, so it is off unless you turn it on."));
+    }
+    m_RealDeploymentWas = settings().game().realDeployment(byDefault);
+    m_RealDeploymentBox->setChecked(m_RealDeploymentWas);
+    ui->verticalLayout_23->insertWidget(
+        ui->verticalLayout_23->indexOf(ui->forceEnableBox) + 1, m_RealDeploymentBox);
+  }
   ui->lockGUIBox->setChecked(settings().interface().lockGUI());
   ui->enableArchiveParsingBox->setChecked(settings().archiveParsing());
 
@@ -222,6 +248,12 @@ void WorkaroundsSettingsTab::update()
 {
   // options
   settings().game().setForceEnableCoreFiles(ui->forceEnableBox->isChecked());
+  // only a change is written: an instance left on the default keeps no key
+  if (m_RealDeploymentBox != nullptr &&
+      m_RealDeploymentBox->isChecked() != m_RealDeploymentWas) {
+    m_RealDeploymentWas = m_RealDeploymentBox->isChecked();
+    settings().game().setRealDeployment(m_RealDeploymentWas);
+  }
   settings().interface().setLockGUI(ui->lockGUIBox->isChecked());
   settings().setArchiveParsing(ui->enableArchiveParsingBox->isChecked());
 

@@ -1,10 +1,10 @@
 # Reports by build
 
-[RC.7 testing and limitations](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Compare downloads](../README.md#which-version-should-i-use) · [Version history](../HISTORY.md)
+[Windows 2.0.0 checks and limits](RELEASE-AUDIT.md) · [RC.7 testing and limitations](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Compare downloads](../README.md#which-version-should-i-use) · [Version history](../HISTORY.md)
 
 A closed issue can still affect an older build. Here is what to look for in **1.1.0-beta.21** and what changed in **2.0.0-dev.1**. The latter is an unstable Windows test build. Keep it separate from your regular installation.
 
-The [review branch](https://github.com/ArialSenki/MO2-Revamped/blob/review/beta22-nexus-and-notifications/docs/REVIEW-NEXUS.md) tests fixes for reports #2–#6 on the beta 22 work in progress. These changes are still under review. The published beta 21 installer is unchanged.
+These reports refer to older builds. See the [2.0.0 changelog](../CHANGELOG.md) for the current Windows release.
 
 ### Several files from one Nexus page · [#2](https://github.com/ArialSenki/MO2-Revamped/issues/2) and [#6](https://github.com/ArialSenki/MO2-Revamped/issues/6)
 

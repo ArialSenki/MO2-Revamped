@@ -33,8 +33,6 @@ public:
 
   int heightForWidth(int width) const override;
 
-  int widthForHeight(int height) const;
-
 protected:
   void resizeEvent(QResizeEvent* resizeEvent) override;
 

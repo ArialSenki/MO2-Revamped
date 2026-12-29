@@ -1,10 +1,14 @@
 #include "organizercore.h"
+#include "../../revamped/wine/qtstartup.h"
+#include <QUrl>
 #include "testerevents.h"
 #include "nolvus.h"
 #include "collectionmanifest.h"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QStorageInfo>
+#include <QTextDocument>
+#include <QTextDocumentFragment>
 #include "categoriesdialog.h"
 #include "delayedfilewriter.h"
 #include "deployengine.h"
@@ -20,6 +24,7 @@
 #include "guessedvalue.h"
 #include "imodinterface.h"
 #include "imoinfo.h"
+#include "installationdecisions.h"
 #include "instancemanager.h"
 #include "iplugingame.h"
 #include "iuserinterface.h"
@@ -531,6 +536,19 @@ void OrganizerCore::requestWabbajackList(const QString& path)
 
 void OrganizerCore::downloadRequestedNXM(const QString& url)
 {
+  if (mo2r::wine::nativeWine() && !qEnvironmentVariableIsEmpty("STEAM_COMPAT_DATA_PATH")) {
+    const auto domain = QUrl(url).host();
+    const auto* game = managedGame();
+    if (!game || domain.isEmpty() ||
+        (domain.compare(game->gameNexusName(), Qt::CaseInsensitive) != 0 &&
+         domain.compare(game->gameShortName(), Qt::CaseInsensitive) != 0)) {
+      log::warn("Rejected Nexus link for another game in this Proton prefix");
+      MessageDialog::showMessage(tr("This link belongs to a different game. Open its instance first."),
+                                 qApp->activeWindow(), true);
+      return;
+    }
+    log::info("Linux Nexus link accepted for {}", game->gameNexusName());
+  }
   // MO2 Revamped: a collection opens its window; it isn't a file to download
   if (Collections::isCollectionNxmLink(url)) {
     requestCollection(url);
@@ -538,7 +556,7 @@ void OrganizerCore::downloadRequestedNXM(const QString& url)
   }
 
   // MO2 Revamped: without the link's key and expiry
-  log::debug("download requested: {}", url.section(QLatin1Char('?'), 0, 0));
+  log::debug("NXM download requested");
   // MO2 Revamped: a file a Wabbajack list waits for goes to its folder
   if (m_WabbajackClaims && m_WabbajackClaims(url)) {
     log::debug("taken by the Wabbajack list's downloads");
@@ -994,6 +1012,11 @@ void OrganizerCore::setCurrentProfile(const QString& profileName, bool reload)
   m_CurrentProfile->debugDump();
 
   emit profileChanged(oldProfile.get(), m_CurrentProfile.get());
+  if (oldProfile) {
+    // The views now point at the new profile. Rebuild cached separator trees
+    // and filtered priorities without rescanning the shared mods directory.
+    m_ModList.notifyChange(-1);
+  }
   m_ProfileChanged(oldProfile.get(), m_CurrentProfile.get());
   if (m_ProfileSwitch.isValid()) {
     log::debug("profile switch: chosen in {} ms", m_ProfileSwitch.elapsed());
@@ -1215,7 +1238,8 @@ MOBase::IModInterface* OrganizerCore::installMod(const QString& archivePath,
 
 std::pair<unsigned int, ModInfo::Ptr>
 OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modName,
-                         ModInfo::Ptr currentMod, int priority, bool reinstallation)
+                         ModInfo::Ptr currentMod, int priority, bool reinstallation,
+                         const QStringList& section)
 {
   m_LastInstallResult = MOBase::IPluginInstaller::RESULT_FAILED;
   m_LastInstallNote.clear();
@@ -1230,7 +1254,11 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
     return {-1, nullptr};
   }
 
-  m_CurrentProfile->writeModlistNow();
+  // A refresh after extraction rebuilds the order from disk. Don't start
+  // another install if we would lose the previous mod's position doing so.
+  if (!m_CurrentProfile->writeModlistNow()) {
+    return {-1, nullptr};
+  }
   m_InstallationManager.setModsDirectory(m_Settings.paths().mods());
   m_InstallationManager.notifyInstallationStart(archivePath, reinstallation,
                                                 currentMod.get());
@@ -1282,6 +1310,14 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
         m_ModList.changeModPriority(modIndex, priority);
       }
 
+      // Only a new installation has a new default section. Replacements
+      // retain the original placement and every profile keeps its own order.
+      if (!result.mergedOrReplaced() && !reinstallation && section.size() == 2) {
+        auto hint = section;
+        hint.append(QString::number(QDateTime::currentMSecsSinceEpoch()));
+        modInfo->setPluginSetting("MO2Revamped", "installSection", hint);
+      }
+
       // MO2 Revamped: asked from the result (install() never set the flag it
       // was given here, which it read as a Nexus id); not in the middle of a
       // queue or a collection
@@ -1304,6 +1340,9 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
       // installers accept no mod)
       m_InstallationManager.notifyInstallationEnd(result, nullptr);
       reportError(tr("mod not found: %1").arg(qUtf8Printable(modName)));
+    }
+    if (modInfo != nullptr) {
+      warnLongPaths(modInfo->absolutePath());
     }
     emit modInstalled(modName);
     return {modIndex, modInfo};
@@ -1337,6 +1376,9 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
         // MO2 Revamped: in a queue, the question whether to go on says it
         if (m_InstallQueueRunning) {
           m_LastInstallNote = note;
+        } else if (qApp->property("mo2r.collectionInstall").toBool()) {
+          // cut by the collection's pause: its window says it
+          log::info("install cut by the collection's pause: {}", note);
         } else {
           QMessageBox::information(qApp->activeWindow(), tr("Extraction cancelled"),
                                    note, QMessageBox::Ok);
@@ -1350,6 +1392,35 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
   }
 
   return {-1, nullptr};
+}
+
+void OrganizerCore::warnLongPaths(const QString& folder)
+{
+  if (InstallDecisions::windowsAllowsLongPaths()) {
+    return;
+  }
+  const InstallDecisions::LongPaths found = InstallDecisions::longPaths(folder);
+  if (found.count == 0) {
+    return;
+  }
+  log::warn("{} files of this mod have paths of {} characters or more, and this Windows "
+            "doesn't allow them (LongPathsEnabled is off): some programs won't find "
+            "them. The first: {}",
+            found.count, InstallDecisions::LongPathLimit, found.first);
+  // once per run, and never in the middle of a collection or a queue
+  if (m_LongPathsTold || m_InstallQueueRunning || m_UserInterface == nullptr ||
+      qApp->property("mo2r.collectionInstall").toBool()) {
+    return;
+  }
+  m_LongPathsTold = true;
+  QMessageBox::information(
+      qApp->activeWindow(), tr("Paths too long for Windows"),
+      tr("Some files of this mod (%1) are in paths longer than Windows allows on this PC. "
+         "The mod is installed, but some programs may not find them.\n\nGive the mod a "
+         "shorter name, move the mods folder nearer to the drive's root, or turn on "
+         "long paths in Windows (LongPathsEnabled).")
+          .arg(found.count),
+      QMessageBox::Ok);
 }
 
 void OrganizerCore::renameReservedInstall(GuessedValue<QString>& modName)
@@ -1418,17 +1489,41 @@ ModInfo::Ptr OrganizerCore::installDownload(int index, int priority)
     ModInfo::Ptr currentMod = nullptr;
     GuessedValue<QString> modName;
 
-    // see if there already are mods with the specified mod id
+    // A Nexus page can contain several independent mods. Only an exact file
+    // match can safely reuse a custom name when the entry title is available.
     if (modID > 0) {
-      std::vector<ModInfo::Ptr> modInfo = ModInfo::getByModID(gameName, modID);
-      for (auto iter = modInfo.begin(); iter != modInfo.end(); ++iter) {
-        std::vector<ModInfo::EFlag> flags = (*iter)->getFlags();
-        if (std::find(flags.begin(), flags.end(), ModInfo::FLAG_BACKUP) ==
-            flags.end()) {
-          modName.update((*iter)->name(), GUESS_PRESET);
-          currentMod = *iter;
-          (*iter)->saveMeta();
+      auto entry = m_DownloadManager.getFileInfo(index)->name.trimmed();
+      if (Qt::mightBeRichText(entry)) {
+        entry = QTextDocumentFragment::fromHtml(entry).toPlainText().simplified();
+      }
+      if (!fixDirectoryName(entry) || ModInfo::isReservedModName(entry)) {
+        entry.clear();
+      }
+      ModInfo::Ptr only;
+      int candidates = 0;
+      int matches    = 0;
+      for (const auto& mod : ModInfo::getByModID(gameName, modID)) {
+        const auto flags = mod->getFlags();
+        if (std::find(flags.begin(), flags.end(), ModInfo::FLAG_BACKUP) != flags.end()) {
+          continue;
         }
+        ++candidates;
+        only = mod;
+        if (fileID > 0 && mod->installedFiles().count({modID, fileID})) {
+          ++matches;
+          currentMod = mod;
+        }
+      }
+      if (matches > 1) {
+        currentMod.reset();
+      } else if (!matches && candidates == 1 && (fileID <= 0 || entry.isEmpty())) {
+        currentMod = only;
+      }
+      if (currentMod) {
+        modName.update(currentMod->name(), GUESS_PRESET);
+        currentMod->saveMeta();
+      } else if (candidates && !entry.isEmpty()) {
+        modName.update(entry, GUESS_PRESET);
       }
     }
 
@@ -1459,7 +1554,8 @@ ModInfo::Ptr OrganizerCore::installDownload(int index, int priority)
 
 ModInfo::Ptr OrganizerCore::installArchive(const QString& archivePath, int priority,
                                            bool reinstallation, ModInfo::Ptr currentMod,
-                                           const QString& initModName)
+                                           const QString& initModName,
+                                           const QStringList& section)
 {
   GuessedValue<QString> modName;
   if (!initModName.isEmpty()) {
@@ -1480,7 +1576,7 @@ ModInfo::Ptr OrganizerCore::installArchive(const QString& archivePath, int prior
   // not caught here: a collection's install catches it and shows the reason in
   // the mod's row, without a dialog in the middle of the run
   const auto [modIndex, modInfo] =
-      doInstall(archivePath, modName, currentMod, priority, reinstallation);
+      doInstall(archivePath, modName, currentMod, priority, reinstallation, section);
   if (m_CurrentProfile == nullptr) {
     return nullptr;
   }
@@ -1525,7 +1621,8 @@ void OrganizerCore::installDownloads(const QStringList& downloadNames, int prior
   runInstallQueue(names, true, priority);
 }
 
-void OrganizerCore::installArchives(const QStringList& archivePaths, int priority)
+void OrganizerCore::installArchives(const QStringList& archivePaths, int priority,
+                                    const QStringList& section)
 {
   QStringList paths;
   for (const QString& path : archivePaths) {
@@ -1534,11 +1631,11 @@ void OrganizerCore::installArchives(const QStringList& archivePaths, int priorit
       paths << clean;
     }
   }
-  runInstallQueue(paths, false, priority);
+  runInstallQueue(paths, false, priority, section);
 }
 
 void OrganizerCore::runInstallQueue(const QStringList& files, bool downloads,
-                                    int priority)
+                                    int priority, const QStringList& section)
 {
   if (files.isEmpty() || m_CurrentProfile == nullptr) {
     return;
@@ -1569,7 +1666,7 @@ void OrganizerCore::runInstallQueue(const QStringList& files, bool downloads,
       return installDownload(index, at);
     }
     try {
-      return installArchive(file, at, false, nullptr);
+      return installArchive(file, at, false, nullptr, {}, section);
     } catch (const std::exception& e) {
       reportError(QString::fromUtf8(e.what()));
       return nullptr;
@@ -1613,12 +1710,22 @@ void OrganizerCore::runInstallQueue(const QStringList& files, bool downloads,
   for (int i = 0; i < total; ++i) {
     const QString& file = files[i];
     log::info("install queue: {} of {}, '{}'", i + 1, total, file);
+    // A merge or replacement can return the mod already at the insertion
+    // point. Remember its name, since rebuilding the list renumbers indexes.
+    QString previous;
+    if (at != -1 && m_CurrentProfile != nullptr) {
+      const auto& byPriority = m_CurrentProfile->getAllIndexesByPriority();
+      const auto old         = byPriority.find(at);
+      if (old != byPriority.end() && old->second < ModInfo::getNumMods()) {
+        previous = ModInfo::getByIndex(old->second)->name();
+      }
+    }
     const ModInfo::Ptr mod = installOne(file, at);
     if (mod != nullptr) {
       ++installed;
       // the next one goes right after it, so they keep their order (not when
       // it went into a mod that was there, which kept its place)
-      if (at != -1) {
+      if (at != -1 && previous.compare(mod->name(), Qt::CaseInsensitive) != 0) {
         const unsigned int index = ModInfo::getIndex(mod->name());
         if (index != UINT_MAX && m_CurrentProfile != nullptr &&
             m_CurrentProfile->getModPriority(index) == at) {
@@ -2012,8 +2119,8 @@ OrganizerCore::onNextRefresh(std::function<void()> const& func,
 void OrganizerCore::refresh(bool saveChanges)
 {
   // don't lose changes!
-  if (saveChanges) {
-    m_CurrentProfile->writeModlistNow(true);
+  if (saveChanges && !m_CurrentProfile->writeModlistNow(true)) {
+    return;  // Mod indices must still match the pending profile on retry.
   }
 
   updateModInfoFromDisc();
@@ -2036,7 +2143,9 @@ void OrganizerCore::refreshInstalledMod(const QString& modName)
     return;
   }
 
-  m_CurrentProfile->writeModlistNow(true);
+  if (!m_CurrentProfile->writeModlistNow(true)) {
+    return;
+  }
   if (!ModInfo::updateOneFromDisc(m_Settings.paths().mods(), modName, *this)) {
     updateModInfoFromDisc();
   }
@@ -2747,7 +2856,11 @@ void OrganizerCore::waitForDirectoryRefresh()
 
     // negative when MO2 is exiting: no event runs any more, so the refresh
     // can't be seen to end and this would spin
-    if (loop.exec() < 0) {
+    // Once exit has been confirmed, prevent edits and new installs during
+    // this nested wait. Ordinary refreshes remain interactive.
+    const auto flags = ModOrganizerExiting() ? QEventLoop::ExcludeUserInputEvents
+                                            : QEventLoop::AllEvents;
+    if (loop.exec(flags) < 0) {
       break;
     }
   }
@@ -2765,6 +2878,34 @@ void OrganizerCore::onDirectoryRefreshFailed()
   m_DirectoryUpdate   = false;
   m_RefreshPending    = false;
   emit directoryStructureReady();
+}
+
+void OrganizerCore::deleteStructures(std::vector<DirectoryEntry*> structures)
+{
+  if (m_StructureDeleter.joinable()) {
+    m_StructureDeleter.join();
+  }
+
+  m_StructureDeleter = MOShared::startSafeThread([structures = std::move(structures)] {
+    log::debug("structure deleter thread start");
+    for (DirectoryEntry* structure : structures) {
+      delete structure;
+    }
+    log::debug("structure deleter thread done");
+  });
+}
+
+void OrganizerCore::releaseStructureHold()
+{
+  if (--m_StructureHolds > 0) {
+    return;
+  }
+  if (!m_HeldStructures.empty()) {
+    deleteStructures(std::exchange(m_HeldStructures, {}));
+  }
+  if (std::exchange(m_RefreshWhenReleased, false)) {
+    refreshAfterGiveBack();
+  }
 }
 
 void OrganizerCore::onDirectoryRefreshed()
@@ -2788,15 +2929,13 @@ void OrganizerCore::onDirectoryRefreshed()
   m_VirtualFileTreeValid = std::make_shared<std::atomic<bool>>(true);
   m_VirtualFileTree.invalidate();
 
-  if (m_StructureDeleter.joinable()) {
-    m_StructureDeleter.join();
+  // MO2 Revamped: the mod information and Sync Overwrite windows keep pointers into
+  // it; a refresh that came while one was open freed them under it
+  if (m_StructureHolds > 0) {
+    m_HeldStructures.push_back(newStructure);
+  } else {
+    deleteStructures({newStructure});
   }
-
-  m_StructureDeleter = MOShared::startSafeThread([=] {
-    log::debug("structure deleter thread start");
-    delete newStructure;
-    log::debug("structure deleter thread done");
-  });
 
   log::debug("clearing caches");
   for (int i = 0; i < m_ModList.rowCount(); ++i) {
@@ -3140,7 +3279,10 @@ void OrganizerCore::loginSuccessful(bool necessary)
   // update check the user asked for). Signing in with the saved key at every
   // start needs no notice: the status bar shows the connection, and the
   // notice came up over the first start's theme question
-  if (necessary && (!m_PendingDownloads.isEmpty() || !m_PostLoginTasks.empty())) {
+  // A queued NXM download already announces its own start or failure.
+  const bool downloadOnly = !m_PendingDownloads.isEmpty() && m_PostLoginTasks.empty();
+  if (necessary && (!m_PendingDownloads.isEmpty() || !m_PostLoginTasks.empty()) &&
+      !(downloadOnly && mo2r::wine::nativeWine())) {
     MessageDialog::showMessage(tr("Signed in to Nexus Mods"), qApp->activeWindow());
   }
   for (QString url : m_PendingDownloads) {
@@ -3201,6 +3343,7 @@ void OrganizerCore::syncOverwrite()
   // the dialog keeps the structure it is given: one a refresh in progress
   // replaces (and frees) right after would be read when it applies
   waitForDirectoryRefresh();
+  const StructureHold hold(*this);
 
   ModInfo::Ptr modInfo = ModInfo::getOverwrite();
   const QString mods   = QDir::fromNativeSeparators(m_Settings.paths().mods());
@@ -3335,7 +3478,8 @@ bool OrganizerCore::saveCurrentLists()
   }
 
   try {
-    savePluginList();
+    // Consume a pending timer when performing the same write explicitly.
+    m_PluginListsWriter.writeImmediately(false);
     if (m_UserInterface != nullptr) {
       m_UserInterface->archivesWriter().write();
     }
@@ -3480,9 +3624,12 @@ void OrganizerCore::afterRun(const QFileInfo& binary, DWORD exitCode)
 {
   // need to remove our stored load order because it may be outdated if a
   // foreign tool changed the file time. After removing that file,
-  // refreshESPList will use the file time as the order
+  // refreshESPList will use the file time as the order.
+  // MO2 Revamped: not while a plugin couldn't be dated: the file times aren't the
+  // user's order then, and they would replace it
   if (managedGame()->loadOrderMechanism() ==
-      IPluginGame::LoadOrderMechanism::FileTime) {
+          IPluginGame::LoadOrderMechanism::FileTime &&
+      m_UndatedPlugins.isEmpty()) {
     log::debug("removing loadorder.txt");
     QFile::remove(m_CurrentProfile->getLoadOrderFileName());
   }
@@ -3690,6 +3837,11 @@ bool OrganizerCore::deploymentInPlace() const
   return !Deploy::pendingStates(deployBase()).isEmpty();
 }
 
+bool OrganizerCore::modFilesInGameFolder() const
+{
+  return deploymentInPlace() || RootCopy::anyManifest(rootCopyBase());
+}
+
 void OrganizerCore::notifyDeploymentState()
 {
   emit deploymentStateChanged(deploymentInPlace());
@@ -3717,6 +3869,7 @@ bool OrganizerCore::giveBackDeploymentNow(QString* why)
     }
     return false;
   }
+  refreshAfterGiveBack();
   return true;
 }
 
@@ -3730,18 +3883,21 @@ QString OrganizerCore::deployStateDir() const
 }
 
 // MO2 Revamped: what the game plugin declares for a real deployment, when the
-// instance uses one: deployment=real in [Settings], Root Builder off (it
-// keeps the VFS and its own copies)
+// instance uses one: deployment=real in [Settings] (or nothing there, when the
+// plugin has it on by default), Root Builder off (it keeps the VFS and its own
+// copies)
 static DeploymentApi::Declaration deploymentDeclaration(const IPluginGame* game,
                                                         const PluginContainer* plugins,
                                                         const Settings& settings,
                                                         const QString& profileDir)
 {
-  if (game == nullptr || plugins == nullptr || !settings.game().realDeployment() ||
-      rootBuilderEnabled(*plugins)) {
+  if (game == nullptr || plugins == nullptr || rootBuilderEnabled(*plugins)) {
     return {};
   }
   auto* object = const_cast<QObject*>(static_cast<const QObject*>(game));
+  if (!settings.game().realDeployment(DeploymentApi::onByDefault(object))) {
+    return {};
+  }
   const auto d = DeploymentApi::parse(DeploymentApi::query(object, profileDir));
   for (const QString& p : d.problems) {
     log::warn("deploy: {} declares a deployment MO2 can't use: {}", game->gameName(), p);
@@ -3761,6 +3917,11 @@ bool OrganizerCore::deploymentMarks(const QString& profileName, const QFileInfo&
   const QString path = QDir::cleanPath(binary.absoluteFilePath());
   if (DeploymentApi::marks(d, path, game->gameDirectory().absolutePath())) {
     return true;
+  }
+  if (DeploymentApi::keepsVfs(d, path, game->gameDirectory().absolutePath())) {
+    log::debug("deploy: {} keeps the VFS, as the game's plugin asks",
+               QDir::toNativeSeparators(path));
+    return false;
   }
   // MO2's own programs (Explorer++ shows the virtual folder) keep the VFS
   const QString own = QDir::cleanPath(QCoreApplication::applicationDirPath()) + "/";
@@ -3786,6 +3947,9 @@ bool OrganizerCore::deploymentSupported(const QString& profileName)
     return false;
   }
   auto* object = const_cast<QObject*>(static_cast<const QObject*>(game));
+  if (!m_Settings.game().realDeployment(DeploymentApi::onByDefault(object))) {
+    return false;
+  }
   return DeploymentApi::parse(
              DeploymentApi::query(object, QDir(m_Settings.paths().profiles()).filePath(profileName)))
       .valid();
@@ -3929,6 +4093,12 @@ bool OrganizerCore::deployForRun(QWidget* parent, const QString& profileName,
   m_DeployGameSeen.invalidate();
   notifyDeploymentState();
 
+  // an earlier start's watch saw nothing running while the question below waits for
+  // its answer, and gave these files back before the program started
+  if (m_DeployTimer != nullptr) {
+    m_DeployTimer->stop();
+  }
+
   if (!r.failed.isEmpty()) {
     QStringList shown = r.failed.mid(0, 10);
     if (r.failed.size() > shown.size()) {
@@ -3965,14 +4135,16 @@ void OrganizerCore::deployedProcessStarted(HANDLE process)
   }
   if (process != nullptr && process != INVALID_HANDLE_VALUE) {
     const DWORD pid = ::GetProcessId(process);
-    if (pid != 0 && !m_DeployPids.contains(pid)) {
+    const qint64 start = Deploy::processCreated(process);
+    if (pid != 0 && start > 0 && m_DeployPids.value(pid) != start) {
       wchar_t path[MAX_PATH * 2];
       DWORD size = DWORD(std::size(path));
       if (::QueryFullProcessImageNameW(process, 0, path, &size)) {
         noteDeployedProgram(QFileInfo(QString::fromWCharArray(path, int(size))).fileName());
       }
-      m_DeployPids.insert(pid);
-      Deploy::addProcess(m_DeployState, pid);
+      if (Deploy::addProcess(m_DeployState, pid, start)) {
+        m_DeployPids.insert(pid, start);
+      }
     }
   } else if (m_DeployPids.isEmpty()) {
     // it didn't start, and nothing else runs on the deployment: given back now
@@ -4032,53 +4204,78 @@ void OrganizerCore::registerDeployedPrograms()
   // the declared programs that run now (the game Steam or the launcher
   // started), and the children of those already recorded
   HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (snap != INVALID_HANDLE_VALUE) {
-    // the recorded programs still in this snapshot: a number a closed one
-    // had can be reused, and its new owner's children aren't the game's
-    QSet<DWORD> live;
-    {
-      PROCESSENTRY32W p{};
-      p.dwSize = sizeof(p);
-      for (BOOL more = ::Process32FirstW(snap, &p); more; more = ::Process32NextW(snap, &p)) {
-        if (m_DeployPids.contains(p.th32ProcessID)) {
-          live.insert(p.th32ProcessID);
-        }
-      }
+  if (snap == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  const auto closeSnapshot = qScopeGuard([snap] { ::CloseHandle(snap); });
+
+  // A number in the snapshot is not enough: check the parent's identity
+  // against the one we recorded, including for previously discovered helpers.
+  QHash<DWORD, qint64> live;
+  PROCESSENTRY32W e{};
+  e.dwSize = sizeof(e);
+  for (BOOL more = ::Process32FirstW(snap, &e); more; more = ::Process32NextW(snap, &e)) {
+    const auto start = m_DeployPids.value(e.th32ProcessID);
+    if (start == 0) {
+      continue;
     }
-    PROCESSENTRY32W e{};
-    e.dwSize = sizeof(e);
-    for (BOOL more = ::Process32FirstW(snap, &e); more; more = ::Process32NextW(snap, &e)) {
-      const QString name = QString::fromWCharArray(e.szExeFile).toLower();
-      if (live.contains(e.th32ProcessID) || ignored.contains(name)) {
-        continue;
+    if (HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID)) {
+      if (Deploy::processCreated(h) == start) {
+        live.insert(e.th32ProcessID, start);
       }
-      bool ours = live.contains(e.th32ParentProcessID);
-      if (!ours && names.contains(name)) {
-        if (HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID)) {
-          wchar_t path[MAX_PATH * 2];
-          DWORD size = DWORD(std::size(path));
-          if (::QueryFullProcessImageNameW(h, 0, path, &size)) {
-            ours = m_DeployExes.contains(
-                QDir::cleanPath(QDir::fromNativeSeparators(QString::fromWCharArray(path, int(size))))
-                    .toLower());
-          }
-          ::CloseHandle(h);
-        }
-      }
-      if (ours) {
-        // the declared programs (the game Steam started, the launcher's) are
-        // worth a line; their children (conhost, crash reporters, updaters) not
-        if (names.contains(name)) {
-          noteDeployedProgram(name);
-          log::info("deploy: {} ({}) runs on the deployment", name, e.th32ProcessID);
-        } else {
-          log::debug("deploy: {} ({}) runs on the deployment", name, e.th32ProcessID);
-        }
-        m_DeployPids.insert(e.th32ProcessID);
-        Deploy::addProcess(m_DeployState, e.th32ProcessID);
-      }
+      ::CloseHandle(h);
     }
-    ::CloseHandle(snap);
+  }
+
+  for (BOOL more = ::Process32FirstW(snap, &e); more; more = ::Process32NextW(snap, &e)) {
+    if (live.contains(e.th32ProcessID)) {
+      continue;
+    }
+    const QString name = QString::fromWCharArray(e.szExeFile).toLower();
+    if (!ignored.contains(name)) {
+      registerDeploymentCandidate(e.th32ProcessID, name,
+                                  live.value(e.th32ParentProcessID), names.contains(name));
+    }
+  }
+}
+
+void OrganizerCore::registerDeploymentCandidate(unsigned long pid, const QString& name,
+                                                 qint64 parentCreated, bool declaredName)
+{
+  if (!parentCreated && !declaredName) {
+    return;
+  }
+  HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!h) {
+    return;
+  }
+  const auto close = qScopeGuard([h] { ::CloseHandle(h); });
+  const qint64 start = Deploy::processCreated(h);
+  if (!start || m_DeployPids.value(pid) == start) {
+    return;
+  }
+
+  // A surviving child keeps its original PPID even after Windows assigns
+  // that number to the game. It cannot be the game's child if it predates it.
+  bool ours = parentCreated > 0 && start >= parentCreated;
+  if (!ours && declaredName) {
+    wchar_t path[MAX_PATH * 2];
+    DWORD size = DWORD(std::size(path));
+    if (::QueryFullProcessImageNameW(h, 0, path, &size)) {
+      ours = m_DeployExes.contains(
+          QDir::cleanPath(QDir::fromNativeSeparators(QString::fromWCharArray(path, int(size))))
+              .toLower());
+    }
+  }
+  if (!ours || !Deploy::addProcess(m_DeployState, pid, start)) {
+    return;
+  }
+  m_DeployPids.insert(pid, start);
+  if (declaredName) {
+    noteDeployedProgram(name);
+    log::info("deploy: {} ({}) runs on the deployment", name, pid);
+  } else {
+    log::debug("deploy: {} ({}) runs on the deployment", name, pid);
   }
 }
 
@@ -4119,6 +4316,24 @@ void OrganizerCore::finishDeploymentWatch()
     m_DeployTimer->stop();
     m_DeployState.clear();
     m_DeployPids.clear();
+    refreshAfterGiveBack();
+  }
+}
+
+void OrganizerCore::refreshAfterGiveBack()
+{
+  // the refresh at the end of the run came while the files were in place: it
+  // saw the mods' files in the game folder, and not yet what went to Overwrite
+  if (m_StructureHolds > 0) {
+    m_RefreshWhenReleased = true;
+    return;
+  }
+  if (m_UserInterface != nullptr && m_CurrentProfile != nullptr) {
+    // the one at the end of the run may still be going, and it would drop this one
+    if (m_DirectoryUpdate) {
+      m_RefreshPending = true;
+    }
+    refreshDirectoryStructure();
   }
 }
 

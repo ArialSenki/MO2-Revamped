@@ -152,6 +152,12 @@ GeneralSettingsTab::GeneralSettingsTab(Settings& s, SettingsDialog& d)
   ui->centerDialogs->setChecked(settings().geometry().centerDialogs());
   ui->changeGameConfirmation->setChecked(
       settings().interface().showChangeGameConfirmation());
+  ui->ignoreOlderNexus->setChecked(
+      settings().instanceValue(QStringLiteral("Settings/ignoreOlderNexus"), {}).toBool());
+  ui->replaceWithoutAsking->setChecked(
+      settings().instanceValue(QStringLiteral("Settings/replaceWithoutAsking"), {}).toBool());
+  ui->recycleWithoutAsking->setChecked(
+      settings().instanceValue(QStringLiteral("Settings/recycleWithoutAsking"), {}).toBool());
   ui->doubleClickPreviews->setChecked(
       settings().interface().doubleClicksOpenPreviews());
   // the small notices at the bottom of the window, or only their sound; with
@@ -220,6 +226,12 @@ void GeneralSettingsTab::update()
 
   // miscellaneous
   settings().geometry().setCenterDialogs(ui->centerDialogs->isChecked());
+  settings().setInstanceValue(QStringLiteral("Settings/ignoreOlderNexus"),
+                              ui->ignoreOlderNexus->isChecked());
+  settings().setInstanceValue(QStringLiteral("Settings/replaceWithoutAsking"),
+                              ui->replaceWithoutAsking->isChecked());
+  settings().setInstanceValue(QStringLiteral("Settings/recycleWithoutAsking"),
+                              ui->recycleWithoutAsking->isChecked());
   settings().interface().setShowChangeGameConfirmation(
       ui->changeGameConfirmation->isChecked());
   settings().interface().setDoubleClicksOpenPreviews(
@@ -228,9 +240,10 @@ void GeneralSettingsTab::update()
 
 void GeneralSettingsTab::addLanguages()
 {
-  // matches the end of filenames for something like "_en.qm" or "_zh_CN.qm"
-  const QString pattern = QString::fromStdWString(AppConfig::translationPrefix()) +
-                          "_([a-z]{2,3}(_[A-Z]{2,2})?).qm";
+  // matches the end of filenames for something like "_en.qm" or "_zh_CN.qm"; a
+  // language with no file of MO2's own has everything in Revamped's
+  const QString pattern = "(?:" + QString::fromStdWString(AppConfig::translationPrefix()) +
+                          "|revamped)_([a-z]{2,3}(_[A-Z]{2,2})?)\\.qm";
 
   const QRegularExpression exp(QRegularExpression::anchoredPattern(pattern));
 
@@ -238,6 +251,7 @@ void GeneralSettingsTab::addLanguages()
                     QDir::Files);
 
   std::vector<std::pair<QString, QString>> languages;
+  QSet<QString> listed;
 
   while (iter.hasNext()) {
     iter.next();
@@ -249,6 +263,10 @@ void GeneralSettingsTab::addLanguages()
     }
 
     const QString languageCode = match.captured(1);
+    if (listed.contains(languageCode)) {
+      continue;
+    }
+    listed.insert(languageCode);
     const QLocale locale(languageCode);
 
     // Some native names already include the territory ("español de España"),
@@ -262,9 +280,9 @@ void GeneralSettingsTab::addLanguages()
 
     if (locale.language() == QLocale::Chinese) {
       if (languageCode == "zh_TW") {
-        languageString = "Chinese (Traditional)";
+        languageString = QStringLiteral("\u7E41\u9AD4\u4E2D\u6587");  // traditional
       } else {
-        languageString = "Chinese (Simplified)";
+        languageString = QStringLiteral("\u7B80\u4F53\u4E2D\u6587");  // simplified
       }
     }
 

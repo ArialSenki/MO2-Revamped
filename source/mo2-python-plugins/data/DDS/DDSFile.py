@@ -22,6 +22,9 @@ ddsCubemapFaces = {
 
 
 class DDSFile:
+    MAX_BYTES = 256 * 1024 * 1024
+    MAX_SIDE = 16384
+
     def __init__(self, fileData: bytes, fileName: str):
         self.fileName = fileName
         self.header = DDSDefinitions.DDS_HEADER()
@@ -35,12 +38,16 @@ class DDSFile:
     def fromFile(cls, fileName: str):
         file = QFile(fileName)
         if file.open(QIODeviceBase.OpenModeFlag.ReadOnly):
-            fileData = file.readAll()
+            if not 128 <= file.size() <= cls.MAX_BYTES:
+                raise DDSReadException("Invalid DDS preview size")
+            fileData = file.read(min(file.size(), cls.MAX_BYTES))
         else:
             raise DDSReadException()
-        return cls(fileData.data(), fileName)
+        return cls(bytes(fileData), fileName)
 
     def load(self):
+        if len(self.fileData) > self.MAX_BYTES:
+            raise DDSReadException("Invalid DDS preview size")
         with io.BytesIO(self.fileData) as file:
             magicNumber = file.read(4)
             if magicNumber != DDSDefinitions.DDS_MAGIC_NUMBER:
@@ -57,6 +64,10 @@ class DDSFile:
             else:
                 fourCC = None
 
+            width, height = self.header.dwWidth, self.header.dwHeight
+            if (not 1 <= width <= self.MAX_SIDE or not 1 <= height <= self.MAX_SIDE
+                    or not 1 <= self.mipLevels() <= max(width, height).bit_length()):
+                raise DDSReadException("Invalid DDS dimensions or mip count")
             self.glFormat = DDSDefinitions.getGLFormat(self.header.ddspf, self.dxt10Header)
             self.data = []
             # Do this once per layer/mip level whatever, (times one per scanline if uncompressed). Also, potentially recompute this based on the format and size in case writers lie.
@@ -72,6 +83,8 @@ class DDSFile:
             else:
                 self.isCubemap = False
 
+            if not layerCount or width * height * layerCount > 67108864:
+                raise DDSReadException("DDS preview exceeds pixel limit")
             for layer in range(layerCount):
                 nextWidth = self.header.dwWidth
                 nextHeight = self.header.dwHeight
@@ -86,7 +99,13 @@ class DDSFile:
                         else:
                             dxgiFormat = DDSDefinitions.fourCCToDXGI(fourCC)
                         size = DDSDefinitions.sizeFromFormat(dxgiFormat, nextWidth, nextHeight)
-                    self.data.append(file.read(size))
+                    else:
+                        raise DDSReadException("Unknown DDS format")
+                    # Preserve short chunks for DDSPreview.check_data, which
+                    # reports truncation before upload. Never ask the stream
+                    # to allocate more bytes than remain in the input.
+                    remaining = len(self.fileData) - file.tell()
+                    self.data.append(file.read(min(max(size or 0, 0), remaining)))
                     nextWidth = max(nextWidth // 2, 1)
                     nextHeight = max(nextHeight // 2, 1)
 

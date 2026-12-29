@@ -125,6 +125,8 @@ QString InstanceManager::globalInstancesRootPath() const
   return {};
 }
 
+#include "no_current_instance.inc"
+
 UpdateChannel SelfUpdater::buildChannel()
 {
   return UpdateChannel::Stable;
@@ -643,6 +645,7 @@ void storing()
   r.type("steamAppID", "489830");
   r.check("useApplicationIcon", true);
   r.check("hide", true);
+  r.check("useVfsWhenDeployed", true);
   r.check("createFilesInMod", true);
   CHECK(r.mods()->isEnabled());
   r.mods()->setCurrentIndex(r.mods()->findText("Other output"));
@@ -656,6 +659,7 @@ void storing()
   CHECK(tool.binaryInfo().fileName() == "new.exe");
   CHECK(tool.workingDirectory() == g_root + "/work");
   CHECK(tool.usesOwnIcon() && tool.hide());
+  CHECK(tool.flags() & Executable::UseVfsWhenDeployed);
   CHECK(r.stored("Default", "custom_overwrites/Tool") == "Other output");
 
   // switched off again: gone from the profile
@@ -663,11 +667,12 @@ void storing()
   r.check("overwriteSteamAppID", false);
   r.check("useApplicationIcon", false);
   r.check("hide", false);
+  r.check("useVfsWhenDeployed", false);
   r.button(QDialogButtonBox::Ok)->click();
   CHECK(r.dialog->result() == QDialog::Accepted);
   CHECK(!r.stored("Default", "custom_overwrites/Tool").isValid());
   CHECK(r.saved("Tool").steamAppID().isEmpty() && !r.saved("Tool").usesOwnIcon() &&
-        !r.saved("Tool").hide());
+        !r.saved("Tool").hide() && !(r.saved("Tool").flags() & Executable::UseVfsWhenDeployed));
   // the other programs kept theirs
   CHECK(r.saved("Other").steamAppID() == "123" && r.saved("Other").isShownOnToolbar());
 

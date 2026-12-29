@@ -37,9 +37,15 @@ can move the whole MO2 folder with it.
 
 ## Isolated instances
 
-An isolated instance is for one game and keeps its profiles, mods, downloads
-and settings inside its own folder. The isolated Elden Ring and Nightreign
-installation from the setup shows only its own instance and no global ones.
+Choose **Isolated copy** when creating an instance for Elden Ring or
+Nightreign. The wizard copies MO2 into a separate folder and keeps the
+profiles, mods, downloads and settings there. Close the original MO2 and
+start the copy from the path the wizard shows. It has its own instance
+and does not list your global instances.
+
+To keep separate saves, select **Tools → Save isolation → Only this profile
+(recommended)**. Back up saves before switching profiles, especially when
+using Steam Cloud.
 
 ## Linked Nolvus instances
 

@@ -27,7 +27,8 @@ from typing import Any, Iterable
 from . import lspk
 from .util import log_warning, write_atomically
 
-CACHE_VERSION = 1
+# 2: version 1 also kept as unreadable the paks another program had open
+CACHE_VERSION = 2
 
 # not content: every module has its own, and the game never mixes them
 _ignored_names = {"meta.lsx"}
@@ -54,6 +55,9 @@ class FileListCache:
         self._save_lock = threading.Lock()
         self._entries: dict[str, dict[str, Any]] | None = None
         self._dirty = False
+        # pak -> its stamp when Windows didn't let it be read (an antivirus or
+        # LSLib had it open): not for the file, files() tries it again
+        self._locked: dict[str, tuple[int, int]] = {}
 
     def _load(self) -> dict[str, dict[str, Any]]:
         if self._entries is None:
@@ -82,7 +86,11 @@ class FileListCache:
             return entry.get("files")
         try:
             names = lspk.Package(path).names
-        except (lspk.Unsupported, OSError, ValueError, OverflowError, MemoryError):
+        except (OSError, MemoryError):
+            with self._lock:
+                self._locked[key] = stamp
+            return None
+        except (lspk.Unsupported, ValueError, OverflowError):
             names = None
         files = None
         if names is not None:
@@ -107,9 +115,11 @@ class FileListCache:
             return True, None
         with self._lock:
             entry = self._load().get(self.key(path))
+            locked = self._locked.get(self.key(path))
         if entry is not None and (entry.get("size"), entry.get("mtime")) == stamp:
             return True, entry.get("files")
-        return False, None
+        # a locked one counts as known, or every refresh would read it again
+        return locked == stamp, None
 
     def save(self) -> None:
         with self._save_lock:
@@ -258,12 +268,6 @@ def conflicts_of(paks: list[tuple[str, Path]], cache: FileListCache) -> PakConfl
         log_warning(f"Baldur's Gate 3 pak conflicts couldn't be worked out: {e}")
         return None
     return result
-
-
-def conflicts_now(game) -> PakConflicts | None:
-    """paks_now and conflicts_of in one go, on the calling thread."""
-    paks = paks_now(game)
-    return None if paks is None else conflicts_of(paks, game.pak_file_lists())
 
 
 _reading: dict[int, threading.Thread] = {}

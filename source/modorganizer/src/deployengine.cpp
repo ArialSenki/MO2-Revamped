@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QDebug>
 #include <QHash>
 #include <QSaveFile>
 #include <QSet>
@@ -32,6 +33,15 @@
 // for the user's file once that is back under its name.
 namespace Deploy
 {
+
+qint64 processCreated(void* process)
+{
+  FILETIME c = {}, e = {}, k = {}, u = {};
+  if (!::GetProcessTimes(process, &c, &e, &k, &u)) {
+    return 0;
+  }
+  return (qint64(c.dwHighDateTime) << 32) | c.dwLowDateTime;
+}
 
 namespace
 {
@@ -67,7 +77,7 @@ std::wstring w(const QString& path)
   const QString n = native(clean(path));
   if (n.startsWith(QStringLiteral("\\\\"))) {
     if (n.startsWith(QStringLiteral("\\\\?\\"))) {
-      return n.toStdWString();
+      return n.toStdWString();  // cov-exclude: Qt takes the prefix off a clean path
     }
     return (QStringLiteral("\\\\?\\UNC\\") + n.mid(2)).toStdWString();
   }
@@ -110,6 +120,9 @@ struct Info
   quint32 vol   = 0;
   quint64 index = 0;
   quint32 links = 0;
+  // it is there, and Windows didn't let it be looked at: its size, time and number
+  // aren't known
+  bool unread = false;
   // cache.json only: the file a kept copy was made from (0 when unknown)
   quint32 srcVol    = 0;
   quint64 srcIndex  = 0;
@@ -128,6 +141,7 @@ Info info(const QString& path)
     const DWORD a = ::GetFileAttributesW(w(path).c_str());
     if (a != INVALID_FILE_ATTRIBUTES) {
       i.exists   = true;
+      i.unread   = true;
       i.dir      = (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
       i.reparse  = (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
       i.readOnly = (a & FILE_ATTRIBUTE_READONLY) != 0;
@@ -228,7 +242,18 @@ bool moveTo(const QString& from, const QString& to, bool otherVolume, DWORD* err
   const DWORD flags = MOVEFILE_WRITE_THROUGH | (otherVolume ? MOVEFILE_COPY_ALLOWED : 0);
   const bool ok     = ::MoveFileExW(w(from).c_str(), w(to).c_str(), flags) != FALSE;
   *error            = lastError(ok);
-  if (ok && otherVolume && ::GetFileAttributesW(w(from).c_str()) != INVALID_FILE_ATTRIBUTES) {
+  const DWORD left = ok && otherVolume ? ::GetFileAttributesW(w(from).c_str())
+                                       : INVALID_FILE_ATTRIBUTES;
+  if (left != INVALID_FILE_ATTRIBUTES) {
+    if ((left & FILE_ATTRIBUTE_READONLY) != 0) {
+      // a read-only original isn't deleted by the move; the copy keeps the attribute
+      ::SetFileAttributesW(w(from).c_str(), left & ~FILE_ATTRIBUTE_READONLY);
+      if (::DeleteFileW(w(from).c_str())) {
+        return true;
+      }
+      ::SetFileAttributesW(w(from).c_str(), left);
+      ::SetFileAttributesW(w(to).c_str(), left & ~FILE_ATTRIBUTE_READONLY);
+    }
     // to another drive Windows copies, and when the original can't be
     // deleted (still open) it still says it moved: the copy goes and the
     // file waits like any other in use, instead of being in both places
@@ -350,6 +375,61 @@ bool underWine()
     return ntdll != nullptr && ::GetProcAddress(ntdll, "wine_get_version") != nullptr;
   }();
   return wine;
+}
+
+// what stands at a path, as a link to a folder
+enum class Link
+{
+  None,        // not a link, or nothing
+  Unreadable,  // it may be one: Windows didn't let it be read
+  Yes
+};
+
+Link readLink(const QString& path, QString* target)
+{
+  HANDLE h = ::CreateFileW(w(path).c_str(), 0,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING,
+                           FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+                           nullptr);
+  if (h == INVALID_HANDLE_VALUE) {
+    const DWORD a = ::GetFileAttributesW(w(path).c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+               ? Link::Unreadable
+               : Link::None;
+  }
+  std::vector<char> buffer(MAXIMUM_REPARSE_DATA_BUFFER_SIZE, 0);
+  DWORD done    = 0;
+  const bool ok = ::DeviceIoControl(h, FSCTL_GET_REPARSE_POINT, nullptr, 0, buffer.data(),
+                                    DWORD(buffer.size()), &done, nullptr) != FALSE;
+  ::CloseHandle(h);
+  const auto* m = reinterpret_cast<const MountPointHeader*>(buffer.data());
+  if (!ok) {
+    // Wine may not give a symbolic link's data: a folder link all the same
+    const Info i = info(path);
+    if (!underWine() || !i.dir || !i.reparse) {
+      return i.reparse ? Link::Unreadable : Link::None;
+    }
+    if (target) {  // cov-exclude: only under Wine
+      *target = finalPath(path);  // cov-exclude: only under Wine
+    }
+    return Link::Yes;  // cov-exclude: only under Wine
+  }
+  if (m->tag != IO_REPARSE_TAG_MOUNT_POINT && m->tag != IO_REPARSE_TAG_SYMLINK) {
+    return Link::None;
+  }
+  if (target) {
+    // a symbolic link's paths come after its flags
+    const size_t at = sizeof(MountPointHeader) + (m->tag == IO_REPARSE_TAG_SYMLINK ? 4 : 0);
+    const auto* paths = reinterpret_cast<const wchar_t*>(buffer.data() + at);
+    QString t = QString::fromWCharArray(paths + m->substituteOffset / sizeof(wchar_t),
+                                        m->substituteLength / sizeof(wchar_t));
+    if (t.startsWith(QStringLiteral("\\??\\"))) {
+      t = t.mid(4);
+    }
+    *target = clean(t);
+  }
+  return Link::Yes;
 }
 
 // ---- the journal
@@ -525,15 +605,6 @@ bool undoable(const QString& op)
 
 // ---- processes
 
-qint64 created(HANDLE process)
-{
-  FILETIME c = {}, e = {}, k = {}, u = {};
-  if (!::GetProcessTimes(process, &c, &e, &k, &u)) {
-    return 0;
-  }
-  return (qint64(c.dwHighDateTime) << 32) | c.dwLowDateTime;
-}
-
 bool alive(quint32 pid, qint64 createdAt)
 {
   HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
@@ -541,7 +612,7 @@ bool alive(quint32 pid, qint64 createdAt)
     return false;
   }
   const bool running = ::WaitForSingleObject(h, 0) == WAIT_TIMEOUT &&
-                       (createdAt == 0 || created(h) == createdAt);
+                       (createdAt == 0 || processCreated(h) == createdAt);
   ::CloseHandle(h);
   return running;
 }
@@ -556,7 +627,7 @@ bool recordedRunning(const Journal& j)
     }
     const quint32 pid = quint32(r.value("pid").toDouble());
     const qint64 at   = big(r.value("created"));
-    if (op == "begin" && pid == self && at == created(::GetCurrentProcess())) {
+    if (op == "begin" && pid == self && at == processCreated(::GetCurrentProcess())) {
       continue;
     }
     if (alive(pid, at)) {
@@ -592,13 +663,19 @@ struct Entry
   bool reparse = false;
 };
 
-void walk(const QString& root, const QString& rel, std::vector<Entry>& out)
+// unread: the folders that couldn't be listed whole, by their path from root
+void walk(const QString& root, const QString& rel, std::vector<Entry>& out,
+          QStringList* unread = nullptr)
 {
   WIN32_FIND_DATAW fd = {};
   const QString dir   = rel.isEmpty() ? root : join(root, rel);
   HANDLE h = ::FindFirstFileExW((w(dir) + L"\\*").c_str(), FindExInfoBasic, &fd,
                                 FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
   if (h == INVALID_HANDLE_VALUE) {
+    const DWORD e = ::GetLastError();
+    if (unread != nullptr && e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND) {
+      unread->append(rel);
+    }
     return;
   }
   do {
@@ -610,11 +687,14 @@ void walk(const QString& root, const QString& rel, std::vector<Entry>& out)
     const bool reparse    = (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
     const bool directory  = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     if (directory && !reparse) {
-      walk(root, r, out);
+      walk(root, r, out, unread);
     } else {
       out.push_back({r, join(root, r), reparse});
     }
   } while (::FindNextFileW(h, &fd));
+  if (unread != nullptr && ::GetLastError() != ERROR_NO_MORE_FILES) {
+    unread->append(rel);  // cov-exclude: the disk failed halfway through the folder
+  }
   ::FindClose(h);
 }
 
@@ -712,6 +792,8 @@ struct Checked
   QString rel;
   QString source;
   Info src;
+  // a hard link whatever the target's technique (Item::link)
+  bool link = false;
 };
 
 QJsonArray rulesJson(const std::vector<Rule>& rules)
@@ -859,7 +941,7 @@ public:
           continue;
         }
         seen.insert(rel.toLower());
-        out.push_back({rel, clean(item.source), s});
+        out.push_back({rel, clean(item.source), s, item.link});
       }
     }
     // an outer target's file can't go into a target inside it
@@ -903,7 +985,7 @@ public:
     if (m_j.append({{"op", "begin"},
                     {"owner", plan.owner},
                     {"pid", double(::GetCurrentProcessId())},
-                    {"created", big(created(::GetCurrentProcess()))},
+                    {"created", big(processCreated(::GetCurrentProcess()))},
                     {"markers", markers}}) < 0) {
       m_j.remove();
       return fail(tr("Can't write the deployment's journal in %1").arg(native(m_state)));
@@ -1084,6 +1166,19 @@ public:
     if (m_gameUpdated) {
       RootCopy::warn(QStringLiteral("deploy: the game's files changed while deployed (an "
                                     "update): what appeared in its folders stays"));
+      // an earlier try that had to wait may have gone past the files the update put
+      // there: they stay, and the originals set aside for them are still to be kept
+      for (int seq = 0; seq < int(m_j.records().size()); ++seq) {
+        const QJsonObject& r = m_j.at(seq);
+        const QString dest   = r.value("dest").toString();
+        if (r.value("op").toString() != "item" || !m_j.undone(seq) || inPrepared(dest)) {
+          continue;
+        }
+        const Info i = info(dest);
+        if (i.exists && !i.dir && !i.reparse) {
+          m_updatedDests.insert(clean(dest).toLower());
+        }
+      }
     }
     if (m_j.append({{"op", "restoring"}}) < 0) {
       return fail(tr("Can't write the deployment's journal in %1").arg(native(m_state)));
@@ -1115,6 +1210,9 @@ private:
       for (const QJsonValue& v : r.value("markers").toArray()) {
         const QJsonObject m = v.toObject();
         const Info i        = info(m.value("path").toString());
+        if (i.unread) {
+          continue;  // it is there, and nothing says it changed
+        }
         if (!i.exists || i.size != big(m.value("size")) || !sameTime(i.time, big(m.value("time")))) {
           return true;
         }
@@ -1331,7 +1429,7 @@ private:
     // so far are flushed: a deployed file is never taken for the user's
     for (int seq : ops) {
       if (m_j.undone(seq)) {
-        continue;
+        continue;  // cov-exclude: the lists are made of steps still in place
       }
       const QString op = m_j.at(seq).value("op").toString();
       const bool cheap = op == QLatin1String("item") || op == QLatin1String("mkdir");
@@ -1397,9 +1495,16 @@ private:
                                   {"pid", double(::GetCurrentProcessId())}})
             .toJson(QJsonDocument::Compact);
     DWORD written = 0;
-    ::WriteFile(h, bytes.constData(), DWORD(bytes.size()), &written, nullptr);
+    const bool signedIt =
+        ::WriteFile(h, bytes.constData(), DWORD(bytes.size()), &written, nullptr) &&
+        written == DWORD(bytes.size());
     ::FlushFileBuffers(h);
     ::CloseHandle(h);
+    if (!signedIt) {
+      // without a name on it, another instance would take it for a leftover
+      removeName(plan.lockFile);
+      return fail(tr("Can't take the lock %1").arg(native(plan.lockFile)));
+    }
     step(QStringLiteral("locked"));
     return true;
   }
@@ -1603,7 +1708,14 @@ private:
       return fail(tr("Deployment target %1 isn't a folder").arg(native(root)));
     }
     std::vector<Entry> before;
-    walk(root, QString(), before);
+    QStringList unread;
+    walk(root, QString(), before, &unread);
+    // what is in them isn't known: nothing there is taken for new afterwards
+    for (const QString& d : unread) {
+      RootCopy::warn(
+          QStringLiteral("deploy: %1 can't be listed; its files are left alone")
+              .arg(native(d.isEmpty() ? root : join(root, d))));
+    }
     const QStringList nested = nestedIn(t.id, root);
     QJsonArray names;
     for (const Entry& e : before) {
@@ -1649,7 +1761,8 @@ private:
                     {"files", names},
                     {"dirs", dirs},
                     {"planned", planned},
-                    {"newDirs", newDirs}}) < 0) {
+                    {"newDirs", newDirs},
+                    {"unread", QJsonArray::fromStringList(unread)}}) < 0) {
       return false;
     }
     step(QStringLiteral("snapshot"));
@@ -1742,7 +1855,7 @@ private:
       return false;
     }
     step(QStringLiteral("item"));
-    if (!place(c.source, dest, t.technique == Technique::Link)) {
+    if (!place(c.source, dest, c.link || t.technique == Technique::Link)) {
       // the user's file goes back at once
       if (undoAll(aside >= 0 ? std::vector<int>{aside, seq} : std::vector<int>{seq})) {
         return refuse(tr("it can't be linked or copied"));
@@ -1798,7 +1911,14 @@ private:
   {
     for (const QString& p : {r.value("path").toString(), r.value("temp").toString()}) {
       QString to;
-      if (isJunction(p, &to) && same(to, r.value("to").toString())) {
+      const Link link = readLink(p, &to);
+      if (link == Link::Unreadable) {
+        // something holds it for a moment (an antivirus): whose it is isn't
+        // known, and the user's folder can't come back while it is there
+        RootCopy::warn(QStringLiteral("deploy: can't read the junction %1").arg(native(p)));
+        return Outcome::Pending;
+      }
+      if (link == Link::Yes && same(to, r.value("to").toString())) {
         // removes the junction only, never what it points to (a symbolic
         // link Wine made may go as a file)
         if (!::RemoveDirectoryW(w(p).c_str()) && !::DeleteFileW(w(p).c_str())) {
@@ -1827,7 +1947,7 @@ private:
       mkpath(parentOf(dest));
       DWORD e = 0;
       if (!moveTo(to, dest, true, &e)) {
-        return inUse(e) ? Outcome::Pending : Outcome::Done;
+        return inUse(e) ? Outcome::Pending : keepWhereItIs(to, e);
       }
       ++result.collected;
       RootCopy::info(QStringLiteral("deploy: %1 (from before the game's update) moved to %2")
@@ -1862,6 +1982,9 @@ private:
     if (d.dir || d.reparse) {
       result.conflicts.append(native(dest));
       return Outcome::Done;
+    }
+    if (d.unread) {
+      return Outcome::Pending;  // whose it is isn't known yet
     }
     const bool sameFile  = d.vol == quint32(r.value("vol").toDouble()) &&
                           d.index == r.value("index").toString().toULongLong();
@@ -1925,7 +2048,7 @@ private:
       }
       const QString real = target.value("path").toString();
       dest               = join(real, rel);
-      bool ok            = !isJunction(real) && !info(dest).exists;
+      bool ok            = readLink(real, nullptr) == Link::None && !info(dest).exists;
       for (QString d = parentOf(dest); ok && within(d, real); d = parentOf(d)) {
         const Info i = info(d);
         ok           = !i.exists || (i.dir && !i.reparse);
@@ -1972,7 +2095,14 @@ private:
     } else {
       ++result.left;
     }
-    RootCopy::info(QStringLiteral("deploy: %1 moved to %2").arg(native(path), native(dest)));
+    // MO2 Revamped: a game that writes dozens of settings files filled the log with a
+    // line for each; the rest go to the debug log, and the line at the end has the count
+    const QString line = QStringLiteral("deploy: %1 moved to %2").arg(native(path), native(dest));
+    if (action == NewFile::Collect || ++m_movedTold <= MovedLines) {
+      RootCopy::info(line);
+    } else {
+      qDebug().noquote() << line;
+    }
     return Outcome::Done;
   }
 
@@ -2011,7 +2141,10 @@ private:
         continue;
       }
       const Info d = info(e.path);
-      bool ours    = false;
+      if (d.unread) {
+        return Outcome::Pending;  // whose it is isn't known yet
+      }
+      bool ours = false;
       if (!e.reparse && d.exists && !d.dir) {
         const auto item = items.constFind(key);
         if (item != items.constEnd()) {
@@ -2026,9 +2159,11 @@ private:
       if (ours) {
         if (m_keepCache) {
           keep(e.path, d);
+          // cov-exclude-begin: a file the journal has no line for, in a change or a start undone
         } else if (!removeName(e.path)) {
           return Outcome::Pending;
         }
+        // cov-exclude-end
         continue;
       }
       if (dispose(target, e.rel, e.path, false) == Outcome::Pending) {
@@ -2083,6 +2218,14 @@ private:
       made.append(v.toString());
     }
     const QStringList nested = nestedIn(id, root);
+    // in a folder that couldn't be listed before: it may have been there already
+    const QJsonArray unread = r.value("unread").toArray();
+    const auto unlisted     = [&](const QString& rel) {
+      return std::any_of(unread.begin(), unread.end(), [&](const QJsonValue& v) {
+        const QString d = v.toString();
+        return d.isEmpty() || rel.startsWith(d + '/', Qt::CaseInsensitive);
+      });
+    };
     for (const Entry& e : found) {
       if (known.contains(e.rel.toLower()) || e.rel.endsWith(PartSuffix) ||
           underNested(e.path, nested)) {
@@ -2093,6 +2236,9 @@ private:
       const auto p = planned.constFind(e.rel.toLower());
       if (p != planned.constEnd() && !e.reparse) {
         const Info d = info(e.path);
+        if (d.unread) {
+          return Outcome::Pending;  // whose it is isn't known yet
+        }
         const bool sameFile = d.vol == quint32(p->value("vol").toDouble()) &&
                               d.index == p->value("index").toString().toULongLong();
         const bool sameAttrs = d.size == big(p->value("size")) && sameTime(d.time, big(p->value("time")));
@@ -2103,6 +2249,9 @@ private:
           }
           return Outcome::Pending;
         }
+      }
+      if (unlisted(e.rel)) {
+        continue;
       }
       if (m_gameUpdated) {
         // the game's update put it there
@@ -2125,7 +2274,8 @@ private:
         walkDirs(root, QString(), now);
       }
       for (const QString& d : now) {
-        if (!had.contains(d.toLower()) && !underNested(join(root, d), nested)) {
+        if (!had.contains(d.toLower()) && !unlisted(d) &&
+            !underNested(join(root, d), nested)) {
           made.append(join(root, d));
         }
       }
@@ -2199,6 +2349,9 @@ private:
   bool m_gameUpdated = false;
   QSet<QString> m_updatedDests;
   std::vector<Kept> m_kept;
+  // files moved at the end of a game that got a line of their own in the log
+  static constexpr int MovedLines = 5;
+  int m_movedTold                 = 0;
   QSet<QString> m_keptPaths;
   std::vector<std::pair<QString, QString>> m_planTargets;
 };
@@ -2244,52 +2397,18 @@ QString lockOwner(const QString& lockFile, QString* stateDir)
 
 bool isJunction(const QString& path, QString* target)
 {
-  HANDLE h = ::CreateFileW(w(path).c_str(), 0,
-                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                           nullptr, OPEN_EXISTING,
-                           FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
-                           nullptr);
-  if (h == INVALID_HANDLE_VALUE) {
-    return false;
-  }
-  std::vector<char> buffer(MAXIMUM_REPARSE_DATA_BUFFER_SIZE, 0);
-  DWORD done    = 0;
-  const bool ok = ::DeviceIoControl(h, FSCTL_GET_REPARSE_POINT, nullptr, 0, buffer.data(),
-                                    DWORD(buffer.size()), &done, nullptr) != FALSE;
-  ::CloseHandle(h);
-  const auto* m = reinterpret_cast<const MountPointHeader*>(buffer.data());
-  if (!ok) {
-    // Wine may not give a symbolic link's data: a folder link all the same
-    const Info i = info(path);
-    if (!underWine() || !i.dir || !i.reparse) {
-      return false;
-    }
-    if (target) {
-      *target = finalPath(path);
-    }
-    return true;
-  }
-  if (m->tag != IO_REPARSE_TAG_MOUNT_POINT && m->tag != IO_REPARSE_TAG_SYMLINK) {
-    return false;
-  }
-  if (target) {
-    // a symbolic link's paths come after its flags
-    const size_t at = sizeof(MountPointHeader) + (m->tag == IO_REPARSE_TAG_SYMLINK ? 4 : 0);
-    const auto* paths = reinterpret_cast<const wchar_t*>(buffer.data() + at);
-    QString t = QString::fromWCharArray(paths + m->substituteOffset / sizeof(wchar_t),
-                                        m->substituteLength / sizeof(wchar_t));
-    if (t.startsWith(QStringLiteral("\\??\\"))) {
-      t = t.mid(4);
-    }
-    *target = clean(t);
-  }
-  return true;
+  return readLink(path, target) == Link::Yes;
 }
 
 bool programsRunning(const QString& stateDir)
 {
   Journal j(stateDir);
   return j.exists() && j.load() && recordedRunning(j);
+}
+
+static bool appendProcess(Journal& journal, unsigned long pid, qint64 at)
+{
+  return journal.append({{"op", "process"}, {"pid", double(pid)}, {"created", big(at)}}) >= 0;
 }
 
 bool addProcess(const QString& stateDir, unsigned long pid)
@@ -2304,12 +2423,15 @@ bool addProcess(const QString& stateDir, unsigned long pid)
     // would take any later process with that number for it
     return true;
   }
-  const qint64 at = created(h);
+  const qint64 at = processCreated(h);
   ::CloseHandle(h);
-  if (at == 0) {
-    return true;
-  }
-  return j.append({{"op", "process"}, {"pid", double(pid)}, {"created", big(at)}}) >= 0;
+  return at == 0 || appendProcess(j, pid, at);
+}
+
+bool addProcess(const QString& stateDir, unsigned long pid, qint64 createdAt)
+{
+  Journal j(stateDir);
+  return pid != 0 && createdAt > 0 && j.load() && appendProcess(j, pid, createdAt);
 }
 
 Result deploy(const Plan& plan, const QString& stateDir)

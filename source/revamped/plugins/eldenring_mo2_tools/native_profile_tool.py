@@ -1125,16 +1125,6 @@ class EldenRingMo2NativeProfileTool(mobase.IPluginTool):
             self._populate_profile_table(table, entries)
             table.selectRow(table.rowCount() - 1)
 
-    def _remove_selected_entry(self, table: QTableWidget) -> None:
-        row = table.currentRow()
-        if row < 0:
-            return
-        entries = self._entries_from_table(table)
-        entries.pop(row)
-        self._populate_profile_table(table, entries)
-        if entries:
-            table.selectRow(min(row, len(entries) - 1))
-
     def _move_selected_entry(self, table: QTableWidget, offset: int) -> None:
         row = table.currentRow()
         entries = self._entries_from_table(table)

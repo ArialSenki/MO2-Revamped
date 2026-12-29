@@ -7,7 +7,7 @@
 Several Cobertura files are the parts of one pass: a line is covered if any of them ran it.
 
 Modules: usvfs (its src folder, the copy the coverage build compiled when --usvfs-src is given),
-uibase/src, bsatk/src, modorganizer/src and MO2 Revamped's own native and .NET code under
+uibase/src, bsatk/src, modorganizer/src, nxmhandler/src and MO2 Revamped's own native and .NET code under
 revamped: games (the Bethesda plugins), borderless, installer (C# and the Qt window),
 me3_compat (Rust, plugins/basic_games/games/me3_compat/src; lcov from cargo llvm-cov) and powershell
 (the installer folder's .ps1 build scripts; lcov made by tests/installer/powershell/Invoke-PowerShellTests.ps1).
@@ -25,6 +25,10 @@ ratio instrumented/NBNC measured on the .cpp files that were compiled (in a modu
 those of all the modules; headers that no test pulled in are left out: mostly declarations). The ranked file list (--files, TSV) holds every file with uncovered lines: measured
 ones with their exact uncovered line ranges, untested .cpp files marked 'untested' with the estimate.
 
+Compiled sources without line records are listed separately in unmeasured. They may
+have no executable code, so no artificial line count is added. A partial estimate
+cannot establish full coverage. The inputs must describe the same source revision.
+
 Lines that can't run (defensive branches for out-of-memory, a failing OS call, code after a throw) are
 marked IN THE SOURCE, with their reason:
 
@@ -37,6 +41,7 @@ counted as covered. Marked lines of a .cpp no test compiles leave its estimate. 
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -51,17 +56,54 @@ GENERATED = re.compile(r'^(moc_.*|mocs_compilation.*|ui_.*\.h|qrc_.*|.*\.moc)$',
 
 
 def norm(path):
+    # The merger and the compiler can spell the same Windows drive path
+    # differently. Only unwrap ordinary extended drive and UNC paths.
+    if os.name == 'nt':
+        path = os.fspath(path).replace('/', '\\')
+        if path[:8].lower() == '\\\\?\\unc\\':
+            path = '\\\\' + path[8:]
+        elif path.startswith('\\\\?\\') and path[5:7] == ':\\':
+            path = path[4:]
     return os.path.normcase(os.path.normpath(path))
 
 
-def load_lcov(path, files):
+def resolver(report, source, roots, unresolved, bases=()):
+    """Resolve relative report names only when the file is unambiguous in this tree."""
+    directory = os.path.dirname(os.path.abspath(report))
+    folders = {norm(os.path.join(directory, base)) for base in bases if base}
+    if not folders:
+        folders = {source, os.path.dirname(source), norm(directory)}
+
+    def resolve(name):
+        name = norm(name)
+        if os.path.isabs(name):
+            return name
+        candidates = set()
+        for folder in folders:
+            p = norm(os.path.join(folder, name))
+            if any(under(p, root) for root in roots) and os.path.isfile(p):
+                candidates.add(p)
+        if len(candidates) == 1:
+            return candidates.pop()
+        if (name.endswith(SOURCE_EXT + ('.ps1', '.h', '.hpp', '.hxx', '.inc')) and
+                not GENERATED.match(os.path.basename(name))):
+            unresolved.add(name)
+        return None
+
+    return resolve
+
+
+def load_lcov(path, files, resolve):
     """Adds an lcov file (cargo llvm-cov for Rust, Pester's CoverageGutters for PowerShell): SF: file, DA: line,hits."""
     lines = None
-    with open(path, encoding='utf-8', errors='replace') as f:
+    with open(path, encoding='utf-8-sig', errors='replace') as f:
         for raw in f:
             raw = raw.strip()
             if raw.startswith('SF:'):
-                lines = files.setdefault(norm(raw[3:]), {})
+                name = resolve(raw[3:].strip())
+                lines = files.setdefault(name, {}) if name else None
+            elif raw == 'end_of_record':
+                lines = None
             elif raw.startswith('DA:') and lines is not None:
                 n, h = raw[3:].split(',')[:2]
                 n, h = int(n), int(h)
@@ -69,18 +111,24 @@ def load_lcov(path, files):
                     lines[n] = h
 
 
-def load_lines(coberturas):
+def load_lines(coberturas, source, roots, unresolved):
     """{file: {line: hits}} with the max hits per line, over all the files."""
     files = {}
     for cobertura in coberturas:
         if cobertura.lower().endswith(('.lcov', '.info')):
-            load_lcov(cobertura, files)
+            load_lcov(cobertura, files, resolver(cobertura, source, roots, unresolved))
             continue
-        for cls in ET.parse(cobertura).iter('class'):
+        doc = ET.parse(cobertura)
+        bases = [s.text.strip() for s in doc.findall('./sources/source') if s.text and s.text.strip()]
+        resolve = resolver(cobertura, source, roots, unresolved, bases)
+        for cls in doc.iter('class'):
             name = cls.get('filename')
             if not name:
                 continue
-            lines = files.setdefault(norm(name), {})
+            name = resolve(name)
+            if not name:
+                continue
+            lines = files.setdefault(name, {})
             for line in cls.iter('line'):
                 n = int(line.get('number'))
                 h = int(line.get('hits', '0'))
@@ -118,10 +166,10 @@ def exclusions(path):
     return out, len(text)
 
 
-def nbnc_lines(path):
+def nbnc_lines(path, skip_directives=False):
     """Non-blank lines that aren't only comments (block and line comments, string-naive)."""
     try:
-        with open(path, encoding='utf-8', errors='replace') as f:
+        with open(path, encoding='utf-8-sig', errors='replace') as f:
             text = f.read()
     except OSError:
         return 0
@@ -153,7 +201,7 @@ def nbnc_lines(path):
                 else:
                     out += '/'
                     i = slash + 1
-        if out.strip():
+        if out.strip() and not (skip_directives and out.lstrip().startswith('#')):
             count += 1
     return count
 
@@ -177,6 +225,18 @@ def pct(c, t):
     return 100.0 * c / t if t else 0.0
 
 
+def report_pct(c, t):
+    """Keep the one-decimal format unless rounding would hide missing lines."""
+    value = pct(c, t)
+    rounded = round(value, 1)
+    if c < t and rounded == 100.0:
+        precise = round(value, 6)
+        if precise == 100.0:
+            return min(value, math.nextafter(100.0, 0.0))
+        return precise
+    return rounded
+
+
 def ranges(nums):
     out = []
     for n in sorted(nums):
@@ -197,14 +257,16 @@ def main():
     ap.add_argument('--files', help='write the ranked list of files with uncovered lines here (TSV)')
     ap.add_argument('--top', type=int, default=25)
     ap.add_argument('--excluded', help='write the lines excluded with cov-exclude markers (TSV)')
+    ap.add_argument('--retained', action='store_true', help='report includes existing measurements or binaries')
     a = ap.parse_args()
 
-    src = norm(a.source)
+    src = norm(os.path.abspath(a.source))
     roots = {
-        'usvfs': norm(a.usvfs_src or os.path.join(src, 'usvfs', 'src')),
+        'usvfs': norm(os.path.abspath(a.usvfs_src) if a.usvfs_src else os.path.join(src, 'usvfs', 'src')),
         'uibase': norm(os.path.join(src, 'upstream', 'modorganizer_super', 'uibase', 'src')),
         'bsatk': norm(os.path.join(src, 'upstream', 'modorganizer_super', 'bsatk', 'src')),
         'organizer': norm(os.path.join(src, 'modorganizer', 'src')),
+        'nxmhandler': norm(os.path.join(src, 'nxmhandler', 'src')),
         'games': norm(os.path.join(src, 'revamped', 'games')),
         'borderless': norm(os.path.join(src, 'revamped', 'borderless')),
         'installer': norm(os.path.join(src, 'revamped', 'installer')),
@@ -217,21 +279,30 @@ def main():
         if mod in MODULE_EXT:
             return path.lower().endswith(MODULE_EXT[mod])
         return not path.lower().endswith('.ps1')
-    data = load_lines(a.cobertura)
+    unresolved = set()
+    data = load_lines(a.cobertura, src, roots.values(), unresolved)
     compiled = set()
     if a.compiled and os.path.exists(a.compiled):
         with open(a.compiled, encoding='utf-8-sig') as f:
-            compiled = {norm(l.strip()) for l in f if l.strip()}
-    summary = {'modules': {}, 'excluded': {}}
+            resolve = resolver(a.compiled, src, roots.values(), unresolved)
+            compiled = {p for line in f if line.strip() and (p := resolve(line.strip()))}
+    summary = {'modules': {}, 'excluded': {}, 'retained_inputs': a.retained}
 
     excluded_rows = []  # (module, relpath, lines, reason)
+    unmeasured = []
+    seen = set()
 
     def measured(root, mod):
         files = {}
         for p, l in data.items():
             if not (under(p, root) and l and counts(p, mod) and not GENERATED.match(os.path.basename(p))):
                 continue
+            seen.add(p)
             marks, count = exclusions(p)
+            if not count:
+                unmeasured.append({'module': mod, 'file': os.path.relpath(p, root).replace('\\', '/'),
+                                   'reason': 'reported source missing, unreadable or empty'})
+                continue
             # code the compiler puts after the last line of a file: the destructors of its statics,
             # which run when the process exits
             tail = 'the destructors of the file\'s statics, which run at exit (after the last line)'
@@ -270,7 +341,14 @@ def main():
         est = 0.0
         never = []
         for p in walk(root, MODULE_EXT.get(mod, SOURCE_EXT)):
-            if p not in files and p not in compiled:
+            if p not in seen:
+                if p in compiled:
+                    # Compilation alone provides no evidence of instruction hits.
+                    # Keep headers and include-only PCH units out of this diagnostic.
+                    if nbnc_lines(p, skip_directives=True):
+                        unmeasured.append({'module': mod, 'file': os.path.relpath(p, root).replace('\\', '/'),
+                                           'reason': 'compiled without line records'})
+                    continue
                 n = nbnc_lines(p)
                 # marked lines of a file no test compiles leave the estimate too
                 marks, _ = exclusions(p)
@@ -283,31 +361,47 @@ def main():
                     n = max(0, n - len(marks))
                     if not n:
                         continue
+                if n == 0:
+                    continue
                 never.append((p, n))
                 est += n * ratio
         for p, l in files.items():
             c, t = stats(l)
             rows.append((mod, os.path.relpath(p, root), c, t, 'measured', [n for n, h in l.items() if h == 0]))
         for p, n in never:
-            rows.append((mod, os.path.relpath(p, root), 0, round(n * ratio), 'untested', []))
+            estimate = round(n * ratio)
+            if not estimate:
+                # Preserve the estimate. A small nonempty file must still be visible.
+                unmeasured.append({'module': mod, 'file': os.path.relpath(p, root).replace('\\', '/'),
+                                   'reason': 'untested source with estimate below one line'})
+            rows.append((mod, os.path.relpath(p, root), 0, estimate, 'untested', []))
         summary['modules'][mod] = {
-            'covered': cov, 'total': tot, 'percent': round(pct(cov, tot), 1), 'files': len(files),
+            'covered': cov, 'total': tot, 'percent': report_pct(cov, tot), 'files': len(files),
             'untested_cpp_files': len(never), 'untested_estimate': round(est),
-            'whole_total_estimate': round(tot + est), 'whole_percent_estimate': round(pct(cov, tot + est), 1),
+            'whole_total_estimate': round(tot + est), 'whole_percent_estimate': report_pct(cov, tot + est),
             'instrumented_per_nbnc': round(ratio, 3),
         }
 
     print('MEASURED (files that some test binary compiled; lines the instrumentation knows)')
     for mod, m in summary['modules'].items():
-        print(f'  {mod:10} {m["covered"]:6}/{m["total"]:<6} {m["percent"]:5.1f}%  ({m["files"]} files)')
+        print(f'  {mod:10} {m["covered"]:6}/{m["total"]:<6} {m["percent"]!s:>5}%  ({m["files"]} files)')
     print('\nWHOLE SOURCE (ESTIMATE: untested source files count as 0%, sized by non-blank non-comment lines x instrumented/NBNC)')
     for mod, m in summary['modules'].items():
-        print(f'  {mod:10} {m["covered"]:6}/{m["whole_total_estimate"]:<6} {m["whole_percent_estimate"]:5.1f}%'
+        print(f'  {mod:10} {m["covered"]:6}/{m["whole_total_estimate"]:<6} {m["whole_percent_estimate"]!s:>5}%'
               f'  (+ ~{m["untested_estimate"]} lines in {m["untested_cpp_files"]} untested source files, ratio {m["instrumented_per_nbnc"]})')
     c = sum(m['covered'] for m in summary['modules'].values())
     t = sum(m['whole_total_estimate'] for m in summary['modules'].values())
-    summary['all_modules'] = {'covered': c, 'total_estimate': t, 'percent_estimate': round(pct(c, t), 1)}
-    print(f'  {"ALL":10} {c:6}/{t:<6} {pct(c, t):5.1f}%')
+    summary['unmeasured'] = sorted(unmeasured, key=lambda x: (x['module'], x['file']))
+    summary['unresolved_relative_paths'] = sorted(unresolved)
+    partial = bool(unmeasured or unresolved)
+    summary['all_modules'] = {'covered': c, 'total_estimate': t, 'percent_estimate': report_pct(c, t),
+                              'partial': partial}
+    print(f'  {"ALL":10} {c:6}/{t:<6} {report_pct(c, t)!s:>5}%' + (' (partial)' if partial else ''))
+    if partial:
+        print(f'  Unknown coverage for {len(unmeasured)} sources and {len(unresolved)} unresolved paths.'
+              ' Review unmeasured and unresolved_relative_paths in the JSON report.')
+    if a.retained:
+        print('  Existing inputs reused. These measurements do not verify changes made after collection.')
 
     # what the roots leave out
     leftovers = {}
@@ -323,7 +417,7 @@ def main():
                                       'asmjit', 'udis86', 'vcpkg', 'zlib', 'lz4', 'directxtex')):
             k = 'third-party / Qt / SDK / STL headers'
         else:
-            k = 'other outside the four roots'
+            k = 'other outside the source roots'
         leftovers[k] = leftovers.get(k, 0) + 1
     summary['excluded'] = leftovers
     summary['excluded_lines'] = [{'module': m, 'file': r.replace('\\', '/'), 'lines': ranges(n), 'count': len(n), 'reason': why}
@@ -340,7 +434,7 @@ def main():
                     key=lambda x: (-(x[3] - x[2]), x[0], x[1]))
     print(f'\nFILES WITH UNCOVERED LINES: {len(ranked)} (top {a.top}; "untested" = never compiled, estimated)')
     for m, r, c, t, k, u in ranked[:a.top]:
-        print(f'  {m:9} {r:44} {c:5}/{t:<5} {pct(c, t):5.1f}%  -{t - c} {"(untested)" if k == "untested" else ""}')
+        print(f'  {m:9} {r:44} {c:5}/{t:<5} {report_pct(c, t)!s:>5}%  -{t - c} {"(untested)" if k == "untested" else ""}')
     summary['files_with_gaps'] = len(ranked)
     summary['ranked'] = [{'module': m, 'file': r.replace('\\', '/'), 'covered': c, 'total': t, 'uncovered': t - c, 'kind': k,
                           'uncovered_lines': ranges(u)} for m, r, c, t, k, u in ranked]
@@ -349,7 +443,7 @@ def main():
         with open(a.files, 'w', encoding='utf-8') as f:
             f.write('module\tfile\tcovered\ttotal\tuncovered\tpercent\tkind\tuncovered_lines\n')
             for m, r, c, t, k, u in ranked:
-                f.write(f'{m}\t{r.replace(os.sep, "/")}\t{c}\t{t}\t{t - c}\t{pct(c, t):.1f}\t{k}\t{ranges(u)}\n')
+                f.write(f'{m}\t{r.replace(os.sep, "/")}\t{c}\t{t}\t{t - c}\t{report_pct(c, t)}\t{k}\t{ranges(u)}\n')
         print(f'\nranked list: {a.files}')
     if a.excluded:
         with open(a.excluded, 'w', encoding='utf-8') as f:

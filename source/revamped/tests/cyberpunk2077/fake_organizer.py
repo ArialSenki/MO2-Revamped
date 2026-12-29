@@ -143,6 +143,12 @@ class FakeOrganizer:
     def modList(self):
         return FakeModList(self)
 
+    def basePath(self) -> str:
+        return str(self.base)
+
+    def profilePath(self) -> str:
+        return str(getattr(self, "profile_path", self.base / "profiles" / "Default"))
+
     def modsPath(self) -> str:
         return str(self.mods)
 

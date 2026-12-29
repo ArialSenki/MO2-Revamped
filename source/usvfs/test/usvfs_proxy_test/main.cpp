@@ -2,8 +2,8 @@
 // bitness. The tests start it as the library does (an instance, a process and thread
 // id, or an executable) and check what happens to the process it is given: this program
 // again, in its --proxy-child mode, which reports whether it was hooked and sees a
-// virtual file. The proxy runs on a private desktop, so that a message box of its own
-// could not reach the screen.
+// virtual file. The proxy runs on a private desktop, so that a message box of the
+// system's could not reach the screen.
 #include "pch.h"
 
 #include <test_helpers.h>
@@ -22,7 +22,7 @@
 
 #include <gtest/gtest.h>
 
-#include "dialog.h"
+#include "proxymain.h"
 
 namespace sfs = std::filesystem;
 
@@ -70,7 +70,7 @@ public:
   void SetUp() override
   {
     // the library's logger first: it creates a queue of its own the first time, and
-    // the proxy must find the one read here (without any, it shows a message box)
+    // the proxy must find the one read here
     usvfsInitLogging();
     SHMLogger::create("usvfs");
 
@@ -236,6 +236,9 @@ public:
 
   void drain()
   {
+    if (!SHMLogger::isInstantiated()) {
+      return;
+    }
     char line[1024];
     while (SHMLogger::instance().tryGet(line, sizeof(line))) {
       m_log += line;
@@ -399,16 +402,27 @@ TEST_F(ProxyTest, FailsForAnExecutableThatCannotStart)
                          test::quoted_path(m_folder / "no such program.exe")));
 }
 
-TEST_F(ProxyTest, ShowsAMessageWhenItHasNoLog)
+// the queue can't be opened: one that a Mod Organizer run as administrator left
+// behind, for one without those rights
+TEST_F(ProxyTest, InjectsWithoutALog)
 {
-  // in this process the log queue is open already, so opening it again fails before
-  // there is any logger to write the error to
-  proxytest::dialogs().clear();
+  ASSERT_NO_FATAL_FAILURE(createVfs());
+  const sfs::path file        = m_folder / "nolog.txt";
+  PROCESS_INFORMATION process = startSuspendedChild(file);
+  SHMLogger::free();
+
+  EXPECT_EQ(0u, runProxy(instanceArgument() + L" --pid " +
+                         std::to_wstring(process.dwProcessId) + L" --tid " +
+                         std::to_wstring(process.dwThreadId)));
+  EXPECT_EQ("hooked visible", finish(process, file));
+  EXPECT_EQ("", m_log);
+}
+
+TEST_F(ProxyTest, ShowsNoMessageWithoutALog)
+{
+  // in this process the log queue is open already, so opening it again fails
   EXPECT_EQ(1, proxytest::runProxyMain({}));
-  ASSERT_EQ(1u, proxytest::dialogs().size());
-  const std::wstring& text = proxytest::dialogs().front();
-  EXPECT_NE(std::wstring::npos, text.find(L"Unhandled USVFS proxy exception"));
-  EXPECT_NE(std::wstring::npos, text.find(L"duplicate shm logger instantiation"));
+  spdlog::drop("usvfs");
 }
 
 }  // namespace

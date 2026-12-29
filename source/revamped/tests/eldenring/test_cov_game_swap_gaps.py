@@ -78,6 +78,16 @@ class SwapGaps(Base):
         kept = session / self.game.UnroutedSaveDirectoryName
         self.assertEqual([p.read_text() for p in kept.rglob("loose.txt")], ["written meanwhile"])
 
+    def test_long_save_copy_and_failed_retry(self):
+        source = self.route / ACCOUNT / "ER0000.sl2"
+        target = source.with_name("x" * 230 + ".sl2")
+        self.game._copy_whole(source, target)
+        self.assertIn(target.name, os.listdir(target.parent))
+        with self.assertRaises(OSError):
+            self.game._copy_whole(source.with_name("absent"), source)
+        self.assertEqual(source.read_bytes(), b"route")
+        self.assertFalse(any(p.name.endswith(".swap-tmp") for p in source.parent.iterdir()))
+
     def test_file_comparison_that_cant_read(self):
         folder = self.appdata
         (folder / "a").write_bytes(b"abc")

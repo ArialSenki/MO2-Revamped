@@ -277,9 +277,9 @@ class EnvironmentGaps(unittest.TestCase):
         with mock.patch.object(self.organizer, "overwritePath", side_effect=RuntimeError("closing")):
             self.assertEqual(len(game._active_sound_folders()), 1)
         # more folders than the environment holds
-        long_name = "v" * 200
+        long_name = "v" * 100  # the folder itself under 260 characters
         self.organizer.add_mod(long_name, ["sd/b.fsb"])
-        with mock.patch.object(FakeModList, "allModsByProfilePriority", return_value=[long_name] * 200),                 mock.patch.object(environment, "qWarning") as warn:
+        with mock.patch.object(FakeModList, "allModsByProfilePriority", return_value=[long_name] * 400),                 mock.patch.object(environment, "qWarning") as warn:
             self.assertEqual(game._active_sound_folders(), [])
         self.assertIn("too many mods", warn.call_args[0][0])
 

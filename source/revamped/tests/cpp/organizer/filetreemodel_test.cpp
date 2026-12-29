@@ -13,7 +13,7 @@
 #include "testkit.h"
 #include "testlog.h"
 
-#include <bsaarchive.h>
+#include "bsawriter.h"
 #include <utility.h>
 
 #include <QApplication>
@@ -116,15 +116,10 @@ void makeFiles()
   kit::write(dir("C") + "/c.txt", "c");
   kit::write(dir("C") + "/zz9.txt", "9");
 
-  BSA::Archive archive;
-  archive.setType(TYPE_FALLOUT3);
-  kit::write(g_root + "/source.bin", QByteArray(3000, 'q'));
-  archive.getRoot()->addFolder("sounds")->addFile(
-      archive.createFile("x.wav", W(g_root + "/source.bin"), true));
-  archive.getRoot()->addFolder("textures")->addFile(
-      archive.createFile("a.dds", W(g_root + "/source.bin"), false));
-  CHECK(archive.write(std::filesystem::path(W(dir("B & Co") + "/B.bsa"))) ==
-        BSA::ERROR_NONE);
+  const QByteArray content(3000, 'q');
+  CHECK(bsawriter::write(dir("B & Co") + "/B.bsa",
+                       {{"sounds", {{"x.wav", content, true}}},
+                        {"textures", {{"a.dds", content}}}}));
 }
 
 const QString ModB = "B & Co";
@@ -652,15 +647,11 @@ void items()
   CHECK(one->dataRelativeFilePath() == "sub\\one.txt");
   CHECK(root->dataRelativeFilePath().isEmpty());
   CHECK(one->parent() == root.get());
-  CHECK(one->icon() == QFileIconProvider::File);
-  CHECK(root->icon() == QFileIconProvider::Folder);
   CHECK(root->childIndex(*two) == 1);
 
   kit::logLines().clear();
   root->insert(FileTreeItem::createFile(nullptr, root.get(), L"", L"x"), 9);
   CHECK(kit::logHas("can't insert child"));
-  root->remove(9);
-  CHECK(kit::logHas("can't remove child at 9"));
   root->remove(1, 5);
   CHECK(kit::logHas("can't remove children from 1 n=5"));
   CHECK(root->children().size() == 2);
@@ -668,7 +659,7 @@ void items()
   CHECK(root->childIndex(*one) == 1);  // moved from where it was
   CHECK(root->childIndex(*one) == 1);
   CHECK(root->childIndex(*root) == -1);
-  root->remove(0);
+  root->remove(0, 1);
   CHECK(root->childIndex(*two) == 1);
 
   // a file that isn't there
@@ -706,15 +697,11 @@ void items()
     CHECK(top->children().front()->isDirectory());
   }
 
-  // visibility follows the parents; unloading drops the children
+  // visibility follows the parents
   auto folder = FileTreeItem::createDirectory(nullptr, root.get(), L"", L"folder");
   FileTreeItem* sub = folder.get();
   root->add(std::move(folder));
   CHECK(!sub->areChildrenVisible());
-  sub->setLoaded(false);
-  sub->unload();
-  sub->setLoaded(true);
-  sub->unload();
   CHECK(!sub->isLoaded());
   CHECK(sub->debugName() == "Data\\folder(ld=0,cs=0)");
 }

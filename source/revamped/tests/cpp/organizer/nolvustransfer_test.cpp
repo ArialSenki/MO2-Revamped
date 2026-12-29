@@ -450,6 +450,10 @@ void dataFolders()
   CHECK(badDataFolder(s, f.stock).contains("can't be inside"));
   CHECK(badDataFolder(s, f.archives + "/x").contains("can't be inside"));
   CHECK(badDataFolder(s, f.root).contains("can't be inside"));
+  // a drive, and the user's own folder or one around it: an undo wouldn't take them
+  CHECK(badDataFolder(s, f.base.left(3)).contains("full path"));
+  CHECK(badDataFolder(s, QDir::homePath()).contains("full path"));
+  CHECK(badDataFolder(s, QFileInfo(QDir::homePath()).path()).contains("full path"));
   // inside the program's own folder, except where instances belong
   const QString program = QCoreApplication::applicationDirPath();
   CHECK(badDataFolder(s, program + "/data").contains("can't be inside"));
@@ -1204,6 +1208,7 @@ void recordFailures()
       {"in place, archives moved", Mode::InPlace, Archives::Move, true, false},
       {"linked move", Mode::Move, Archives::Move, true, true},
       {"copy into a data folder", Mode::Copy, Archives::Leave, true, false, true},
+      {"move, saves left", Mode::Move, Archives::Leave, false, false},
   };
   for (const Config& c : configs) {
     int n = 0;
@@ -1249,6 +1254,216 @@ void linkedCancel()
   CHECK(!exists(iniOf(dir) + ".linked-backup"));
   CHECK(!exists(dir + "/nolvus-transfer.jsonl"));
   CHECK(exists(f.mods + "/ModA/a.txt"));
+}
+
+// as if MO2 had closed right before the instance's settings were written
+void cutOff(const QString& dir)
+{
+  QByteArray cut;
+  for (const QByteArray& line : kit::read(dir + "/nolvus-transfer.jsonl").split('\n')) {
+    if (!line.isEmpty() && !line.contains("\"finished\"")) {
+      cut += line + "\n";
+    }
+  }
+  kit::write(dir + "/nolvus-transfer.jsonl", cut);
+  QFile::remove(iniOf(dir));
+}
+
+// transfers into a data folder that isn't the instance's: cut off, they go back whole;
+// also those of an older version, which kept the folder only in the record
+void dataElsewhere()
+{
+  std::printf("-- data elsewhere\n");
+  const auto atNolvus = [](const Fx& f) {
+    return exists(f.mods + "/ModA/a.txt") && exists(f.overwrite + "/ow.txt") &&
+           exists(f.stock + "/Data/x.esm") && exists(f.tools + "/tool.exe") &&
+           exists(f.profiles + "/Default/modlist.txt") &&
+           exists(f.profiles + "/Other/saves/b.ess") && exists(f.archiveA) &&
+           exists(f.archives + "/sub/NiceMod-1234-1-2-3-1700000000.7z") &&
+           exists(f.archives + "/Plain Archive.zip") &&
+           QSettings(f.mods + "/ModA/meta.ini", QSettings::IniFormat)
+                   .value("installationFile")
+                   .toString() == f.archiveA;
+  };
+  struct Config
+  {
+    Mode mode;
+    Archives archives;
+    bool keepSaves;
+  };
+  for (const bool older : {false, true}) {
+    for (const Config& c : {Config{Mode::Move, Archives::Move, true},
+                            Config{Mode::Move, Archives::Move, false},
+                            Config{Mode::Copy, Archives::Copy, true},
+                            Config{Mode::InPlace, Archives::Move, true}}) {
+      const Fx f        = build();
+      TransferOptions o = opts(c.mode, c.archives, c.keepSaves);
+      o.dataDir         = g_root + "/elsewhere-" + QString::number(g_count);
+      const QString dir = instDir(f);
+      CHECK(!run(source(f), o).failed);
+      cutOff(dir);
+      if (older) {
+        GlobalSettings::remove("Nolvus/transferPlaces");
+      }
+      CHECK(interruptedTransfers().size() == 1);
+      QString error;
+      CHECK(undoTransfer(dir, &error, nullptr));
+      if (!error.isEmpty()) {
+        std::printf("   %s\n", qUtf8Printable(error));
+      }
+      CHECK(atNolvus(f));
+      CHECK(goneSoon(o.dataDir));
+      CHECK(interruptedTransfers().empty());
+    }
+  }
+  {
+    // an older version's copy with something of the user's in it: left alone, and said
+    const Fx f        = build();
+    TransferOptions o = opts(Mode::Copy, Archives::Copy);
+    o.dataDir         = g_root + "/elsewhere-" + QString::number(g_count);
+    const QString dir = instDir(f);
+    CHECK(!run(source(f), o).failed);
+    cutOff(dir);
+    GlobalSettings::remove("Nolvus/transferPlaces");
+    kit::write(o.dataDir + "/mods/Theirs/x.txt", "theirs");
+    QDir(o.dataDir + "/overwrite").removeRecursively();  // cut off before it was copied
+    kit::write(o.dataDir + "/downloads/Plain Archive.zip", "longer than the archive was");
+    QString error;
+    CHECK(!undoTransfer(dir, &error, nullptr));
+    CHECK(error.contains("was left alone"));
+    CHECK(kit::read(o.dataDir + "/mods/Theirs/x.txt") == "theirs");
+    CHECK(exists(o.dataDir + "/mods/ModA/a.txt"));
+    CHECK(exists(o.dataDir + "/downloads/Plain Archive.zip"));
+    CHECK(!exists(o.dataDir + "/Tools"));
+  }
+  {
+    // renamed, with the data in the instance's folder
+    const Fx f        = build();
+    TransferOptions o = opts(Mode::Move);
+    CHECK(!run(source(f), o).failed);
+    const QString renamed = instDir(f) + " renamed";
+    CHECK(QDir().rename(instDir(f), renamed));
+    retargetTransfer(instDir(f), renamed);
+    cutOff(renamed);
+    QString error;
+    CHECK(undoTransfer(renamed, &error, nullptr));
+    CHECK(atNolvus(f));
+  }
+  {
+    // the same with the data elsewhere: the place kept follows the instance
+    const Fx f        = build();
+    TransferOptions o = opts(Mode::Move);
+    o.dataDir         = g_root + "/elsewhere-" + QString::number(g_count);
+    CHECK(!run(source(f), o).failed);
+    const QString renamed = instDir(f) + " renamed";
+    CHECK(QDir().rename(instDir(f), renamed));
+    retargetTransfer(instDir(f), renamed);
+    cutOff(renamed);
+    QString error;
+    CHECK(undoTransfer(renamed, &error, nullptr));
+    CHECK(atNolvus(f));
+  }
+  {
+    // a linked instance, undone while a file is in use: its settings go on naming the
+    // folders until the rest is back, and the next try ends it
+    const Fx f           = build();
+    const QString dir    = makeLinked(f);
+    const QByteArray ini = kit::read(iniOf(dir));
+    TransferOptions o    = opts(Mode::Move);
+    o.dataDir            = g_root + "/elsewhere-" + QString::number(g_count);
+    CHECK(!run(source(f, dir), o).failed);
+    HANDLE held = lockFile(o.dataDir + "/mods/ModA/a.txt");
+    QString error;
+    CHECK(!undoTransfer(dir, &error, nullptr));
+    unlock(held);
+    CHECK(error.contains("is still in"));
+    CHECK(readLink(iniOf(dir)).transferred);
+    CHECK(exists(o.dataDir + "/mods/ModA/a.txt") && exists(f.stock + "/SkyrimSE.exe"));
+    GlobalSettings::remove("Nolvus/transferPlaces");  // the settings are enough
+    error.clear();
+    CHECK(undoTransfer(dir, &error, nullptr));
+    CHECK(atNolvus(f));
+    CHECK(kit::read(iniOf(dir)) == ini);
+  }
+}
+
+// a linked instance's downloads stay its own
+void linkedDownloads()
+{
+  std::printf("-- linked downloads\n");
+  const auto downloads = [](const QString& dir) {
+    return clean(QSettings(iniOf(dir), QSettings::IniFormat)
+                     .value("Settings/download_directory")
+                     .toString());
+  };
+  const auto setDownloads = [](const QString& dir, const QString& to) {
+    QSettings(iniOf(dir), QSettings::IniFormat).setValue("Settings/download_directory", to);
+  };
+  {
+    // its own folder, with the data elsewhere; the archives join it, and go back
+    const Fx f        = build();
+    const QString dir = makeLinked(f);
+    const QString own = g_root + "/own-downloads-" + QString::number(g_count);
+    kit::write(own + "/Mine.7z", "mine");
+    setDownloads(dir, own);
+    TransferOptions o = opts(Mode::Copy, Archives::Move);
+    o.dataDir         = g_root + "/elsewhere-" + QString::number(g_count);
+    CHECK(!run(source(f, dir), o).failed);
+    CHECK(downloads(dir) == clean(own));
+    CHECK(kit::read(own + "/Mine.7z") == "mine" && exists(own + "/Plain Archive.zip"));
+    CHECK(!exists(o.dataDir + "/downloads"));
+    // undone: the archives are back; the folders copied stay, and are named
+    QString error;
+    QStringList left;
+    CHECK(undoTransfer(dir, &error, nullptr, &left));
+    CHECK(exists(f.archives + "/Plain Archive.zip") && kit::read(own + "/Mine.7z") == "mine");
+    CHECK(left.size() == 4 && left.contains(QDir::toNativeSeparators(o.dataDir + "/mods")));
+    CHECK(downloads(dir) == clean(own));
+  }
+  {
+    // the default one, which the settings don't name: kept when it is there
+    const Fx f        = build();
+    const QString dir = makeLinked(f);
+    kit::write(f.inst + "/MODS/downloads/Mine.7z", "mine");
+    CHECK(!run(source(f, dir), opts(Mode::Move)).failed);
+    CHECK(downloads(dir) == clean(f.inst + "/MODS/downloads"));
+    CHECK(exists(f.inst + "/MODS/downloads/Mine.7z"));
+  }
+  {
+    // Nolvus' archives themselves are its downloads: nothing to take along
+    const Fx f        = build();
+    const QString dir = makeLinked(f);
+    QSettings(iniOf(dir), QSettings::IniFormat).remove("Settings/base_directory");
+    setDownloads(dir, f.archives);
+    CHECK(!run(source(f, dir), opts(Mode::Copy, Archives::Move)).failed);
+    CHECK(downloads(dir) == clean(f.archives) && exists(f.archiveA));
+    CHECK(QDir(f.archives).entryList(QDir::Files).size() == 3);
+    CHECK(QSettings(iniOf(dir), QSettings::IniFormat).value("Nolvus/archivePath").toString() ==
+          f.info.archivePath);
+  }
+}
+
+// a copy that took the archives along, undone: the folders it copied are named
+void copyUndone()
+{
+  std::printf("-- copy undone\n");
+  for (const bool keepSaves : {true, false}) {
+    const Fx f        = build();
+    const QString dir = instDir(f);
+    CHECK(!run(source(f), opts(Mode::Copy, Archives::Move, keepSaves)).failed);
+    CHECK(canUndoTransfer(dir));
+    QString error;
+    QStringList left;
+    CHECK(undoTransfer(dir, &error, nullptr, &left));
+    CHECK(exists(f.archiveA));
+    left.sort();
+    QStringList want;
+    for (const char* name : {"mods", "overwrite", "profiles", "Stock Game", "Tools"}) {
+      want << QDir::toNativeSeparators(dir + "/" + name);
+    }
+    want.sort();
+    CHECK(left == want);
+  }
 }
 
 // a record that opens and can't be read (another program holds part of it): nothing
@@ -1806,6 +2021,8 @@ int main(int argc, char** argv)
       {"records", records},     {"refusals", refusals},       {"rollbacks", rollbacks},
       {"recordFailures", recordFailures}, {"linkedCancel", linkedCancel},
       {"existingDownloads", existingDownloads}, {"undoing", undoing},
+      {"dataElsewhere", dataElsewhere}, {"linkedDownloads", linkedDownloads},
+      {"copyUndone", copyUndone},
       {"unreadableRecord", unreadableRecord}, {"interference", interference},
       {"wizard", wizard}};
   for (const auto& sc : scenarios) {

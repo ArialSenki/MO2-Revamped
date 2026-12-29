@@ -19,9 +19,12 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QEventLoop>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTimer>
 
+#include <functional>
 #include <stdexcept>
 
 using namespace MOBase;
@@ -39,16 +42,13 @@ namespace
 QStringList g_asked;
 QJsonArray g_answer;
 bool g_throw = false;
+bool g_defer = false;
+std::function<void(const QJsonArray&)> g_pending;
 }  // namespace
 
 GitHub::GitHub(const char*) : m_AccessManager(nullptr) {}
 
 GitHub::~GitHub() = default;
-
-QJsonArray GitHub::releases(const Repository&)
-{
-  return {};
-}
 
 void GitHub::releases(const Repository& repo,
                       const std::function<void(const QJsonArray&)>& callback)
@@ -56,6 +56,10 @@ void GitHub::releases(const Repository& repo,
   g_asked << repo.owner + "/" + repo.project;
   if (g_throw) {
     throw std::runtime_error("no network");
+  }
+  if (g_defer) {
+    g_pending = callback;
+    return;
   }
   callback(g_answer);
 }
@@ -119,6 +123,8 @@ void reset()
   g_asked.clear();
   g_answer                       = {};
   g_throw                        = false;
+  g_defer                        = false;
+  g_pending                      = {};
   Settings::instance()           = Settings();
   kit::logLines().clear();
 }
@@ -251,6 +257,92 @@ void testWhenAsked()
   CHECK(kit::logHas("Unable to connect to github.com"));
 }
 
+void testPendingCheck()
+{
+  reset();
+  Rig rig;
+  g_defer = true;
+  rig.check();
+  Settings::instance().m_channel = UpdateChannel::Stable;
+  rig.check();
+  CHECK(g_asked.size() == 1 && g_pending);
+  if (g_pending) {
+    g_pending({release("v999.0.0-rc.1"), release("v998.0.0")});
+  }
+  CHECK(rig.told == 1 && tags(rig.updater) == QStringList{"v998.0.0"});
+
+  // A failure to start the request must not leave the check stuck.
+  g_defer = false;
+  g_throw = true;
+  setCache({release("v997.0.0")}, 48 * 3600);
+  rig.check();
+  CHECK(tags(rig.updater) == QStringList{"v997.0.0"});
+  g_throw = false;
+  g_answer = {release("v996.0.0")};
+  rig.check();
+  CHECK(g_asked.size() == 3 && tags(rig.updater) == QStringList{"v996.0.0"});
+}
+
+void testSharedCache()
+{
+  for (const bool success : {true, false}) {
+    reset();
+    Rig other;
+    {
+      Rig owner;
+      g_defer = true;
+      owner.check();
+      other.check();
+      CHECK(g_asked.size() == 1 && g_pending && other.told == 0);
+      if (success && g_pending) {
+        g_pending({release("v999.0.0")});
+        CHECK(owner.told == 1);
+      }
+      // The first instance closes, with or without a usable answer.
+      g_pending = {};
+    }
+    g_defer = false;
+    g_answer = {release("v998.0.0")};
+    QEventLoop loop;
+    QObject::connect(&other.updater, &SelfUpdater::updateAvailable, &loop, &QEventLoop::quit);
+    QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+    loop.exec();
+    CHECK(other.told == 1);
+    CHECK(g_asked.size() == (success ? 1 : 2));
+    CHECK(tags(other.updater) == QStringList{success ? "v999.0.0" : "v998.0.0"});
+    CHECK(!QFile::exists(g_cache + ".lock"));
+  }
+}
+
+void testLateReply()
+{
+  for (const bool offline : {false, true}) {
+    for (const bool fallback : {false, true}) {
+      reset();
+      Rig rig;
+      const QJsonArray newer{release("v999.0.0")};
+      if (fallback) {
+        setCache(newer, 48 * 3600);
+      }
+      g_defer = true;
+      rig.check();
+      CHECK(g_pending && rig.told == 0);
+      if (!g_pending) {
+        continue;
+      }
+      if (offline) {
+        Settings::instance().m_network.offline = true;
+      } else {
+        Settings::instance().m_check = false;
+      }
+      g_pending(fallback ? QJsonArray{} : newer);
+      CHECK(rig.told == 0);
+      CHECK(rig.updater.newerReleases().empty());
+      CHECK(QFile::exists(g_cache) == fallback);
+    }
+  }
+}
+
 // whatever version revampedversion.h says: itself and what is older are not told of
 void testReleases()
 {
@@ -264,6 +356,16 @@ void testReleases()
     CHECK(rig.updater.newerReleases().empty());
     answer(rig, {release(own), release("v999.0.0")});
     CHECK(tags(rig.updater) == QStringList{"v999.0.0"});
+
+    // A final release replaces its RC even if the user chose Stable. Once
+    // installed, neither that RC nor the final release should be offered.
+    const auto suffix = own.indexOf("-rc.");
+    const QString finalTag = suffix > 0 ? own.left(suffix) : own;
+    const QString rcTag = suffix > 0 ? own : finalTag + "-rc.7";
+    answer(rig, {release(rcTag), release(finalTag, "2026-01-01T00:00:00Z", false, true)});
+    CHECK(rig.updater.newerReleases().empty());
+    answer(rig, {release(rcTag), release(finalTag)});
+    CHECK(tags(rig.updater) == (suffix > 0 ? QStringList{finalTag} : QStringList{}));
   }
 }
 #elif defined(SELFUPDATER_BETA18)
@@ -330,6 +432,15 @@ void testUpgrade()
     CHECK(tags(rig.updater) == QStringList{"v2.0.0"});
     answer(rig, {release("v2.0.0", "2026-01-01T00:00:00Z", false, true)});
     CHECK(rig.updater.newerReleases().empty());
+
+    // Keep checking their parsed order after the product header moves past RC.7.
+    // An RC tag remains a beta even when GitHub's prerelease flag is false.
+    answer(rig, {release("v2.0.0-rc.7"), release("v2.0.0")});
+    QStringList expected{"v2.0.0"};
+    if (channel != C::Stable) {
+      expected << "v2.0.0-rc.7";
+    }
+    CHECK(tags(rig.updater) == expected);
   }
   // marked as a pre-release on GitHub, the stable channel does not see it
   Settings::instance().m_channel = C::Stable;
@@ -362,6 +473,11 @@ void testReleases()
   reset();
   CHECK(SelfUpdater::buildChannel() == C::Stable);
   Rig rig;
+  for (const auto channel : {C::Stable, C::Beta, C::Dev}) {
+    Settings::instance().m_channel = channel;
+    answer(rig, {release("v2.0.0-rc.7"), release("v2.0.0")});
+    CHECK(rig.updater.newerReleases().empty() && rig.told == 0);
+  }
   Settings::instance().m_channel = C::Stable;
   answer(rig, {release("v2.0.0"), release("v1.1.0-beta.99"), release("v2.5.0-beta.1")});
   CHECK(rig.updater.newerReleases().empty());
@@ -402,6 +518,15 @@ void testReleases()
          release("v1.1.0", "2026-06-01T00:00:00Z")});
   CHECK(tags(rig.updater) == QStringList{"v1.1.0-dev.9"});
 
+  // A draft cannot establish a publication date or hide a real one.
+  check({release("v" + own, "2026-05-10T00:00:00Z", true, true),
+         release("v2.0.0", "2026-05-20T00:00:00Z")});
+  CHECK(rig.updater.newerReleases().empty());
+  check({release("v" + own, "2026-05-10T00:00:00Z"),
+         release("v" + own, "", true, true),
+         release("v2.0.0", "2026-05-20T00:00:00Z")});
+  CHECK(tags(rig.updater) == QStringList{"v2.0.0"});
+
   // 2.0.0 is newer for this build only when it came out after it
   check({release("v" + own, "2026-05-10T00:00:00Z"),
          release("v2.0.0", "2026-05-20T00:00:00Z")});
@@ -428,6 +553,9 @@ int main(int argc, char** argv)
 #if !defined(SELFUPDATER_DEV) && !defined(SELFUPDATER_BETA18) && \
     !defined(SELFUPDATER_STABLE)
   testWhenAsked();
+  testPendingCheck();
+  testSharedCache();
+  testLateReply();
 #endif
   testReleases();
 #ifdef SELFUPDATER_BETA18

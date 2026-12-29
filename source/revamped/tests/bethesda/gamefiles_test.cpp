@@ -1494,6 +1494,7 @@ int main(int argc, char** argv)
     run("testCcPlugins", testCcPlugins);
     run("testFallout4Game", testFallout4Game);
     run("testSkyrimSEProblems", testSkyrimSEProblems);
+    run("testMemoryPatch", testMemoryPatch);
     run("testStarfieldCcc", testStarfieldCcc);
     run("testStarfieldFolders", testStarfieldFolders);
     run("testStarfieldProblems", testStarfieldProblems);

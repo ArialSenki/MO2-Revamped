@@ -514,6 +514,15 @@ class SaveFormats(ToolCase):
         self.assertFalse(formats["reforged"]["available"])
         self.assertEqual(self.tool._seamless_mod(), "")
 
+    def test_of_two_seamless_mods_the_one_the_game_loads(self):
+        for name, extension in (("Seamless old", "oldco"), ("Seamless new", "newco")):
+            folder = self.organizer.add_mod(name, ["SeamlessCoop/ersc.dll"])
+            write(folder / "SeamlessCoop" / "ersc_settings.ini", f"save_file_extension = {extension}\n")
+        seamless = self.formats()["seamless"]
+        self.assertEqual(self.tool._seamless_mod(), "Seamless new")
+        self.assertEqual(seamless["extension"], "newco")
+        self.assertIn("Seamless new", seamless["source"])
+
     def test_seamless_with_convergence_and_alt_saves(self):
         self.organizer.add_mod("Seamless", ["SeamlessCoop/ersc.dll"])
         conv = self.organizer.add_mod("The Convergence", ["convergence.me3", "DLLs/x.dll"])

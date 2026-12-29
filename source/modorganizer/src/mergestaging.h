@@ -11,6 +11,11 @@
 namespace MergeStaging
 {
 
+// Only move files within the new extraction. A nonempty result identifies
+// a package for which the original list layout could not be preserved.
+QString preservePakLayout(const QString& staged, const QString& installed,
+                          const QString& game);
+
 struct Result
 {
   bool ok = true;
@@ -34,11 +39,18 @@ Result apply(const QString& staged, const QString& target, const QString& backup
 // the first one moves.
 bool writePlan(const QString& staged, const QString& planFile);
 
-// After such a stop: every file of the plan that reached target leaves it, and
-// the files it replaced return from backup. False when one of them couldn't.
-// (Finishing instead is apply() again: it moves what is still under staged.)
+// After such a stop: every file of the plan that reached target goes back to staged,
+// and the files it replaced return from backup. False when one of them couldn't; it
+// can be called again, or the merge finished instead. Drop the plan before the files
+// under staged and backup: they are what says which file is which.
 bool undoInterrupted(const QString& planFile, const QString& staged, const QString& target,
                      const QString& backup);
+
+// Finishing it instead: apply() for what is still under staged, also after an undo
+// that stopped. Not ok, with nothing moved, when a file of the plan is nowhere or the
+// plan can't be read.
+Result finishInterrupted(const QString& planFile, const QString& staged,
+                         const QString& target, const QString& backup);
 
 }  // namespace MergeStaging
 

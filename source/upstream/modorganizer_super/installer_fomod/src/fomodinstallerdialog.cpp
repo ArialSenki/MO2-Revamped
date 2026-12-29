@@ -143,11 +143,14 @@ bool PagesDescending(QGroupBox* LHS, QGroupBox* RHS)
 
 FomodInstallerDialog::FomodInstallerDialog(
     InstallerFomod* installer, const GuessedValue<QString>& modName,
-    const QString& fomodPath,
+    const QString& fomodPath, const QString& moduleConfig,
     const std::function<MOBase::IPluginList::PluginStates(const QString&)>& fileCheck,
     QWidget* parent)
     : QDialog(parent), ui(new FomodInstallerWidgets), m_Installer(installer),
-      m_ModName(modName), m_ModID(-1), m_FomodPath(fomodPath), m_Manual(false),
+      m_ModName(modName), m_ModID(-1), m_FomodPath(fomodPath),
+      m_ModuleConfig(moduleConfig),
+      m_ExtractedRoot(QDir::cleanPath(QFileInfo(moduleConfig).absolutePath() + "/..")),
+      m_Manual(false),
       m_FileCheck(fileCheck), m_FileSystemItemSequence()
 {
   buildUi();
@@ -434,21 +437,6 @@ void FomodInstallerDialog::updateNameEdit()
   }
 }
 
-int FomodInstallerDialog::bomOffset(const QByteArray& buffer)
-{
-  static const unsigned char BOM_UTF8[]    = {0xEF, 0xBB, 0xBF};
-  static const unsigned char BOM_UTF16BE[] = {0xFE, 0xFF};
-  static const unsigned char BOM_UTF16LE[] = {0xFF, 0xFE};
-
-  if (buffer.startsWith(reinterpret_cast<const char*>(BOM_UTF8)))
-    return 3;
-  if (buffer.startsWith(reinterpret_cast<const char*>(BOM_UTF16BE)) ||
-      buffer.startsWith(reinterpret_cast<const char*>(BOM_UTF16LE)))
-    return 2;
-
-  return 0;
-}
-
 QByteArray skipXmlHeader(QIODevice& file)
 {
   static const unsigned char UTF16LE_BOM[] = {0xFF, 0xFE};
@@ -566,9 +554,19 @@ void FomodInstallerDialog::clearModuleConfig()
   m_FileSystemItemSequence = 0;
 }
 
+QString FomodInstallerDialog::screenshotPath(const QString& name) const
+{
+  const auto relative = QDir::cleanPath(QDir::fromNativeSeparators(name));
+  if (relative.isEmpty() || QDir::isAbsolutePath(relative) ||
+      relative.contains(':') || relative == ".." || relative.startsWith("../")) {
+    return {};
+  }
+  return QDir(m_ExtractedRoot).filePath(relative);
+}
+
 void FomodInstallerDialog::readInfoXml()
 {
-  QFile file(QDir::tempPath() + "/" + m_FomodPath + "/fomod/info.xml");
+  QFile file(QFileInfo(m_ModuleConfig).dir().filePath("info.xml"));
 
   // We don't need a info.xml file, so we just return if we cannot open it:
   if (!file.open(QIODevice::ReadOnly)) {
@@ -579,7 +577,7 @@ void FomodInstallerDialog::readInfoXml()
 
 void FomodInstallerDialog::readModuleConfigXml()
 {
-  QFile file(QDir::tempPath() + "/" + m_FomodPath + "/fomod/ModuleConfig.xml");
+  QFile file(m_ModuleConfig);
   if (!file.open(QIODevice::ReadOnly)) {
     throw Exception(tr("%1 missing.").arg(file.fileName()));
   }
@@ -595,7 +593,7 @@ void FomodInstallerDialog::initData(IOrganizer* moInfo)
   updateInfo();
 
   QString screenshotPath =
-      QDir::tempPath() + "/" + m_FomodPath + "/fomod/screenshot.png";
+      QFileInfo(m_ModuleConfig).dir().filePath("screenshot.png");
   if (!QImage(screenshotPath).isNull()) {
     ui->screenshotLabel->setScalableResource(screenshotPath);
     ui->screenshotLabel->setVisible(true);
@@ -726,7 +724,7 @@ std::pair<bool, QString>
 FomodInstallerDialog::testCondition(int maxIndex, const SubCondition* condition) const
 {
   ConditionOperator op = condition->m_Operator;
-  for (const Condition* cond : condition->m_Conditions) {
+  for (const auto& cond : condition->m_Conditions) {
     std::pair<bool, QString> conditionMatches = cond->test(maxIndex, this);
     if (!conditionMatches.first)
       qWarning() << conditionMatches.second;
@@ -972,8 +970,7 @@ void FomodInstallerDialog::highlightControl(QAbstractButton* button)
   if (screenshotName.isValid()) {
     QString screenshotFileName = screenshotName.toString();
     if (!screenshotFileName.isEmpty()) {
-      QString temp = QDir::tempPath() + "/" + m_FomodPath + "/" +
-                     QDir::fromNativeSeparators(screenshotFileName);
+      const QString temp = screenshotPath(screenshotFileName);
       ui->screenshotLabel->setScalableResource(temp);
       const bool shown = !ui->screenshotLabel->pixmap().isNull() ||
                          ui->screenshotLabel->movie() != nullptr;
@@ -988,8 +985,8 @@ void FomodInstallerDialog::highlightControl(QAbstractButton* button)
   ui->optionName->setText(optionName(button));
   // a description's own pictures (<img src="fomod/images/...">) come from the
   // extracted archive; 2.5.2 showed a broken picture
-  ui->descriptionText->setSearchPaths({QDir::tempPath() + "/" + m_FomodPath});
-  ui->descriptionText->setProperty("mo2r.root", QDir::tempPath() + "/" + m_FomodPath);
+  ui->descriptionText->setSearchPaths({m_ExtractedRoot});
+  ui->descriptionText->setProperty("mo2r.root", m_ExtractedRoot);
   ui->descriptionText->setText(button->property("description").toString());
   RevampedFluent::adaptRichText(ui->descriptionText);
 }
@@ -1503,8 +1500,7 @@ QGroupBox* FomodInstallerDialog::readInstallStep(XmlReader& reader)
   }
 
   if (subcondition.m_Conditions.size() != 0) {
-    // FIXME Is this actually OK? I'm storing a pointer in the property?
-    // Also AFAICS this is subject to memory leaks
+    // The property shares the parsed nodes with copies used by testVisible().
     page->setProperty("conditional", QVariant::fromValue(subcondition));
   }
 
@@ -1577,31 +1573,31 @@ void FomodInstallerDialog::readCompositeDependency(XmlReader& reader,
   while (reader.getNextElement(self)) {
     auto elString = reader.name().toString();
     if (elString == "fileDependency") {
-      conditional.m_Conditions.push_back(
-          new FileCondition(reader.attributes().value("file").toString(),
-                            reader.attributes().value("state").toString()));
+      conditional.m_Conditions.push_back(std::make_shared<FileCondition>(
+          reader.attributes().value("file").toString(),
+          reader.attributes().value("state").toString()));
       reader.finishedElement();
     } else if (elString == "flagDependency") {
-      conditional.m_Conditions.push_back(
-          new ValueCondition(reader.attributes().value("flag").toString(),
-                             reader.attributes().value("value").toString()));
+      conditional.m_Conditions.push_back(std::make_shared<ValueCondition>(
+          reader.attributes().value("flag").toString(),
+          reader.attributes().value("value").toString()));
       reader.finishedElement();
     } else if (elString == "gameDependency") {
-      conditional.m_Conditions.push_back(new VersionCondition(
+      conditional.m_Conditions.push_back(std::make_shared<VersionCondition>(
           VersionCondition::v_Game, reader.attributes().value("version").toString()));
       reader.finishedElement();
     } else if (elString == "fommDependency") {
-      conditional.m_Conditions.push_back(new VersionCondition(
+      conditional.m_Conditions.push_back(std::make_shared<VersionCondition>(
           VersionCondition::v_FOMM, reader.attributes().value("version").toString()));
       reader.finishedElement();
     } else if (elString == "foseDependency") {
-      conditional.m_Conditions.push_back(new VersionCondition(
+      conditional.m_Conditions.push_back(std::make_shared<VersionCondition>(
           VersionCondition::v_FOSE, reader.attributes().value("version").toString()));
       reader.finishedElement();
     } else if (elString == "dependencies") {
-      SubCondition* nested = new SubCondition();
+      auto nested = std::make_shared<SubCondition>();
       readCompositeDependency(reader, *nested);
-      conditional.m_Conditions.push_back(nested);
+      conditional.m_Conditions.push_back(std::move(nested));
     } else {
       reader.unexpected();
     }
@@ -1716,6 +1712,8 @@ void FomodInstallerDialog::parseModuleConfig(XmlReader& reader)
       activateCurrentPage();
       break;
     }
+    // Keep the visibility cache indexed by the XML step, including leading skips.
+    m_PageVisible.push_back(false);
     ++index;
   }
   // No pages are visible? Go to a small install
@@ -2357,22 +2355,21 @@ void FomodInstallerDialog::addPresetProblem(const QString& problem)
 
 void FomodInstallerDialog::on_prevBtn_clicked()
 {
-  // FIXME this will go wrong if the first page isn't visible
-  if (ui->stepsStack->currentIndex() != 0) {
-    int previousIndex = 0;
-    QVariant temp     = ui->stepsStack->currentWidget()->property("previous");
-    if (temp.isValid()) {
-      previousIndex = temp.toInt();
-    } else {
-      previousIndex = ui->stepsStack->currentIndex() - 1;
-    }
-    ui->stepsStack->setCurrentIndex(previousIndex);
-    m_PageVisible.resize(previousIndex);
-    ui->nextBtn->setText(QCoreApplication::translate("RevampedFomod", "Next"));
+  // Only nextPage() records a predecessor. The first visible step may not be 0.
+  const auto* current = ui->stepsStack->currentWidget();
+  if (!current) {
+    return;
   }
-  if (ui->stepsStack->currentIndex() == 0) {
-    ui->prevBtn->setEnabled(false);
+  const QVariant previous = current->property("previous");
+  if (!previous.isValid()) {
+    return;
   }
+  const int previousIndex = previous.toInt();
+  ui->stepsStack->setCurrentIndex(previousIndex);
+  m_PageVisible.resize(previousIndex);
+  ui->nextBtn->setText(QCoreApplication::translate("RevampedFomod", "Next"));
+  ui->prevBtn->setEnabled(
+      ui->stepsStack->currentWidget()->property("previous").isValid());
   activateCurrentPage();
 }
 
@@ -2391,8 +2388,7 @@ void FomodInstallerDialog::on_screenshotExpand_clicked()
       continue;
     }
 
-    QString temp = QDir::tempPath() + "/" + m_FomodPath + "/" +
-                   QDir::fromNativeSeparators(screenshotFileName);
+    const QString temp = screenshotPath(screenshotFileName);
     carouselImages.push_back(std::pair<QString, QString>(optionName(choice), temp));
 
     // Focus the screenshot carousel on the user's selected choice (or the first if

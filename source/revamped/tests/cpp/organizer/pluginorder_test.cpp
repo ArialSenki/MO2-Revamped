@@ -392,6 +392,28 @@ void testRelationships()
     CHECK(l.prio("B.esp") < l.prio("A.esp"));
   }
   {
+    // masters below plain plugins keep the order they had among themselves
+    List l;
+    l.add("P.esm", true);
+    for (int i = 0; i < 30; ++i) {
+      l.add(QString("Plain%1.esp").arg(i));
+    }
+    QStringList masters{"P.esm"};
+    for (int i = 0; i < 8; ++i) {
+      masters << QString("M%1.esm").arg(i);
+      l.add(masters.back(), true);
+    }
+    CHECK(PluginOrder::fixRelationships(l.esps, l.byPriority, l.byName, {}));
+    CHECK(l.consistent());
+    CHECK(l.order().mid(0, 9) == masters);
+    // a new one, at the end: after the others
+    l.add("New.esm", true);
+    CHECK(PluginOrder::fixRelationships(l.esps, l.byPriority, l.byName, {}));
+    CHECK(l.order().mid(0, 10) == masters + QStringList{"New.esm"});
+    // one the user puts on another master still takes its place
+    CHECK(l.move("New.esm", 2) == 2);
+  }
+  {
     // already right: nothing moves and nothing is told
     List l = basicList();
     int moves = 0;

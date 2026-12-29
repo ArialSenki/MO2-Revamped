@@ -58,10 +58,10 @@ tienen y cuántos se guardan.
 
 ## Crear un informe de errores
 
-**…** > **Crear informe de errores** muestra un informe con los registros y las
-versiones. Revisa los datos personales antes de compartir un fragmento. Lo crea el plugin **MO2 Revamped
-Information**; si está desactivado, actívalo en Ajustes > Plugins y reinicia
-MO2.
+Pulsa **Ctrl+H** para abrir el menú **…** y elige **Crear informe de errores**.
+Si no aparece, activa **MO2 Revamped Information** en **Ajustes → Plugins** y
+reinicia MO2. El informe aún puede contener datos personales. Revisa la vista
+previa antes de compartirlo.
 
 La vista previa, **Esto es exactamente lo que compartirá el informe**, lista
 cada archivo y muestra su contenido. **Guardar ZIP…** lo guarda y **Copiar
@@ -81,7 +81,7 @@ resumen** copia el texto principal.
 **Lo que nunca contiene:** mods, descargas, partidas ni los propios volcados de
 error.
 
-**Qué quita del texto**
+**Qué intenta ocultar el informe**
 
 | Dato privado | Se cambia por |
 | --- | --- |
@@ -93,9 +93,15 @@ error.
 
 ## Informar de un problema
 
-Consulta las [incidencias por versión](../../KNOWN-ISSUES.md). Si necesitas [abrir una incidencia](https://github.com/ArialSenki/MO2-Revamped/issues/new/choose), incluye la versión de MO2 Revamped, el juego, el sistema operativo, qué hiciste, qué esperabas y qué pasó.
+Abre una [incidencia en GitHub](https://github.com/ArialSenki/MO2-Revamped/issues/new/choose).
+Indica la versión de Revamped, el tipo de instalación, el juego, su versión
+y edición, tu versión de Windows,
+los pasos para reproducir el problema, qué esperabas y qué ocurrió.
 
-Revisa el informe y comparte solo las líneas pertinentes. Quita rutas personales, identificadores, enlaces privados y claves. Los archivos `.dmp` pueden incluir datos de la memoria. Guárdalos en privado junto con las partidas y los datos de cuenta.
+Revisa la vista previa y cada archivo antes de compartirlo. Retira las
+rutas personales, los datos de cuenta, las claves y los enlaces privados.
+Si tienes dudas, comparte solo un resumen. Evita adjuntar partidas y
+volcados de memoria, que pueden contener datos personales.
 
 ## Registros y archivos
 

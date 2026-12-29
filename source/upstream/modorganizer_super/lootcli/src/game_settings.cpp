@@ -3,13 +3,6 @@
 namespace fs = std::filesystem;
 namespace loot
 {
-static constexpr float MORROWIND_MINIMUM_HEADER_VERSION  = 1.2f;
-static constexpr float OBLIVION_MINIMUM_HEADER_VERSION   = 0.8f;
-static constexpr float SKYRIM_FO3_MINIMUM_HEADER_VERSION = 0.94f;
-static constexpr float SKYRIM_SE_MINIMUM_HEADER_VERSION  = 1.7f;
-static constexpr float FONV_MINIMUM_HEADER_VERSION       = 1.32f;
-static constexpr float FO4_MINIMUM_HEADER_VERSION        = 0.95f;
-static constexpr float STARFIELD_MINIMUM_HEADER_VERSION  = 0.96f;
 
 std::filesystem::path GetOpenMWDataPath(const std::filesystem::path& gamePath)
 {
@@ -81,37 +74,6 @@ GameType GetGameType(const GameId gameId)
   }
 }
 
-float GetMinimumHeaderVersion(const GameId gameId)
-{
-  switch (gameId) {
-  case GameId::tes3:
-  case GameId::openmw:
-    return MORROWIND_MINIMUM_HEADER_VERSION;
-  case GameId::tes4:
-  case GameId::nehrim:
-  case GameId::oblivionRemastered:
-    return OBLIVION_MINIMUM_HEADER_VERSION;
-  case GameId::tes5:
-  case GameId::enderal:
-    return SKYRIM_FO3_MINIMUM_HEADER_VERSION;
-  case GameId::tes5se:
-  case GameId::tes5vr:
-  case GameId::enderalse:
-    return SKYRIM_SE_MINIMUM_HEADER_VERSION;
-  case GameId::fo3:
-    return SKYRIM_FO3_MINIMUM_HEADER_VERSION;
-  case GameId::fonv:
-    return FONV_MINIMUM_HEADER_VERSION;
-  case GameId::fo4:
-  case GameId::fo4vr:
-    return FO4_MINIMUM_HEADER_VERSION;
-  case GameId::starfield:
-    return STARFIELD_MINIMUM_HEADER_VERSION;
-  default:
-    throw std::logic_error("Unrecognised game ID");
-  }
-}
-
 std::filesystem::path GetDataPath(const GameId gameId,
                                   const std::filesystem::path& gamePath)
 {
@@ -176,12 +138,6 @@ std::string ToString(const GameId gameId)
   default:
     throw std::logic_error("Unrecognised game ID");
   }
-}
-
-bool SupportsLightPlugins(const GameType gameType)
-{
-  return gameType == GameType::tes5se || gameType == GameType::tes5vr ||
-         gameType == GameType::fo4 || gameType == GameType::fo4vr;
 }
 
 std::string GetMasterFilename(const GameId gameId)
@@ -308,7 +264,6 @@ std::string GetDefaultMasterlistUrl(const GameId gameId)
 GameSettings::GameSettings(const GameId gameId, const std::string& lootFolder)
     : id_(gameId), type_(GetGameType(gameId)), name_(GetGameName(gameId)),
       masterFile_(GetMasterFilename(gameId)),
-      minimumHeaderVersion_(GetMinimumHeaderVersion(gameId)),
       lootFolderName_(lootFolder), masterlistSource_(GetDefaultMasterlistUrl(gameId))
 {}
 
@@ -342,11 +297,6 @@ std::string GameSettings::Master() const
   return masterFile_;
 }
 
-float GameSettings::MinimumHeaderVersion() const
-{
-  return minimumHeaderVersion_;
-}
-
 std::string GameSettings::MasterlistSource() const
 {
   return masterlistSource_;
@@ -376,12 +326,6 @@ GameSettings& GameSettings::SetName(const std::string& name)
 GameSettings& GameSettings::SetMaster(const std::string& masterFile)
 {
   masterFile_ = masterFile;
-  return *this;
-}
-
-GameSettings& GameSettings::SetMinimumHeaderVersion(float mininumHeaderVersion)
-{
-  minimumHeaderVersion_ = mininumHeaderVersion;
   return *this;
 }
 

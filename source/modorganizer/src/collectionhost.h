@@ -172,6 +172,9 @@ public:
   // when the install does
   virtual QString installArchive(const QString& archive, const QString& modName,
                                  const QStringList& approvedReplacements) = 0;
+  // cuts the extraction of the archive being installed, if one is under way; the install
+  // then undoes what it made and ends as cancelled; whether there was one
+  virtual bool cancelInstall() = 0;
   // none when the mod couldn't be made
   virtual std::optional<CreatedMod> createMod(const QString& name,
                                               const QStringList& approvedReplacements,

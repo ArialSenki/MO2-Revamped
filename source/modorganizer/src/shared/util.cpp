@@ -21,6 +21,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "../env.h"
 #include "appconfig.h"
 #include "windows_error.h"
+#include "../../../revamped/fonts/cjkfonts.h"
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -326,6 +327,9 @@ void InstallLanguageTranslators(const QString& language)
 
   g_language = language;
   qApp->setProperty("mo2Language", language);
+  if (qobject_cast<QGuiApplication*>(qApp) != nullptr) {
+    mo2r::useCjkFaces(language);
+  }
   // numbers, sizes and dates in the interface's language too, so a count's
   // grouping and a size's decimal separator agree ("1.530.879" with "54,48 GB")
   QLocale::setDefault(language.isEmpty() ? QLocale::system() : QLocale(language));

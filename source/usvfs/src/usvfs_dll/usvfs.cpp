@@ -1230,7 +1230,7 @@ public:
         process(item);
         lock.lock();
       } else {
-        m_changed.wait(lock);
+        m_changed.wait(lock);  // cov-exclude: only when the helpers hold the last folders
       }
     }
     return root.folder.get();

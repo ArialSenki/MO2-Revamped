@@ -142,9 +142,6 @@ PauseAction pauseAction(State state, bool replyRunning);
 bool alreadyComplete(qint64 totalSize, qint64 outputSize, bool hasReply, bool replyFinished,
                      State state);
 
-// whether the state is one before the download is complete
-bool isInProgress(State state);
-
 // whether the download is waiting on Nexus' answers
 bool isFetching(State state);
 

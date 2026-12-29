@@ -251,9 +251,9 @@ bool FileRenamer::renameFailed(const QString& oldName, const QString& newName,
 
   const auto answer =
       QMessageBox::critical(m_parent, QObject::tr("File operation failed"),
-                            QObject::tr("Failed to rename file: %1.\r\n\r\n"
-                                        "Source:\r\n\"%2\"\r\n\r\n"
-                                        "Destination:\r\n\"%3\"")
+                            QObject::tr("Failed to rename file: %1.\n\n"
+                                        "Source:\n\"%2\"\n\n"
+                                        "Destination:\n\"%3\"")
                                 .arg(r.toString(), QDir::toNativeSeparators(oldName),
                                      QDir::toNativeSeparators(newName)),
                             buttons);

@@ -148,7 +148,8 @@ void ModInfoDialogTab::setHasData(bool b)
 
 bool canPreviewFile(const PluginContainer& pc, bool isArchive, const QString& filename)
 {
-  return !isArchive && pc.previews.contains(QFileInfo(filename).suffix().toLower());
+  const auto& formats = isArchive ? pc.archivePreviews : pc.previews;
+  return formats.contains(QFileInfo(filename).suffix().toLower());
 }
 static bool isExecutableName(const QString& filename)
 {
@@ -479,6 +480,12 @@ void testMenus()
   CHECK(!picker.entries.contains("&Open"));
   CHECK(picker.disabled.contains("Show in &folder"));
   CHECK(!picker.disabled.contains("&Hide"));
+  CHECK(picker.disabled.contains("&Preview") && picker.bold.isEmpty());
+  a.tab->openItems(a.ui.noConflictTree, false);
+  a.tab->openItems(a.ui.noConflictTree, true);
+  a.tab->previewItems(a.ui.noConflictTree);
+  a.tab->exploreItems(a.ui.noConflictTree);
+  CHECK(fake::calls.isEmpty() && g_explored.isEmpty());
 
   // the entries do what they say
   a.select(a.ui.noConflictTree, {"textures/t.dds"});
@@ -782,6 +789,80 @@ void testAmpersand()
   CHECK(opened.size() == 1 && opened[0][0].toString() == "Arms & Armor");
 }
 
+void testActivatedRow()
+{
+  fresh();
+  kit::write(mod("A", "other.esp"), "A");
+  kit::write(mod("B", "other.esp"), "B");
+  Rig a("A");
+  Rig b("B");
+
+  auto* files = a.ui.noConflictTree;
+  a.select(files, {"textures/t.dds"});
+  const auto texture = files->currentIndex();
+  a.select(files, {"textures/t.dds", "own.esp"});
+  const auto current = files->currentIndex();
+  CHECK(files->selectionModel()->selectedRows().size() == 2);
+  CHECK(texture.isValid() && texture != current);
+  files->doubleClicked(texture);
+  // Windows can emit both signals for one gesture. Only one should dispatch.
+  files->activated(texture);
+  CHECK(fake::calls == N{"run t.dds plain"});
+  fake::calls.clear();
+
+  a.plugins.previews = {"dds"};
+  a.core.settings().m_interface.previews = true;
+  files->doubleClicked(texture);
+  CHECK(fake::calls == N{"preview t.dds"});
+  CHECK(files->currentIndex() == current);
+  CHECK(files->selectionModel()->selectedRows().size() == 2);
+  fake::calls.clear();
+  files->doubleClicked(QModelIndex());
+  files->doubleClicked(a.ui.overwrittenTree->model()->index(0, 0));
+  CHECK(fake::calls.isEmpty());
+
+  files->selectionModel()->clearSelection();
+  files->doubleClicked(texture);
+  CHECK(fake::calls == N{"preview t.dds"});
+  CHECK(!files->selectionModel()->hasSelection());
+  fake::calls.clear();
+
+  // A double click can also land on a row outside the retained selection.
+  a.select(files, {"own.esp"});
+  files->doubleClicked(texture);
+  CHECK(fake::calls == N{"preview t.dds"});
+  fake::calls.clear();
+  a.core.settings().m_interface.previews = false;
+  a.select(files, {"tool.exe"});
+  files->doubleClicked(files->currentIndex());
+  CHECK(fake::calls == N{"run tool.exe plain"});
+  fake::calls.clear();
+
+  // Both conflict lists can be activated in the other mod's column.
+  for (auto* tree : {a.ui.overwrittenTree, b.ui.overwriteTree}) {
+    tree->selectAll();
+    CHECK(tree->selectionModel()->selectedRows().size() == 2);
+    const auto row = tree->model()->index(0, 1);
+    tree->doubleClicked(row);
+    CHECK(fake::calls == N{"run " + row.siblingAtColumn(0).data().toString() + " plain"});
+    fake::calls.clear();
+  }
+
+  // A filter can put source row 1 in the first visible row.
+  OwnList filtered;
+  filtered.add(mod("A", "own.esp"));
+  filtered.add(mod("A", "tool.exe"));
+  filtered.show();
+  auto* previous = files->model();
+  const auto name = filtered.model->index(1, 0).data().toString();
+  filtered.proxy.setFilterFixedString(name);
+  files->setModel(&filtered.proxy);
+  CHECK(files->model()->rowCount() == 1);
+  files->doubleClicked(files->model()->index(0, 0));
+  CHECK(fake::calls == N{"run " + name + " plain"});
+  files->setModel(previous);
+}
+
 // files in archives: counted apart, in italics, and nothing to do with them on disk
 void testArchives()
 {
@@ -834,6 +915,72 @@ void testArchives()
   CHECK(picker.disabled.contains("&Hide"));
   CHECK(picker.disabled.contains("Show in &folder"));
   CHECK(picker.disabled.contains("&Preview"));
+  CHECK(picker.bold.isEmpty() && !picker.entries.contains("&Open"));
+
+  // The fake origins have loose namesakes on disk. Neither route may run one.
+  fake::calls.clear();
+  a.ui.overwriteTree->doubleClicked(a.ui.overwriteTree->currentIndex());
+  a.tab->openItems(a.ui.overwriteTree, true);
+  a.tab->previewItems(a.ui.overwriteTree);
+  a.tab->exploreItems(a.ui.overwriteTree);
+  CHECK(fake::calls.isEmpty() && g_explored.isEmpty());
+  a.select(a.ui.overwrittenTree, {"shared.esp", "under.dds"});
+  a.ui.overwrittenTree->doubleClicked(a.ui.overwrittenTree->currentIndex());
+  CHECK(fake::calls.isEmpty());
+  a.select(a.ui.noConflictTree, {"own.esp", "only.dds"});
+  const auto packedOnly = a.ui.noConflictTree->currentIndex();
+  a.plugins.previews = {"dds"};
+  a.core.settings().m_interface.previews = true;
+  a.ui.noConflictTree->doubleClicked(packedOnly);
+  CHECK(fake::calls.isEmpty());
+  a.plugins.archivePreviews = {"dds"};
+  a.ui.noConflictTree->doubleClicked(packedOnly);
+  CHECK(fake::calls == N{"preview only.dds"});
+  fake::calls.clear();
+  a.core.settings().m_interface.previews = false;
+  a.ui.noConflictTree->doubleClicked(packedOnly);
+  CHECK(fake::calls.isEmpty());
+
+  // A supported archive preview remains available on request. Only the
+  // preference determines whether activation previews it automatically.
+  picker.choose = {"&Preview"};
+  a.menu(a.ui.overwriteTree);
+  CHECK(!picker.disabled.contains("&Preview") && picker.bold.isEmpty());
+  CHECK(fake::calls == N{"preview packed.dds"});
+  fake::calls.clear();
+  a.core.settings().m_interface.previews = true;
+  a.menu(a.ui.overwriteTree);
+  CHECK(picker.bold == "&Preview");
+  a.core.settings().m_interface.previews = false;
+
+  showAdvanced(a);
+  a.tab->selected();
+  auto* list = a.ui.conflictsAdvancedList;
+  list->selectAll();
+  CHECK(list->selectionModel()->selectedRows().size() >= 3);
+  const auto find = [list](const QString& name) {
+    for (int i = 0; i < list->model()->rowCount(); ++i) {
+      const auto item = list->model()->index(i, 1);
+      if (item.data().toString() == name) {
+        return item;
+      }
+    }
+    return QModelIndex();
+  };
+  const auto archived = find("under.dds");
+  CHECK(archived.isValid());
+  list->activated(archived);
+  CHECK(fake::calls.isEmpty());
+  const auto loose = find("shared.esp");
+  CHECK(loose.isValid());
+  list->doubleClicked(loose);
+  list->activated(loose);
+  CHECK(fake::calls == N{"run shared.esp plain"});
+  fake::calls.clear();
+  a.core.settings().m_interface.previews = true;
+  list->activated(archived.siblingAtColumn(2));
+  CHECK(fake::calls == N{"preview under.dds"});
+  a.core.settings().m_interface.previews = false;
 
   // a mod with archived files only has no loose file to take a share of
   fresh();
@@ -1161,6 +1308,7 @@ int main(int argc, char** argv)
   testHideOverHidden();
   testAlternatives();
   testAmpersand();
+  testActivatedRow();
   testArchives();
   testBrokenStructure();
   testState();

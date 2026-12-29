@@ -353,6 +353,9 @@ private:
   QJsonObject m_approved;
   bool m_profileMade   = false;
   bool m_installing    = false;
+  bool m_unpacking     = false;  // a mod's archive is being installed
+  bool m_unpackStopped = false;  // and Pause was pressed: what it extracts is cut
+  bool m_unpackCut     = false;  // and something was: it installs again later
   bool m_scanning      = false;
   bool m_pumping       = false;
   bool m_refetched     = false;  // a damaged archive was fetched again
@@ -383,6 +386,11 @@ private:
   bool checkGame(const QString& domain);
   bool gameMatches(const QString& domain) const;
   QString folderFingerprint(const QString& modName) const;
+  // two fingerprints of the same folder; never when one of them is empty
+  static bool sameFolder(const QString& before, const QString& now);
+  // the mod's version, in its meta.ini at once (path: the mod's folder)
+  void setInstalledVersion(const QString& modName, const QString& path,
+                           const QString& version);
   // the folder this install writes to, when the user said it may be replaced
   // and it is still that folder; empty otherwise
   QStringList approvedFor(const QString& modName) const;
@@ -391,6 +399,9 @@ private:
   void archiveDownloaded();
   void readManifest();
   void buildEntries();
+  // the rows installed before whose folder is gone: followed to its new name, or to
+  // be asked about. claimed: lowercase names of the folders other rows installed
+  void followInstalled(const std::vector<int>& rows, QSet<QString> claimed);
 
   void loadState();
   void saveState() const;

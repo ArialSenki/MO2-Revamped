@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from basic_games.games.baldursgate3 import conflicts, loadorder, modsettings
 from basic_games.games.baldursgate3.plugins.order_view import LoadOrderDialog, mod_rows
@@ -147,6 +148,19 @@ class FileLists(unittest.TestCase):
         cache.save()
         self.assertEqual(json.loads((self.tmp / "files.json").read_text())["paks"], {})
 
+    def test_a_pak_another_program_has_open_is_read_later(self):
+        pak = self.pak("A.pak", ["X"])
+        cache = conflicts.FileListCache(self.tmp / "files.json")
+        with mock.patch.object(conflicts.lspk, "Package", side_effect=PermissionError("in use")):
+            self.assertIsNone(cache.files(pak))
+        cache.save()
+        # known while this MO2 runs, so MO2's refresh doesn't read it every time
+        self.assertEqual(cache.known(pak), (True, None))
+        # neither the file nor the next check keep it as unreadable
+        self.assertEqual(conflicts.FileListCache(self.tmp / "files.json").known(pak), (False, None))
+        self.assertEqual(cache.files(pak), ["X"])
+        self.assertEqual(cache.known(pak), (True, ["X"]))
+
     def test_corrupt_cache_file(self):
         (self.tmp / "files.json").write_text("{nope")
         pak = self.pak("A.pak", ["X"])
@@ -247,9 +261,8 @@ class Window(PluginBase):
         tab._filter.setText("nothing like it")
         self.assertEqual(tab._files.rowCount(), 0)
         # worked out once
-        conflicts_now = conflicts.conflicts_now
         tab.load()
-        self.assertIs(conflicts.conflicts_now, conflicts_now)
+        self.assertEqual(tab._mods.rowCount(), 2)
         self.assertTrue((self.game.plugin_data_path / "pak_files_cache.json").is_file())
         dialog.close()
 
@@ -383,12 +396,12 @@ class Window(PluginBase):
 
         self.assertIsNone(conflicts.conflicts_of([("a", Path("a.pak"))], Broken()))
 
-    def test_conflicts_now_survives_an_error(self):
+    def test_paks_now_survives_an_error(self):
         self.install()
         real = self.game.active_mods
         self.game.active_mods = lambda: 1 / 0
         try:
-            self.assertIsNone(conflicts.conflicts_now(self.game))
+            self.assertIsNone(conflicts.paks_now(self.game))
         finally:
             self.game.active_mods = real
 

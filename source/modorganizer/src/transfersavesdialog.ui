@@ -307,7 +307,7 @@
          <item>
           <widget class="QLabel" name="profileCharactersDescription">
            <property name="text">
-            <string>Characters saved for the active MO2 profile.</string>
+            <string>Characters saved for the selected MO2 profile.</string>
            </property>
            <property name="wordWrap">
             <bool>true</bool>
@@ -320,7 +320,7 @@
             <string>Select a character to see its save files.</string>
            </property>
            <property name="whatsThis">
-            <string>Characters with save files in the active MO2 profile. Select one to see its files.</string>
+            <string>Characters with save files in the selected MO2 profile. Select one to see its files.</string>
            </property>
            <property name="minimumSize">
             <size>
@@ -343,7 +343,7 @@
             <string>Save files for the character selected above.</string>
            </property>
            <property name="whatsThis">
-            <string>Files associated with the selected character in the active MO2 profile.</string>
+            <string>Files associated with the selected character in the selected MO2 profile.</string>
            </property>
            <property name="minimumSize">
             <size>

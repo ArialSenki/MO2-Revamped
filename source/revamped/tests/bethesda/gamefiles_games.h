@@ -1041,6 +1041,77 @@ void testFallout4Game(const QString& root)
   CHECK(alone.activeProblems().empty());
 }
 
+// the smallest file with the headers of a 32-bit exe, with or without the 4 GB bit
+QByteArray exeHeader(bool largeAddress)
+{
+  QByteArray b(64, '\0');
+  b[0]  = 'M';
+  b[1]  = 'Z';
+  b[60] = 64;
+  QByteArray nt("PE\0\0\x4c\x01", 6);
+  nt.append(QByteArray(16, '\0'));
+  nt.append(char(largeAddress ? 0x22 : 0x02)).append('\x01');
+  return b + nt;
+}
+
+void testMemoryPatch(const QString& root)
+{
+  QDir().mkpath(root);
+  const QString probe = root + "/probe.exe";
+  CHECK(!largeAddressAware(probe).has_value());
+  write(probe, "not a program");
+  CHECK(!largeAddressAware(probe).has_value());
+  write(probe, exeHeader(true).left(80));
+  CHECK(!largeAddressAware(probe).has_value());
+  write(probe, exeHeader(false));
+  CHECK(largeAddressAware(probe) == false);
+  write(probe, exeHeader(true));
+  CHECK(largeAddressAware(probe) == true);
+
+  const auto check = [](auto& s) {
+    const QString exe = s.dir + "/FalloutNV.exe";
+    write(exe, exeHeader(false));
+    CHECK(s.game.activeProblems().empty());  // the check is off
+    s.organizer.settings[s.game.name() + "/memory_patch_check"] = true;
+    CHECK(s.game.activeProblems() == std::vector<unsigned int>{1});
+    CHECK_EQ(s.game.shortDescription(1), "The game can only use 2 GB of memory");
+    CHECK(s.game.fullDescription(1).contains("FalloutNV.exe"));
+    CHECK(s.game.shortDescription(9).isEmpty() && s.game.fullDescription(9).isEmpty());
+    CHECK(!s.game.hasGuidedFix(1));
+    s.game.startGuidedFix(1);
+    // patched, or not readable
+    write(exe, exeHeader(true));
+    CHECK(s.game.activeProblems().empty());
+    QFile::remove(exe);
+    CHECK(s.game.activeProblems().empty());
+    write(exe, exeHeader(false));
+    // the older patch's own program
+    write(s.dir + "/fnv4gb.exe", "x");
+    CHECK(s.game.activeProblems().empty());
+    QFile::remove(s.dir + "/fnv4gb.exe");
+    // a patched exe in a mod's Root folder, only while the mod is on
+    Mod mod;
+    mod.folder = s.dir + "-mod";
+    QDir().mkpath(mod.folder + "/Root");
+    write(mod.folder + "/Root/FalloutNV.exe", exeHeader(true));
+    s.organizer.mods.mods["4GB"] = &mod;
+    s.organizer.mods.byPriority  = {"4GB", "gone"};
+    s.organizer.mods.states["gone"] = IModList::STATE_ACTIVE;
+    CHECK(s.game.activeProblems().size() == 1);
+    s.organizer.mods.states["4GB"] = IModList::STATE_ACTIVE;
+    CHECK(s.game.activeProblems().empty());
+    write(mod.folder + "/Root/FalloutNV.exe", exeHeader(false));
+    CHECK(s.game.activeProblems().size() == 1);
+    // another game managed
+    s.organizer.game = &s.organizer.managed;
+    CHECK(s.game.activeProblems().empty());
+  };
+  Setup<FalloutNVGame> nv(root + "/nv");
+  check(nv);
+  Setup<TtwGame> ttw(root + "/ttw");
+  check(ttw);
+}
+
 void testSkyrimSEProblems(const QString& root)
 {
   Setup<SkyrimSEGame> s(root);

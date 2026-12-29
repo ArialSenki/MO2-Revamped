@@ -232,6 +232,18 @@ class OtherPages(unittest.TestCase):
         rig = Rig(script, SUBS)
         self.assertIsInstance(rig.page(), dialog.CompletePage)
 
+    def test_requirements_with_only_the_game(self):
+        script = 'RequireVersions "1.6"\nSelectSubPackage "00 Core"\nReturn\n'
+        self.assertIsInstance(Rig(script, SUBS, organizer=Organizer("1.6.1170.0")).page(), dialog.CompletePage)
+        page = Rig(script, SUBS, organizer=Organizer("1.5.97.0")).page()
+        self.assertEqual(page.summary().count("Needs"), 1)
+        self.assertIn("Needs 1.6. Installed: 1.5.97.0.", page.summary())
+
+    def test_requirements_of_a_game_without_version(self):
+        script = 'RequireVersions "1.0"\nSelectSubPackage "00 Core"\nReturn\n'
+        page = Rig(script, SUBS, organizer=Organizer("")).page()
+        self.assertIn("Needs 1.0. MO2 can't check this one.", page.summary())
+
     def test_requirements_with_unreadable_versions(self):
         script = 'RequireVersions "2.0.0", "1.0", "", ""\nSelectSubPackage "00 Core"\nReturn\n'
         org = Organizer("0.0.0.0", Extender(installed=True, version=""))

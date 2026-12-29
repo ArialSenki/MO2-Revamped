@@ -280,6 +280,8 @@ public:
   QString internalName() const { return m_name; }
   QString absolutePath() const { return m_path; }
   QString installationFile() const { return m_installationFile; }
+  std::set<std::pair<int, int>> ids;
+  auto installedFiles() const { return ids; }
   QString gameName() const { return m_game; }
   QString comments() const { return m_comments; }
   int nexusId() const { return m_nexusId; }
@@ -401,6 +403,12 @@ public:
 
   bool aboutToChange = true;
   bool removeThrows  = false;
+
+  void resetRows()
+  {
+    beginResetModel();
+    endResetModel();
+  }
 
   static QString list(const QModelIndexList& indices)
   {
@@ -653,6 +661,17 @@ public:
 class DownloadManager
 {
 public:
+  enum State { STATE_READY, STATE_INSTALLED, STATE_UNINSTALLED, STATE_PAUSED };
+  struct Entry {
+    QString path, gameName;
+    int modID, fileID;
+    State state = STATE_READY;
+  };
+  std::vector<Entry> files;
+  int numTotalDownloads() const { return int(files.size()); }
+  auto getState(int i) const { return files.at(i).state; }
+  const Entry* getFileInfo(int i) const { return &files.at(i); }
+  QString getFilePath(int i) const { return files.at(i).path; }
   QString directory;
   QString getOutputDirectory() const { return directory; }
   static void startDisableDirWatcher() { fake::call("watcher off"); }
@@ -714,6 +733,16 @@ public:
   InstallationManager* installationManager() { return &installer; }
   DirectoryRefresher* directoryRefresher() { return &refresher; }
   MOShared::DirectoryEntry* directoryStructure() { return &structure; }
+  int structureHolds = 0;
+  class StructureHold
+  {
+  public:
+    explicit StructureHold(OrganizerCore& core) : m_core(core) { ++m_core.structureHolds; }
+    ~StructureHold() { --m_core.structureHolds; }
+
+  private:
+    OrganizerCore& m_core;
+  };
   PluginContainer& pluginContainer() { return plugins; }
   QString downloadsPath() const { return m_downloadsPath; }
 
@@ -730,8 +759,16 @@ public:
                    .arg(mod ? mod->name() : QString("-"))
                    .arg(modName));
   }
-  void installArchives(const QStringList& files, int priority)
+  QStringList lastSection;
+  void installArchive(const QString& file, int priority, bool reinstall,
+                      ModInfo::Ptr mod, const QString& name, const QStringList& section)
   {
+    lastSection = section;
+    installMod(file, priority, reinstall, mod, name);
+  }
+  void installArchives(const QStringList& files, int priority, const QStringList& section)
+  {
+    lastSection = section;
     fake::call(QString("installArchives %1 %2").arg(files.join(",")).arg(priority));
   }
   // what createMod() leaves: a folder with its meta.ini, listed as a mod
@@ -802,13 +839,19 @@ class FileDialogMemory
 {
 public:
   static inline QStringList next;
+  static QString getOpenFileName(const QString&, QWidget*, const QString&,
+                                 const QString&, const QString&) { return next.value(0); }
   static inline QString filter;
+  static inline std::function<void()> whilePicking;
 
   static QStringList getOpenFileNames(const QString&, QWidget*, const QString&,
                                       const QString&, const QString& f, const QSize&,
                                       bool)
   {
     filter = f;
+    if (whilePicking) {
+      whilePicking();
+    }
     return next;
   }
 };
@@ -874,10 +917,15 @@ public:
   // what the next dialog does while it is "open"
   static inline std::function<void(ModInfoDialog&)> script;
 
-  ModInfoDialog(OrganizerCore&, PluginContainer&, ModInfo::Ptr mod, ModListView*,
+  ModInfoDialog(OrganizerCore& core, PluginContainer&, ModInfo::Ptr mod, ModListView*,
                 QWidget* parent)
       : QDialog(parent), m_mod(std::move(mod))
-  {}
+  {
+    // its tabs keep the mod's origin: nothing may free it meanwhile
+    if (core.structureHolds == 0) {
+      fake::call("dialog without a hold");
+    }
+  }
   void selectTab(ModInfoTabIDs tab)
   {
     fake::call("tab " + QString::number(static_cast<int>(tab)));

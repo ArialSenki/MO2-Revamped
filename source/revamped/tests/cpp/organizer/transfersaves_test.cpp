@@ -247,6 +247,17 @@ void testLists()
   r.open();
 
   CHECK(r.items("globalCharacterList") == N{"Ann", "Bob"});
+  r.dialog->setMinimumSize(747, 419);
+  r.dialog->resize(747, 419);
+  r.dialog->show();
+  QApplication::processEvents();
+  for (auto* list : {r.list("globalCharacterList"), r.list("globalSavesList")}) {
+    for (auto* label : list->parentWidget()->findChildren<QLabel*>()) {
+      if (label->parentWidget() == list->parentWidget() && label->isVisible()) {
+        CHECK(!list->geometry().intersects(label->geometry()));
+      }
+    }
+  }
   CHECK(r.caption("globalCharacterList", 0).startsWith("2 saves"));
   CHECK(r.caption("globalCharacterList", 1).startsWith("1 save "));
   // the newest one's date

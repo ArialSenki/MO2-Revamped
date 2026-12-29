@@ -3,7 +3,7 @@
 
 #include <QString>
 #include <array>
-#include <qlibbsarch/QLibbsarch.h>
+#include <libbsarch.h>
 
 namespace BsaPacker
 {

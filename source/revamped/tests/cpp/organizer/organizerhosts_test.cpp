@@ -44,6 +44,7 @@
 #include <QSpinBox>
 
 #include <atomic>
+#include <stdexcept>
 #include <thread>
 
 #include <shellapi.h>
@@ -526,6 +527,51 @@ void testPluginList(OrganizerCore& core)
   take();
 }
 
+// a host that knows nothing of real deployments: what processhost.h answers for them
+class BareProcessHost : public IProcessHost
+{
+public:
+  Settings& settings() override { throw std::logic_error("not asked"); }
+  ExecutablesList* executablesList() override { return nullptr; }
+  Profile* currentProfile() const override { return nullptr; }
+  const MOBase::IPluginGame* managedGame() const override { return nullptr; }
+  GameFeatures& gameFeatures() const override { throw std::logic_error("not asked"); }
+  void waitForDirectoryRefresh() override {}
+  RootLaunch::Plan planRootLaunch(const QString&, const QFileInfo&, const QString&,
+                                  const QList<MOBase::ExecutableForcedLoadSetting>&) override
+  {
+    return {};
+  }
+  RootCopy::Result deployRootCopies(const std::vector<RootCopy::File>&) override
+  {
+    return {};
+  }
+  void restoreRootCopies() override {}
+  void beginRootRun() override {}
+  void endRootRun(HANDLE) override {}
+  bool beforeRun(const QFileInfo&, const QDir&, const QString&, const QString&,
+                 const QString&, const QList<MOBase::ExecutableForcedLoadSetting>&) override
+  {
+    return true;
+  }
+  void afterRun(const QFileInfo&, DWORD) override {}
+  void setLogLevel(MOBase::log::Levels) override {}
+  bool confirmGameVersion(QWidget*, const QFileInfo&) override { return true; }
+  bool prepareBorderless(const QFileInfo&) override { return false; }
+};
+
+void testBareProcessHost()
+{
+  BareProcessHost host;
+  IProcessHost& asked = host;
+  const QFileInfo binary("c:/game/run.exe");
+  // nothing is deployed: every program runs through the VFS
+  CHECK(!asked.deploymentMarks("p", binary));
+  CHECK(!asked.beforeDeployedRun(binary, QDir("c:/work"), "-a"));
+  CHECK(!asked.deployForRun(nullptr, "p", binary));
+  asked.deployedProcessStarted(nullptr);
+}
+
 void testProcess(OrganizerCore& core)
 {
   Game game("Skyrim", "SkyrimSE");
@@ -553,13 +599,19 @@ void testProcess(OrganizerCore& core)
   QWidget parent;
   CHECK(!host.confirmGameVersion(&parent, binary));
   CHECK(host.prepareBorderless(binary));
+  CHECK(!host.deploymentMarks("p", binary));
+  CHECK(host.beforeDeployedRun(binary, QDir("c:/work"), "-d"));
+  CHECK(host.deployForRun(&parent, "p", binary));
+  host.deployedProcessStarted(reinterpret_cast<HANDLE>(7));
   CHECK(take() ==
         QStringList{"core.waitRefresh", "core.plan p run.exe -a 1", "core.deploy 0",
                     "core.restore", "core.beginRoot", "core.endRoot 5",
                     "core.beforeRun run.exe work -b p over 1", "core.afterRun run.exe 3",
                     QString("core.logLevel %1").arg(static_cast<int>(log::Warning)),
                     "wj.version 1 c:/instance/ModOrganizer.ini run.exe",
-                    "borderless run.exe"});
+                    "borderless run.exe", "core.marks p run.exe",
+                    "core.beforeDeployed run.exe work -d", "core.deployForRun p run.exe",
+                    "core.deployedStarted 7"});
 
   // the runner of the program has this host
   ProcessRunner runner(core, token<IUserInterface>(40));
@@ -824,6 +876,12 @@ void testInstall(OrganizerCore& core)
   CHECK(!host.askOverwrite(&parent, "m", false).has_value());
   QueryOverwriteDialog::accept = true;
   CHECK(take().last() == "overwrite m 0");
+  core.settings().setInstanceValue("Settings/replaceWithoutAsking", true);
+  for (bool backup : {true, false}) {
+    const auto answer = host.askOverwrite(&parent, "m", backup);
+    CHECK(answer && answer->action == A::Replace && answer->backup == backup);
+  }
+  core.settings().setInstanceValue("Settings/replaceWithoutAsking", false);
 
   kit::ButtonClicker clicker;
   clicker.answers = {"OK"};
@@ -885,7 +943,7 @@ void testModList(OrganizerCore& core)
   host.setModsEnabled({1, 2}, {3});
   host.cancelModlistWrite();
   host.writeModlist();
-  host.writeModlistNow(true);
+  CHECK(host.writeModlistNow(true));
   host.refreshModStatus();
   QList<unsigned int> changed;
   QObject::connect(&profile, &Profile::modStatusChanged,
@@ -971,13 +1029,17 @@ void testModList(OrganizerCore& core)
     closer.answers = {QMessageBox::No};
     CHECK(!host.askRemoveScriptExtenderFiles("SKSE", {"a.exe"}));
     closer.answers = {QMessageBox::Yes};
-    CHECK(host.askRemove("Mod"));
+    CHECK(host.askRemove("Mod", true));
     closer.answers.clear();  // the default: No
-    CHECK(!host.askRemove("Mod"));
+    CHECK(!host.askRemove("Mod", true));
+    core.settings().setInstanceValue("Settings/recycleWithoutAsking", true);
+    CHECK(host.askRemove("Mod", true));
+    CHECK(!host.askRemove("Mod", false));
+    core.settings().setInstanceValue("Settings/recycleWithoutAsking", false);
     host.warnScriptExtenderFilesKept({"x", "y"});
-    CHECK(closer.texts.size() == 6);
-    CHECK(closer.texts.size() == 6 && closer.texts[1].contains("a.exe, b.dll") &&
-          closer.texts[5].contains("x\ny"));
+    CHECK(closer.texts.size() == 7);
+    CHECK(closer.texts.size() == 7 && closer.texts[1].contains("a.exe, b.dll") &&
+          closer.texts[6].contains("x\ny"));
   }
   take();
   onDialog([](QWidget* w) {
@@ -1199,6 +1261,10 @@ void testCollections(OrganizerCore& core)
                               "im.approved ", "im.approved ",
                               "core.installArchive b.zip -1 0 0 B approved=",
                               "im.approved "});
+  CHECK(!h.cancelInstall());
+  core.installer.extracting = true;
+  CHECK(h.cancelInstall());
+  CHECK(take() == QStringList({"im.cancel", "im.cancel"}));
   CHECK(!h.createMod("new", {"z"}, false).has_value());
   Mod made;
   core.made   = &made;
@@ -1457,6 +1523,7 @@ int main(int argc, char** argv)
   OrganizerCore core;
   testPluginList(core);
   testProcess(core);
+  testBareProcessHost();
   testLoot(core);
   testWabbajackInstance(core);
   testWabbajackDownload();

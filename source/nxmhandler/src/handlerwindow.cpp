@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "handlerwindow.h"
 
 #include "fluentstyle.h"
@@ -568,13 +569,16 @@ std::list<HandlerInfo> HandlerWindow::currentHandlers() const
 
 void HandlerWindow::closeEvent(QCloseEvent* event)
 {
-  // same as upstream: the list replaces the stored handlers, top to bottom
-  m_Storage->clear();
-  for (int i = 0; i < m_List->count(); ++i) {
-    const QListWidgetItem* item = m_List->item(i);
-    m_Storage->registerHandler(item->data(GamesRole).toStringList(),
-                               item->data(ExecutableRole).toString(),
-                               item->data(ArgumentsRole).toString(), false, false);
+  const auto current = currentHandlers();
+  const auto saved = m_Storage->handlers();
+  auto same = [](const HandlerInfo& a, const HandlerInfo& b) {
+    return a.games == b.games && a.executable == b.executable && a.arguments == b.arguments;
+  };
+  if (!std::equal(current.begin(), current.end(), saved.begin(), saved.end(), same)) {
+    m_Storage->clear();
+    for (const auto& item : current)
+      m_Storage->registerHandler(item.games, item.executable, item.arguments, false, false);
+    m_Storage->saveStore();
   }
   QMainWindow::closeEvent(event);
 }

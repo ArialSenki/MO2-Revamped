@@ -334,6 +334,32 @@ void updateNotices()
   waitFor([&] { return openNotices(win) > 0; }, 2500);
   CHECK(mw::count("update notice") == 1);
   closeAll<UpdateNoticeDialog>(win);
+
+  // A manual open and close supersedes the deferred automatic notice.
+  question.show();
+  QTest::qWait(30);
+  mw::calls.clear();
+  newest("v9.4.0");
+  CHECK(openNotices(win) == 0);
+  question.close();
+  QTest::qWait(30);
+  update->trigger();
+  CHECK(openNotices(win) == 1);
+  closeAll<UpdateNoticeDialog>(win);
+  QTest::qWait(1200);
+  CHECK(openNotices(win) == 0 && mw::count("update notice") == 1);
+  closeAll<UpdateNoticeDialog>(win);
+
+  // A running application can lock the UI without a modal dialog.
+  mw::calls.clear();
+  UILocker::instance().isLocked = true;
+  newest("v9.5.0");
+  QTest::qWait(1100);
+  CHECK(openNotices(win) == 0);
+  UILocker::instance().isLocked = false;
+  waitFor([&] { return openNotices(win) > 0; }, 2500);
+  CHECK(openNotices(win) == 1 && mw::count("update notice") == 1);
+  closeAll<UpdateNoticeDialog>(win);
 }
 
 // the Sort button of a game with a sorting tool, and of one without
@@ -1076,6 +1102,10 @@ void updatesBySharedDomain()
   modInfoAnswer(win, "grandtheftautothetrilogy", 66, {{"version", "2.0"}});
   CHECK(mod("Andreas")->newestVersion().canonicalString() ==
         VersionInfo("2.0").canonicalString());
+  // a page left behind the file that is installed: the file's version stands
+  modInfoAnswer(win, "grandtheftautothetrilogy", 66, {{"version", "0.9"}});
+  CHECK(mod("Andreas")->newestVersion().canonicalString() ==
+        VersionInfo("1.0").canonicalString());
 }
 
 // another game's domain: the game the managed one takes mods from, else the first
@@ -1179,6 +1209,13 @@ void waitingNoticeWithdrawn()
     SettingsDialog::onExec = nullptr;
     win.show();
     QTest::qWait(2300);
+    CHECK(mw::count("update notice") == 0);
+    // The updater still remembers a release. The restored action is a
+    // repository link, even when clicked after the pending timer fired.
+    CHECK(!w.core->selfUpdater.releases.empty());
+    mw::calls.clear();
+    act(win, "actionUpdate")->trigger();
+    CHECK(mw::called(GitHubRepository));
     CHECK(mw::count("update notice") == 0);
     closeAll<UpdateNoticeDialog>(win);
   }

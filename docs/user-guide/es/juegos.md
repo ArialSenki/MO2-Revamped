@@ -33,6 +33,12 @@ Los nombres de las opciones de los plugins y algunas herramientas de juegos
   recolocan al instalar; las dudosas se dejan al instalador manual.
 - Cyber Engine Tweaks y RED4ext se cargan con el sistema de archivos virtual de
   MO2; no se copia nada a la carpeta del juego.
+- **Nuevo, desactivado de serie:** Ajustes > Soluciones > **Poner los mods en las
+  carpetas del juego de verdad**. MO2 pone los archivos de los mods en la carpeta
+  del juego antes de iniciarlo y los quita al cerrarlo; los cargadores se cargan
+  entonces como en una instalación manual. Lo que escriben el juego y sus mods
+  sigue yendo a Overwrite. El despliegue de REDmod, los perfiles con partidas
+  propias, Root Builder y Linux siguen con el sistema de archivos virtual.
 - **REDmod:** los REDmods que cambian se despliegan antes de iniciar el juego.
   - **Cyberpunk 2077 - skip REDmod deploy** lo inicia sin desplegar.
   - **Manually deploy REDmod** solo despliega.
@@ -82,7 +88,10 @@ Wiki de la comunidad: <https://wiki.redmodding.org/cyberpunk-2077-modding>
 
 - Los mods `.pak` van a la carpeta `Mods` del juego en tus documentos, los
   archivos del Script Extender a `Script Extender`, y el `modsettings.lsx` de
-  cada perfil a `PlayerProfiles/Public`, todo con el sistema de archivos virtual.
+  cada perfil a `PlayerProfiles/Public`. MO2 los pone ahí de verdad mientras el
+  juego está abierto y los retira cuando se cierra. Para usar el sistema de
+  archivos virtual, desactiva Ajustes > Soluciones > **Poner los mods en las
+  carpetas del juego de verdad**. Con Root Builder activado se usa siempre.
 - Acepta las formas que usan las listas de Wabbajack (`Root/`, `PAK_FILES/`,
   `SE_CONFIG/`) y carpetas sueltas como `Public`, `Mods`, `Generated` o
   `Localization`.
@@ -202,10 +211,20 @@ con una beta anterior abren tal cual.
   desactivado salvo que actives `enable_loot_sorting`, porque la mayoría de sus
   guías lo desaconsejan.
 - **Extensores de scripts** (SKSE, F4SE, xNVSE/NVSE, FOSE, OBSE, SFSE y las
-  versiones VR): al instalar uno, MO2 ofrece **Instalarlo en la carpeta del
-  juego**, copiar los archivos tú o **Instalarlo como un mod normal**, y después
-  inicia el juego con él. Si su versión no coincide con la del juego, MO2 avisa
+  versiones VR): al instalar uno, MO2 ofrece **Instalarlo como un mod**
+  (recomendado), **Instalarlo en la carpeta del juego** o copiar los archivos tú,
+  y después inicia el juego con él. Como mod, su cargador y sus DLL van en la
+  carpeta `Root` del mod: MO2 los pone junto al exe del juego para la partida y
+  los quita al cerrarlo, así la carpeta del juego queda limpia y cada perfil
+  puede tener su versión. Si su versión no coincide con la del juego, MO2 avisa
   antes de iniciar.
+- **Comprobar los archivos del juego**, en el menú Herramientas, para juegos
+  instalados con Steam: qué archivos de la carpeta del juego no son del juego
+  (mods puestos a mano, extensores antiguos, ENB), cuáles han cambiado y cuáles
+  faltan, según la lista de Steam. No cambia nada; **Reparar con Steam** pide a
+  Steam que verifique el juego.
+- **New Vegas y TTW** avisan cuando el juego no tiene el parche de 4 GB, sin el
+  cual se cierra solo con muchos mods (opción `memory_patch_check`).
 - **Carpetas Root sin Root Builder:** los cargadores de extensores de scripts y
   los archivos de ENB, ReShade y DXVK de la carpeta `Root` de un mod se cargan
   desde el mod cuando eso es fiable; si no, se copian para la partida, se hace

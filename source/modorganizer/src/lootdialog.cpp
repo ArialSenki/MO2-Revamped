@@ -34,29 +34,21 @@ QString progressToString(lootcli::Progress p)
   }
 }
 
-MarkdownDocument::MarkdownDocument(QObject* parent) : QObject(parent) {}
-
-void MarkdownDocument::setText(const QString& text)
+// LOOT includes plugin-controlled metadata. Render without a browser engine,
+// HTML, resource loading, or automatic URL handling.
+namespace {
+class ReportDocument final : public QTextDocument
 {
-  if (m_text == text)
-    return;
-
-  m_text = text;
-  emit textChanged(m_text);
+public:
+  using QTextDocument::QTextDocument;
+  QVariant loadResource(int, const QUrl&) override { return {}; }
+};
 }
 
-MarkdownPage::MarkdownPage(QObject* parent) : QWebEnginePage(parent) {}
-
-bool MarkdownPage::acceptNavigationRequest(const QUrl& url, NavigationType, bool)
+void LootDialog::showReport(const QString& text)
 {
-  static const QStringList allowed = {"qrc", "data"};
-
-  if (!allowed.contains(url.scheme())) {
-    shell::Open(url);
-    return false;
-  }
-
-  return true;
+  ui->report->document()->setMarkdown(text, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) |
+                                                QTextDocument::MarkdownNoHTML);
 }
 
 LootDialog::LootDialog(QWidget* parent, OrganizerCore& core, Loot& loot)
@@ -189,62 +181,16 @@ void LootDialog::reject()
 
 void LootDialog::createUI()
 {
-  MainWindow::prepareWebEngine();
-  // the report's web view stays on this window, see keepRhiContentInside()
-  FluentDialogs::keepRhiContentInside(this);
   ui->setupUi(this);
   ui->progressBar->setMaximum(0);
-
-  auto* page = new MarkdownPage(this);
-  ui->report->setPage(page);
-
-  auto* channel = new QWebChannel(this);
-  channel->registerObject("content", &m_report);
-  page->setWebChannel(channel);
-
-  const QString path = QApplication::applicationDirPath() + "/resources/markdown.html";
-  QFile f(path);
-
-  if (f.open(QFile::ReadOnly)) {
-    QString html = f.readAll();
-    if (!html.isEmpty()) {
-      // the page is written for dark backgrounds
-      if (!RevampedTheme::isDark()) {
-        html.replace(QStringLiteral("</head>"),
-                     QStringLiteral("<style>html{color-scheme:light}"
-                                    "body{background:#FBFBFB;color:#1B1B1B}"
-                                    "a{color:#005FB8}a:visited{color:#003E92}"
-                                    "blockquote{border-left-color:#E5E5E5}"
-                                    "blockquote p,blockquote cite{color:#5C5C5C}"
-                                    "</style></head>"));
-        page->setBackgroundColor(QColor(0xFB, 0xFB, 0xFB));
-      } else {
-        html.replace(QStringLiteral("</head>"),
-                     QStringLiteral("<style>html{color-scheme:dark}</style></head>"));
-      }
-      // MO2 Revamped: the page gets qwebchannel.js inline. A page from setHtml()
-      // has no origin, and the Chromium of Qt WebEngine 6.140 no longer lets it
-      // load qrc: scripts, so QWebChannel was undefined and the report empty
-      QFile channelScript(QStringLiteral(":/qtwebchannel/qwebchannel.js"));
-      if (channelScript.open(QIODevice::ReadOnly)) {
-        html.replace(
-            QStringLiteral("<script src=\"qrc:/qtwebchannel/qwebchannel.js\"></script>"),
-            QStringLiteral("<script>") + QString::fromUtf8(channelScript.readAll()) +
-                QStringLiteral("</script>"));
-        if (html.contains(QStringLiteral("qrc:/qtwebchannel"))) {
-          log::warn("markdown.html loads qwebchannel.js some other way; the report may "
-                    "stay empty");
-        }
-      } else {
-        log::error("qwebchannel.js is missing from Qt WebChannel's resources");
-      }
-      ui->report->setHtml(html);
-    } else {
-      log::error("failed to read '{}', {}", path, f.errorString());
-    }
-  } else {
-    log::error("can't open '{}', {}", path, f.errorString());
-  }
+  ui->report->setDocument(new ReportDocument(ui->report));
+  ui->report->setOpenLinks(false);
+  ui->report->setOpenExternalLinks(false);
+  connect(ui->report, &QTextBrowser::anchorClicked, this, [](const QUrl& url) {
+    if (url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty() &&
+        (url.scheme() == "https" || url.scheme() == "http"))
+      shell::Open(url);
+  });
 
   m_expander.set(ui->details, ui->detailsPanel);
   ui->openJsonReport->setEnabled(false);
@@ -254,7 +200,7 @@ void LootDialog::createUI()
 
   ui->buttons->setStandardButtons(QDialogButtonBox::Cancel);
 
-  m_report.setText(tr("Running LOOT..."));
+  showReport(tr("Running LOOT..."));
 
   if (auto* root = qobject_cast<QBoxLayout*>(layout())) {
     root->setStretchFactor(ui->frame, 1);
@@ -326,5 +272,5 @@ void LootDialog::showReport()
     }
   }
 
-  m_report.setText(lootReport.toMarkdown());
+  showReport(lootReport.toMarkdown());
 }

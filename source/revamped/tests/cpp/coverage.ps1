@@ -54,12 +54,37 @@ param(
   [string]$VcpkgRoot = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\vcpkg',
   [string]$PrebuiltUibase,   # folder with a built uibase.lib/.dll: use it (not instrumented) instead of compiling uibase, for -Only organizer,own
   [switch]$KeepRuns,   # keep the earlier -Out\runs\*.coverage and compiled.txt (to redo one suite with -Only)
+  [switch]$ReuseBuilt,   # with -KeepRuns: don't build again a program newer than its sources (changed headers aren't seen: delete the exe)
   [switch]$MergeOnly,   # only merge -Out\runs\*.coverage again and report
-  [ValidateRange(1, 1000)][int]$MergeBatch = 40   # most coverage files in one export
+  [ValidateRange(1, 1000)][int]$MergeBatch = 40,   # most coverage files in one export
+  [string]$PayloadManifest   # optional release payload manifest to check against -PrebuiltUibase
 )
 $ErrorActionPreference = 'Stop'
 
+# Reject a stale test dependency before creating or clearing the output folder.
+if ($PayloadManifest) {
+  $requested = @($Only | ForEach-Object { $_ -split ',' })
+  if (-not $PrebuiltUibase -or -not $Only -or $MergeOnly -or
+      ($requested -notcontains 'organizer' -and $requested -notcontains 'own') -or
+      $requested -contains 'uibase') {
+    throw 'Use -PayloadManifest with -PrebuiltUibase and -Only organizer or own for a new run.'
+  }
+  $payload = Get-Content -LiteralPath $PayloadManifest -Raw -Encoding UTF8 | ConvertFrom-Json
+  $entry = @($payload.Files | Where-Object { $_.Path -eq 'uibase.dll' })
+  if ($entry.Count -ne 1 -or $entry[0].Sha256 -notmatch '^[0-9a-f]{64}$') {
+    throw "Expected one uibase.dll with a SHA-256 digest in $PayloadManifest"
+  }
+  function Assert-PayloadUibase([string]$folder) {
+    $actual = (Get-FileHash -LiteralPath (Join-Path $folder 'uibase.dll') -Algorithm SHA256).Hash
+    if ($actual -ne $entry[0].Sha256) {
+      throw "uibase.dll in $folder differs from release $($payload.Version) in $PayloadManifest"
+    }
+  }
+  Assert-PayloadUibase $PrebuiltUibase
+}
+
 $here = $PSScriptRoot
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 $source = (Resolve-Path (Join-Path $here '..\..\..')).Path
 $uibaseSrc = Join-Path $source 'upstream\modorganizer_super\uibase\src'
 $bsatkSrc = Join-Path $source 'upstream\modorganizer_super\bsatk\src'
@@ -113,19 +138,29 @@ $covCl = @('/nologo', '/MP4', '/c', '/std:c++20', '/EHsc', '/MD', '/Od', '/Ob0',
   '/Zc:__cplusplus', '/DWIN32', '/D_WINDOWS', '/DNDEBUG', '/DUNICODE', '/D_UNICODE', '/DNOMINMAX')
 $covLink = @('/nologo', '/DEBUG', '/PROFILE', '/OPT:NOREF', '/OPT:NOICF', '/INCREMENTAL:NO', '/MACHINE:X64')
 
+$script:reused = $false
 function Build-Binary([string]$name, [string[]]$sources, [string[]]$clFlags, [string[]]$linkFlags, [string]$output) {
+  $script:reused = $false
+  if ($ReuseBuilt -and (Test-Path $output)) {
+    $built = (Get-Item $output).LastWriteTime
+    if (-not ($sources | Where-Object { $_ -notlike "$runs*" -and (Get-Item $_).LastWriteTime -gt $built })) {
+      $script:reused = $true
+      return
+    }
+  }
   $obj = Join-Path $objRoot $name
   New-Item -ItemType Directory -Force $obj | Out-Null
   Get-ChildItem $obj -Filter *.obj -ErrorAction SilentlyContinue | Remove-Item -Force
-  # the report doesn't count a compiled source as "never compiled" even when it has no code
-  $sources | Add-Content -Encoding utf8 $compiledList
   Invoke-Tool 'cl' $name ($covCl + $clFlags + @("/Fo$obj\", "/Fd$obj\$name.cl.pdb") + $sources)
   $objs = Get-ChildItem $obj -Filter *.obj | ForEach-Object FullName
   Invoke-Tool 'link' $name ($covLink + $linkFlags + @("/OUT:$output", "/PDB:$([IO.Path]::ChangeExtension($output, '.pdb'))") + $objs)
+  # A failed compile or link must not make an untested file look compiled.
+  $sources | Add-Content -Encoding utf8 $compiledList
   Write-Host "built $output"
 }
 
 function Instrument([string]$file) {
+  if ($script:reused) { return }   # it already is
   & $cov instrument --nologo $file | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "instrument failed: $file" }
 }
@@ -169,6 +204,7 @@ if ($needUibase) {
   Instrument "$bin\uibase.dll"
 }
 if ($PrebuiltUibase -and -not $needUibase) { Copy-Item "$PrebuiltUibase\uibase.dll", "$PrebuiltUibase\uibase.lib" $bin -Force }
+if ($PayloadManifest) { Assert-PayloadUibase $bin }
 $uibaseLib = "$bin\uibase.lib"
 
 # the object that keeps the Qt tests silent, linked into each of them
@@ -271,7 +307,8 @@ if ($suites -contains 'organizer') {
         "-I$Qt\include\QtGui", "-I$Qt\include\QtWidgets")
       & "$Qt\bin\moc.exe" "$dir\plugincontainer_plugins.h" -o "$qtPluginDir\moc_plugins.cpp" @pluginInc | Out-Null
       if ($LASTEXITCODE -ne 0) { throw 'moc of plugincontainer_plugins.h failed' }
-      foreach ($qp in @(@('tool_plugin', @()), @('game_plugin', @('-DPLUGIN_GAME')))) {
+      foreach ($qp in @(@('tool_plugin', @()), @('game_plugin', @('-DPLUGIN_GAME')),
+                        @('fomod_plugin', @('-DPLUGIN_FOMOD')))) {
         $obj = Join-Path $qtPluginDir $qp[0]
         New-Item -ItemType Directory -Force $obj | Out-Null
         & "$Qt\bin\moc.exe" "$dir\fixtures\fake_qtplugin.cpp" -o "$obj\fake_qtplugin.moc" @pluginInc @($qp[1]) | Out-Null
@@ -651,7 +688,7 @@ if ($suites -contains 'organizer') {
     @{ Name = 'organizercore_test'; Logic = $true; Folder = 'organizercore';
        Flags = @("/FI$dir\organizercore_fakes.h", '/DDLLEXPORT=', "/I$Deps\libbsarch-0.0.12-release-x64");
        Moc = @('organizercore.h', 'settings.h', 'profile.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h',
-         'modinfoseparator.h', 'modinfoforeign.h', 'categories.h', 'directoryrefresher.h', "$dir\organizercore_fakes.h");
+         'modinfoseparator.h', 'modinfoforeign.h', 'categories.h', 'directoryrefresher.h', "$dir\organizercore_fakes.h", "$dir\organizercore_games.h");
        Src = @('organizercore.cpp', 'deployengine.cpp', 'deploymentapi.cpp', 'profile.cpp', 'directoryrefresher.cpp', 'gamearchives.cpp', 'virtualfiletree.cpp', 'rootcopy.cpp', 'rootlaunch.cpp',
          'importpatch.cpp', 'testerevents.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'modinfo.cpp', 'modinforegular.cpp',
          'modinfobackup.cpp', 'modinfooverwrite.cpp', 'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp',
@@ -662,7 +699,7 @@ if ($suites -contains 'organizer') {
          'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
        Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", "$Deps\libbsarch-0.0.12-release-x64\libbsarch_OOP.lib",
          "$Deps\libbsarch-0.0.12-release-x64\libbsarch.lib", 'psapi.lib',
-         'wbemuuid.lib', 'uuid.lib');
+         'wbemuuid.lib', 'uuid.lib', 'dbghelp.lib');
        Args = @('--out', (Join-Path $runs 'organizercore_test.log'), $fixtures); Desk = $true },
     # usvfsconnector.cpp is part of the test's own source: the usvfs API is faked there (nothing is
     # mapped or hooked), the settings and the core are stand-ins
@@ -938,13 +975,14 @@ if ($suites -contains 'organizer') {
   # the Paths and Workarounds pages of Settings: both sources are part of the test's own source (the
   # file pickers are stand-ins), over the real Settings and settingsutilities.cpp with the Windows
   # credentials kept in memory (settingstabs_fakes.h stands in for the Theme page's color table)
-  $org += @{ Name = 'settingstabs_test'; Logic = $true; Moc = @('settings.h', 'settingsdialog.h', 'usertheme.h');
+  $org += @{ Name = 'settingstabs_test'; Logic = $true; Moc = @('settings.h', 'settingsdialog.h', 'usertheme.h', "$dir\settingstabs_game.h");
      Uic = @('settingsdialog');
      Flags = @("/FI$dir\settingstabs_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$here\uibase", "/I$Qt\include\QtQuickWidgets",
        "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
      Src = @('instancemanager.cpp', 'settings.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp',
        'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
-       'shared/windows_error.cpp', 'shared/appconfig.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+       'shared/windows_error.cpp', 'shared/appconfig.cpp', 'fluenticons.cpp', 'usertheme.cpp',
+       'deploymentapi.cpp', 'deployengine.cpp', 'rootcopy.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'settingstabs_test.log')); Desk = $true }
   # the Settings window and all its pages: settingsdialognexus.cpp, settingsdialogtheme.cpp and
@@ -962,7 +1000,8 @@ if ($suites -contains 'organizer') {
        'disableproxyplugindialog.cpp', 'noeditdelegate.cpp', 'apiuseraccount.cpp', 'instancemanager.cpp', 'settings.cpp',
        'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
        'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp',
-       'fluentnavigation.cpp', 'fluentsettings.cpp', 'fluentmotion.cpp', 'fluentswitch.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+       'fluentnavigation.cpp', 'fluentsettings.cpp', 'fluentmotion.cpp', 'fluentswitch.cpp', 'fluenticons.cpp', 'usertheme.cpp',
+       'deploymentapi.cpp', 'deployengine.cpp', 'rootcopy.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib', 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'settingsdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the guide: revampedguide.cpp is part of the test's own source (the browser is a stand-in;
@@ -1107,6 +1146,12 @@ if ($suites -contains 'organizer') {
      Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'updatenotice_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the game's files against Steam's lists, over a made-up Steam library; offscreen
+  $org += @{ Name = 'gamefilecheck_test'; Logic = $true; Moc = @("$dir\gamefilecheck_links.h", 'gamefilesdialog.h', 'fluentswitch.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('gamefilecheck.cpp', 'gamefilesdialog.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'gamefilecheck_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the list a thing is chosen from: listdialog.cpp is part of the test's own source, with a
   # stand-in for the settings; offscreen
   $org += @{ Name = 'listdialog_test'; Logic = $true; Moc = @('listdialog.h', 'fluentswitch.h', 'usertheme.h'); Uic = @('listdialog');
@@ -1206,11 +1251,11 @@ if ($suites -contains 'organizer') {
   $org += @{ Name = 'mainwindow_test'; Logic = $true; Folder = 'mainwindow'; Uic = @('mainwindow', 'selectiondialog');
      Flags = @("/FI$dir\mainwindow_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', '/DDLLEXPORT=', "/I$dir\fixtures\mainwindow",
        "/I$Qt\include\QtConcurrent", "/I$Deps\libbsarch-0.0.12-release-x64");
-     Moc = @('mainwindow.h', 'settings.h', 'profile.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h',
+     Moc = @('mainwindow.h', 'gamefilesdialog.h', 'settings.h', 'profile.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h',
        'modinfoseparator.h', 'modinfoforeign.h', 'categories.h', 'usertheme.h', 'fluentswitch.h', 'themeeditordialog.h',
        'lcdnumber.h', 'drophint.h', 'fluenttabwidget.h', 'loglist.h', 'copyeventfilter.h', 'selectiondialog.h',
        "$dir\mainwindow_fakes.h");
-     Src = @('fluentmainwindow.cpp', 'modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp',
+     Src = @('fluentmainwindow.cpp', 'gamefilecheck.cpp', 'gamefilesdialog.cpp', 'fluentpanels.cpp', 'modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp',
        'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp', 'profile.cpp', 'categories.cpp', 'modrules.cpp',
        'qdirfiletree.cpp', 'testerevents.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'settings.cpp', 'settingsutilities.cpp',
        'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'executableslist_settings.cpp',
@@ -1334,6 +1379,28 @@ if ($suites -contains 'own') {
   }
 }
 
+# ---- own: concurrent NXM registrations, isolated from the Windows registry
+if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'handlerstorage_test'))) {
+  $nxmSrc = Join-Path $source 'nxmhandler\src'
+  $mocOut = Join-Path $runs 'moc_handlerstorage.cpp'
+  & "$Qt\bin\moc.exe" "$nxmSrc\handlerstorage.h" -o $mocOut "-I$Qt\include" "-I$Qt\include\QtCore" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'moc failed for handlerstorage.h' }
+  $exe = Join-Path $bin 'handlerstorage_test.exe'
+  Build-Binary 'handlerstorage_test' @("$here\own\handlerstorage_test.cpp", $mocOut) (@('/permissive-', '/DQT_NO_DEBUG',
+    '/D_CRT_SECURE_NO_WARNINGS', "/I$nxmSrc") + $qtInc) @($qtLib[0]) $exe
+  Instrument $exe
+  $tests += @{ Name = 'handlerstorage_test'; Exe = $exe; Args = @('--out', "$runs\handlerstorage_test.log"); Desk = $true }
+}
+
+# ---- own: the NXM handler's file update, with a synthetic browser state
+if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'chromeprotocol_test'))) {
+  $exe = Join-Path $bin 'chromeprotocol_test.exe'
+  Build-Binary 'chromeprotocol_test' @("$here\own\chromeprotocol_test.cpp") (@('/permissive-', '/DQT_NO_DEBUG',
+    '/D_CRT_SECURE_NO_WARNINGS', "/I$source\nxmhandler\src") + $qtInc) @($qtLib[0]) $exe
+  Instrument $exe
+  $tests += @{ Name = 'chromeprotocol_test'; Exe = $exe; Args = @() }
+}
+
 # ---- own: the installer's Qt window (revamped\installer\qtui\main.cpp is part of the test's own source;
 # the setup engine is a stand-in, a copy of the exe; everything on temp folders, on the private desktop)
 if ($suites -contains 'own') {
@@ -1363,11 +1430,12 @@ if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'r
   $csSources = @(Get-ChildItem $cs -Filter *.cs | ForEach-Object FullName)
   $refs = @('System.Windows.Forms', 'System.Drawing', 'System.Web.Extensions', 'System.IO.Compression',
     'System.IO.Compression.FileSystem' | ForEach-Object { "/reference:$_.dll" })
-  $csSources | Add-Content -Encoding utf8 $compiledList
+  $csTexts = @(Get-ChildItem "$cs\texts" -Filter *.json | ForEach-Object { "/resource:$($_.FullName),Mo2RevampedSetup.texts.$($_.Name)" })
   Wait-Memory
-  & $Csc /nologo /target:library /langversion:5 /debug:full /optimize- /platform:x64 "/out:$csDir\setupparts.dll" @refs @csSources |
+  & $Csc /nologo /define:INVENTORY_FIXTURES /target:library /langversion:5 /debug:full /optimize- /platform:x64 "/out:$csDir\setupparts.dll" @refs @csTexts @csSources |
     Set-Content -Encoding utf8 (Join-Path $objRoot 'setupparts.csc.log')
   if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'setupparts.csc.log') -Tail 20 | Out-Host; throw 'setupparts: csc failed' }
+  $csSources | Add-Content -Encoding utf8 $compiledList
   & $Csc /nologo /target:exe /platform:x64 "/out:$csDir\release_versions_test.exe" (Join-Path $here '..\installer\release_versions_test.cs') |
     Set-Content -Encoding utf8 (Join-Path $objRoot 'release_versions_test.csc.log')
   if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'release_versions_test.csc.log') -Tail 20 | Out-Host; throw 'release_versions_test: csc failed' }
@@ -1393,6 +1461,7 @@ if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'r
 
 # ---- usvfs: its own CMake build (x64), the whole tree instrumented
 if ($suites -contains 'usvfs') {
+  $script:reused = $false   # its binaries are always built again
   $copy = Join-Path $Out 'usvfs-src'
   $ubuild = Join-Path $Out 'usvfs-build'
   if (-not (Test-Path "$UsvfsDeps\x64-windows-static-md\include\gtest")) { throw "no vcpkg packages with gtest in -UsvfsDeps: $UsvfsDeps" }
@@ -1468,7 +1537,7 @@ foreach ($t in $tests) {
   } else {
     Push-Location $(if ($t.Dir) { $t.Dir } else { $bin })
     $ErrorActionPreference = 'Continue'   # collect writes the tests' stderr; that must not abort the run
-    try { & $cov collect --nologo -f coverage -o $covFile $t.Exe @($t.Args) 2>&1 | Select-Object -Last 3 | Out-Host } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
+    try { & $cov collect --nologo -f coverage -o $covFile $t.Exe @($t.Args) 2>&1 | Tee-Object -Variable said | Select-Object -Last 3 | Out-Host; @($said) -match '^FAIL' | Out-Host } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
     # collect returns the test's exit code
     if ($LASTEXITCODE -ne 0) { $failed += $t.Name }
   }
@@ -1565,7 +1634,17 @@ $script:coberturas += $lcovs
 $usvfsRoot = Join-Path $Out 'usvfs-root.txt'
 $reportArgs = $script:coberturas + @('--source', $source, '--compiled', $compiledList, '--json', (Join-Path $Out 'coverage-summary.json'),
   '--files', (Join-Path $Out 'uncovered-files.tsv'), '--excluded', (Join-Path $Out 'excluded-lines.tsv'))
-if ((Test-Path $usvfsRoot) -and ($suites -contains 'usvfs' -or $MergeOnly)) { $reportArgs += @('--usvfs-src', (Get-Content $usvfsRoot -Raw).Trim()) }
+if ($KeepRuns -or $MergeOnly -or $ReuseBuilt) { $reportArgs += '--retained' }
+# Retained usvfs runs still refer to the instrumented copy during a partial rerun.
+$hasUsvfs = @($files | Where-Object { [IO.Path]::GetFileName($_) -like 'usvfs_*.coverage' }).Count -gt 0
+if ($hasUsvfs) {
+  $copyRoot = (Get-Content -LiteralPath $usvfsRoot -Raw -Encoding UTF8).Trim()
+  if (-not (Test-Path -LiteralPath $copyRoot -PathType Container)) {
+    throw "Missing usvfs source copy for the retained runs: $copyRoot"
+  }
+  $reportArgs += @('--usvfs-src', $copyRoot)
+}
 & $Python -I (Join-Path $here 'coverage_report.py') @reportArgs
+if ($LASTEXITCODE -ne 0) { throw "Coverage report failed ($LASTEXITCODE). Ignore any earlier summary in $Out." }
 if ($failed) { Write-Host "tests that failed or gave no coverage: $($failed -join ', ')" }
 exit $failed.Count

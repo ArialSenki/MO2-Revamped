@@ -339,6 +339,24 @@ void testMoreGroups()
     CHECK(g.categoryOf("a.zip").isEmpty());
     CHECK(g.categoryOf("b.zip") == "Two" && g.categoryOf("c.zip") == "Two");
   }
+  // Same modification time: use the path consistently for ids and names.
+  {
+    const QString folder = newFolder();
+    DownloadGroups g;
+    g.setInstanceFolder(folder);
+    const QDateTime base = QDateTime::fromSecsSinceEpoch(1780000000);
+    for (const QString& name : {QString("abc"), QString("xyz")}) {
+      const QString path = folder + "/collections/" + name + ".json";
+      put(path, collection(name, name, QJsonArray{QJsonObject{
+                    {"modId", 9}, {"fileId", 3}, {"archive", "tie.zip"}}}));
+      QFile f(path);
+      CHECK(f.open(QIODevice::ReadWrite));
+      CHECK(f.setFileTime(base, QFileDevice::FileModificationTime));
+    }
+    g.refreshLists();
+    CHECK(g.listOf(9, 3, "x.zip") == "xyz");
+    CHECK(g.listOf(0, 0, "tie.zip") == "xyz");
+  }
   // a collection list another program holds open is skipped, the rest are read
   {
     const QString folder = newFolder();
@@ -356,6 +374,9 @@ void testMoreGroups()
     CHECK(held == INVALID_HANDLE_VALUE || g.listOf(2, 20, "x.zip").isEmpty());
     if (held != INVALID_HANDLE_VALUE) {
       ::CloseHandle(held);
+      g.refreshLists();
+      CHECK(g.listOf(2, 20, "x.zip") == "Held");
+      CHECK(g.listOf(1, 10, "x.zip") == "Open");
     }
   }
 }

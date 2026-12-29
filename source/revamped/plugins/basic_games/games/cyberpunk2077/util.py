@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from PyQt6.QtCore import QCoreApplication, qCritical, qInfo, qWarning
 
@@ -84,3 +85,25 @@ def saved_games_folder() -> str:
 
 def local_app_data_folder() -> str:
     return known_folder("{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}", "%LOCALAPPDATA%")
+
+
+def _profile_flag(profile: Path, key: str) -> bool:
+    """A true/false of the profile's settings.ini, as MO2 writes it."""
+    import configparser
+
+    config = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        config.read_string((profile / "settings.ini").read_bytes().decode("utf-8-sig", "replace"))
+    except (OSError, configparser.Error):
+        return False
+    return config.get("General", key, fallback="false").strip().casefold() == "true"
+
+
+def local_saves(profile: Path) -> bool:
+    """Whether the profile keeps its own saves."""
+    return _profile_flag(profile, "LocalSaves")
+
+
+def local_settings(profile: Path) -> bool:
+    """Whether the profile keeps its own game settings (UserSettings.json)."""
+    return _profile_flag(profile, "LocalSettings")

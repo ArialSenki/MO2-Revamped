@@ -57,7 +57,9 @@ to click with a free account. You can start anyway and fix them later.
 ### Pause, continue and update
 
 - **Pause**, **Continue** and **Retry failed** work at any time. Per file,
-  **Mark as done** and **Skip** help when a file can't be downloaded.
+  **Mark as done** and **Skip** help when a file can't be downloaded. Pausing
+  while a mod unpacks stops it; **Continue** installs it again from its
+  download.
 - Progress is saved in the instance's `collections` folder. An unfinished
   collection is offered again on the next start: **Continue**, **Not now** or
   **Don't ask again**.
