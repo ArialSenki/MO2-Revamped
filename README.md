@@ -21,6 +21,8 @@ Manage mods for several games from one installation. Try a new load order in a s
 - Find a conflict by double-clicking its row. Keep saved category filters when you switch languages or reorder categories.
 - Turn on **All mods** or **Add to list** under **Settings → Appearance → Toolbar and panels**. Both menus start hidden.
 
+I’ll follow up with security-focused patches and document each fix in the changelog.
+
 [Full changelog](CHANGELOG.md) · [Installation and recovery](docs/user-guide/installing-and-updating.md) · [What we tested](docs/RELEASE-AUDIT.md)
 
 ## Games

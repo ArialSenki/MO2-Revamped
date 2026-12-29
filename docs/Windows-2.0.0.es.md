@@ -26,6 +26,10 @@ Si gestionas varios juegos, ahora puedes registrar los enlaces de Nexus para cad
 - Los textos y las rutas largas se ajustan mejor en ventanas pequeñas. Al seleccionar un campo, el texto mantiene su alineación. Las marcas y los separadores de menú se ven mejor con distintas escalas. El instalador respeta la configuración de animaciones de Windows.
 - Al cambiar la búsqueda en la guía, verás un tema que coincida con la nueva consulta. Los textos de búsqueda y varios menús en español son más claros. Revisa los informes de diagnóstico antes de compartirlos.
 
+## Próximas actualizaciones
+
+Publicaré parches centrados en la seguridad y detallaré cada corrección en el historial de cambios.
+
 ## Instalar, actualizar o volver atrás
 
 1. Necesitas Windows 10 desde la versión 1809 o Windows 11, en x64. Guarda una copia de perfiles, mods, descargas, partidas y archivos personalizados. Cierra MO2.

@@ -26,6 +26,10 @@ If you manage several games, you can register Nexus links for each one without l
 - Long paths and labels fit better in smaller windows. Focusing a text field keeps its text aligned. Menu marks and separators render more consistently at different scales. Setup respects the Windows animation setting.
 - The guide shows another matching topic when you change a search. Spanish menu and search labels are clearer. Review diagnostic files before sharing them.
 
+## What’s next
+
+I’ll follow up with security-focused patches and document each fix in the changelog.
+
 ## Install, update or go back
 
 1. Use Windows 10 version 1809 or later, or Windows 11, on x64. Back up profiles, mods, downloads, saves and custom files. Close MO2.

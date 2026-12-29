@@ -13,6 +13,8 @@ Gestiona los mods de varios juegos desde una sola instalación. Prueba otro orde
 - El doble clic abre el conflicto de la fila seleccionada. Los filtros guardados reconocen tus categorías aunque las reordenes o cambies de idioma.
 - En **Ajustes → Apariencia → Barra de herramientas y paneles** puedes activar **Todos los mods** y **Añadir a la lista** por separado. Ambos vienen ocultos.
 
+Publicaré parches centrados en la seguridad y detallaré cada corrección en el historial de cambios.
+
 ## Instalar o actualizar en Windows
 
 Necesitas Windows 10 desde la versión 1809 o Windows 11, de 64 bits. Consulta las [ediciones compatibles de cada juego](docs/user-guide/es/juegos.md).
