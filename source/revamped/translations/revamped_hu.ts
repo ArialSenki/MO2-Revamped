@@ -9336,7 +9336,7 @@ Mégis elindítja?</translation>
       <translation>Ez a fájl archívumban van, vagy nincs hozzárendelt előnézeti kezelője</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Összes &amp;kibontása</translation>
     </message>
     <message>
@@ -13633,7 +13633,7 @@ A törlésük az ezen példányok fájljait is eltávolítja. Mégis törli?</tr
     </message>
     <message>
       <source>M&amp;edium icons</source>
-      <translation>&amp;Közepes ikonok</translation>
+      <translation>Köze&amp;pes ikonok</translation>
     </message>
     <message>
       <source>Status &amp;bar</source>
@@ -13864,8 +13864,8 @@ Hiba: %1</translation>
       <translation>Megnyitja az MO2 Revamped hibakövetőjét a GitHubon.</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>A naplókat és verziókat tartalmazó jelentés előnézete a személyes adatai nélkül, majd mentés vagy másolás.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Nézze meg a naplókat és a verziókat, mentse a ZIP-fájlt, vagy másolja ki az összefoglalót. Megosztás előtt ellenőrizze, hogy van-e személyes adat az egyes fájlokban.</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -17669,6 +17669,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Válasszon egy mentett pluginbetöltési sorrendet, és helyezze a Lomtárba.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Rendezze a listát prioritás szerint, majd válasszon ki egy modot vagy elválasztót.</translation>
+    </message>
   </context>
   <context>
     <name>ModListPrimaryCategoryMenu</name>
@@ -17735,6 +17739,10 @@ Adja meg a nevet:</translation>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>A modlista megváltozott. Válaszd ki újra a célhelyet.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Visszaállítás visszavonása</translation>
@@ -23439,6 +23447,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Újraindíthatja a Mod Organizert rendszergazdaként, és megpróbálhatja újra elindítani a programot.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Az eszköztár menüi</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -24835,8 +24847,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. Ha valami elromlik</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>A parancssávon lévő csengő listázza az MO2 által talált problémákat. Készítsen hibajelentést, hogy a naplókat a személyes adatai nélkül oszthassa meg.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>A parancssávon lévő csengő jelzi az MO2 által észlelt problémákat. Készítsen hibajelentést. Megosztás előtt ellenőrizze, hogy van-e személyes adat az egyes fájlokban.</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -25315,8 +25327,8 @@ p, li { white-space: pre-wrap; }
       <translation>Ha valami elromlik.</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>A &lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Hibajelentés készítése&lt;/b&gt; a naplókat és verziókat tartalmazó jelentést mutat a felhasználóneve, gépneve, e-mail-címe és Nexus-kulcsai nélkül. Mentse ZIP-ként, vagy másolja az összegzését.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Hibajelentés készítése&lt;/b&gt;&lt;br&gt;Nézze meg a naplókat és a verziókat, mentse a ZIP-fájlt, vagy másolja ki az összefoglalót. Megosztás előtt ellenőrizze, hogy van-e személyes adat az egyes fájlokban.</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -25647,8 +25659,8 @@ p, li { white-space: pre-wrap; }
       <translation>Pluginek, archívumok, a játék fájljai úgy, ahogy a játék látja (Data), mentések és letöltések. A plugin vagy archívum nélküli játékoknál ezek a lapok nem jelennek meg.</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>Az MO2 naplója. Az itteni hibák és figyelmeztetések segítenek megtalálni a problémát; a … menü Hibajelentés készítése parancsa a személyes adatai nélkül menti őket.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Az MO2 naplójában szereplő hibák és figyelmeztetések segítenek megtalálni az okot. A … menüben válassza a „Hibajelentés készítése” lehetőséget. Megosztás előtt ellenőrizze, hogy van-e személyes adat az egyes fájlokban.</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -27613,16 +27625,16 @@ Ha az MO2 Revamped védett mappában, például a Program Files alatt van telep�
       <translation>Profilmentések</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Az aktív MO2-profilhoz mentett karakterek.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>A kiválasztott MO2-profilhoz mentett karakterek.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Az aktív MO2-profilban mentési fájlokkal rendelkező karakterek. Válasszon egyet a fájljainak megtekintéséhez.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>A kiválasztott MO2-profilban mentési fájlokkal rendelkező karakterek. Válasszon egyet a fájljainak megtekintéséhez.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>A kiválasztott karakterhez tartozó fájlok az aktív MO2-profilban.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>A kiválasztott karakterhez tartozó fájlok a kiválasztott MO2-profilban.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

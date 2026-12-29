@@ -11,6 +11,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QLabel>
+#include <QMovie>
 #include <QPluginLoader>
 #include <QRegularExpression>
 #include <QTimer>
@@ -163,6 +164,7 @@ struct DriveDialog {
   QString failure;
   bool nested;
   bool wizard;
+  bool animated = false;
   bool inspected = false;
   int ticks = 0;
 
@@ -187,16 +189,31 @@ struct DriveDialog {
         bool preview = false;
         for (auto* label : dialog->findChildren<QLabel*>()) {
           if (!label->inherits("ScaleLabel") || !label->isVisible()) continue;
-          auto pixmap = label->pixmap();
-          check(!pixmap.isNull(), "empty preview");
-          logLine(QString("ScaleLabel visible %1x%2").arg(pixmap.width()).arg(pixmap.height()));
+          if (animated) {
+            auto* movie = label->movie();
+            check(movie && movie->state() == QMovie::Running, "preview is not playing");
+            if (movie->currentFrameNumber() < 1) {
+              check(ticks < 60, "preview never reached the second GIF frame");
+              return;
+            }
+            logLine("second GIF frame: " + movie->fileName());
+          } else {
+            auto pixmap = label->pixmap();
+            check(!pixmap.isNull(), "empty preview");
+            logLine(QString("ScaleLabel visible %1x%2").arg(pixmap.width()).arg(pixmap.height()));
+          }
           preview = true;
         }
-        check(preview == nested, "preview visibility mismatch");
+        check(preview == (nested || animated), "preview visibility mismatch");
         inspected = true;
       }
       auto action = actions.takeFirst();
       for (auto* b : dialog->findChildren<QAbstractButton*>()) {
+        if (action == "NoBack" && b->isVisible() && b->text() == "Back") {
+          check(!b->isEnabled(), "Back enabled on the first visible step");
+          logLine("Back disabled on first visible step");
+          return;
+        }
         if (!b->isVisible() || !b->isEnabled() || b->text() != action) continue;
         logLine("Qt click " + action);
         const bool choice = b->objectName() == "choice";
@@ -267,7 +284,8 @@ static void exercise(IPluginInstallerSimple& plugin, Organizer& org, QString arc
   GuessedValue<QString> guessed(name, GUESS_USER);
   QString version;
   int id = -1;
-  DriveDialog driver{actions, {}, nested, archive == "Wizard"};
+  const bool animated = archive.startsWith("Animated");
+  DriveDialog driver{actions, {}, nested, archive == "Wizard" || archive == "History", animated};
   QTimer timer;
   QObject::connect(&timer, &QTimer::timeout, [&]{ driver.tick(); });
   timer.start(50);
@@ -275,7 +293,8 @@ static void exercise(IPluginInstallerSimple& plugin, Organizer& org, QString arc
   timer.stop();
   check(driver.failure.isEmpty(), driver.failure);
   check(driver.actions.isEmpty(), "dialog not exercised");
-  check(manager.calls == 1 && manager.extracted.size() == (nested ? 3 : 1), "extraction");
+  const int expectedFiles = nested ? 3 : (animated ? 2 : 1);
+  check(manager.calls == 1 && manager.extracted.size() == expectedFiles, "extraction");
   check(result == (cancel ? IPluginInstaller::RESULT_CANCELED : IPluginInstaller::RESULT_SUCCESS),
         "unexpected result: " + QString::number(static_cast<int>(result)));
   check(org.lookups == lookups + (cancel ? 0 : 1), "unexpected settings lookups");
@@ -337,11 +356,16 @@ int main(int argc, char** argv) {
       failedExtractions(*plugin, organizer);
       exercise(*plugin, organizer, "FomodRoot", "FomodRoot", {"Install"});
       exercise(*plugin, organizer, "FomodNested", "FomodNested", {"Install"});
+      exercise(*plugin, organizer, "AnimatedLower", "AnimatedLower", {"Cancel"}, true);
+      exercise(*plugin, organizer, "AnimatedUpper", "AnimatedUpper", {"Cancel"}, true);
     } else {
       exercise(*plugin, organizer, "Wizard", "Navigation Cancel",
                {"Blue", "Next", "Gold", "Cancel"}, true);
       exercise(*plugin, organizer, "Wizard", "Navigation Finish",
                {"Blue", "Next", "Gold", "Back", "Red", "Next", "Silver", "Install"});
+      exercise(*plugin, organizer, "History", "History Finish",
+               {"NoBack", "Blue", "Next", "Gold", "Back", "NoBack", "Red",
+                "Next", "Silver", "Install"});
     }
     check(privateDesktop(), "private desktop changed");
     logLine("PASS " + suite);

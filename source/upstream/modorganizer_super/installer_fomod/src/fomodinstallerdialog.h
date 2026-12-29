@@ -33,6 +33,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStringList>
 
 #include <functional>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -74,6 +75,7 @@ class Condition
 {
 public:
   Condition() {}
+  virtual ~Condition() = default;
   virtual std::pair<bool, QString> test(int maxIndex,
                                         const IConditionTester* tester) const = 0;
 
@@ -141,7 +143,8 @@ public:
     return tester->testCondition(maxIndex, this);
   }
   ConditionOperator m_Operator;
-  std::vector<Condition*> m_Conditions;
+  // Qt page properties and plugin types copy these trees by value.
+  std::vector<std::shared_ptr<const Condition>> m_Conditions;
 };
 Q_DECLARE_METATYPE(SubCondition)
 

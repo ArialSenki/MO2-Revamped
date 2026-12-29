@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -23,6 +24,13 @@ TOOLS = os.environ.get("PYCOV_TOOLS", r"D:\mo2build\pytools\coverage")
 OUT = Path(os.environ.get("PYCOV_OUT", r"D:\mo2build\pycov"))
 SUITES = ["basic_games", "bg3", "cyberpunk2077", "eldenring", "stardewvalley", "valheim", "witcher3", "revamped_ui", "dds"]
 STABILITY = sorted((HERE / "stability").glob("test_*.py"))
+FOLDERS = (
+    "source/revamped/plugins",
+    "source/mo2-python-plugins",
+    "source/revamped/installer",
+    "source/revamped/branding",
+)
+OMIT = {"vendor", "lib", "__pycache__", "me3_compat", "tests"}
 
 RC = """[run]
 data_file = {out}/.coverage
@@ -57,88 +65,114 @@ mo =
 """
 
 
-def main() -> int:
-    OUT.mkdir(parents=True, exist_ok=True)
-    for old in OUT.glob(".coverage*"):
-        old.unlink()
-    rc = OUT / "rc"
-    rc.write_text(RC.format(out=OUT.as_posix(), repo=REPO.as_posix()), encoding="utf-8")
-    env = dict(os.environ, PYTHONPATH=TOOLS)
-    base = [sys.executable, "-m", "coverage"]
-    chosen = sys.argv[1:] or SUITES + ["stability"]
+def inventory(repo: Path) -> set[Path]:
+    """Include every in-scope source file, even when no suite imports it."""
+    def failed(exc: OSError) -> None:
+        raise exc
+
+    files = set()
+    for folder in FOLDERS:
+        root = repo / folder
+        for parent, dirs, names in os.walk(root, onerror=failed):
+            dirs[:] = [d for d in dirs if d not in OMIT]
+            files.update((Path(parent) / name).resolve() for name in names if name.endswith(".py"))
+    return files
+
+
+def percentage(hit: int, total: int) -> str:
+    value = f"{100 * hit / total:.1f}%"
+    return "<100%" if hit < total and value == "100.0%" else value
+
+
+def report(cov, repo: Path) -> str:
+    files = inventory(repo)
+    seen = {Path(f).resolve() for f in cov.get_data().measured_files()}
+    if not seen:
+        raise ValueError("No measured files")
+    if seen - files:
+        raise ValueError(f"Unmapped coverage file: {min(seen - files)}")
+    rows = ["Stmts    Miss    File    Missing lines"]
+    total = hit = never = 0
+    for path in sorted(files):
+        try:
+            _, statements, _, missing, detail = cov.analysis2(str(path))
+        except Exception as exc:
+            raise ValueError(f"Cannot measure {path}: {exc}") from exc
+        count = len(statements)
+        total += count
+        if path in seen:
+            missed = len(missing)
+            hit += count - missed
+        else:
+            never += count
+            missed = count
+            detail = "never imported"
+        rows.append(f"{count:5}   {missed:5}    {path.relative_to(repo)}    {detail}".rstrip())
+    imported = total - never
+    if not imported:
+        raise ValueError("No measured statements")
+    rows.extend([
+        f"FILES: {len(seen)} imported, {len(files) - len(seen)} never imported, {len(files)} total",
+        f"NEVER IMPORTED: {never} statements",
+        f"IMPORTED: {hit}/{imported} = {percentage(hit, imported)}",
+        f"TRUE TOTAL (never-imported files count as uncovered): "
+        f"{hit}/{total} = {percentage(hit, total)}",
+    ])
+    return "\n".join(rows)
+
+
+def measure(folder: Path, chosen: list[str]) -> str:
+    rc = folder / "rc"
+    rc.write_text(RC.format(out=folder.as_posix(), repo=REPO.as_posix()), encoding="utf-8")
+    env = dict(os.environ, PYTHONPATH=TOOLS, PYTHONIOENCODING="utf-8")
+    env.pop("COVERAGE_FILE", None)
+    base = [sys.executable, "-P", "-m", "coverage"]
     for suite in chosen:
         scripts = STABILITY if suite == "stability" else [HERE / suite / "run_tests.py"]
+        if not scripts:
+            raise ValueError(f"Empty suite: {suite}")
         for script in scripts:
             done = subprocess.run(
                 base + ["run", f"--rcfile={rc}", str(script)],
-                env=env, capture_output=True, text=True,
+                env=env, capture_output=True, encoding="utf-8", errors="replace",
             )
-            print(f"{suite}/{script.name}: {'ok' if done.returncode == 0 else 'FAILED'}")
-    subprocess.run(base + ["combine", f"--rcfile={rc}"], env=env, capture_output=True)
-    report = subprocess.run(
-        base + ["report", f"--rcfile={rc}", "--skip-covered", "-m"],
-        env=env, capture_output=True, text=True,
-    )
-    (OUT / "report.txt").write_text(report.stdout, encoding="utf-8")
-    print(report.stdout)
-    never = never_imported(rc, env)
-    print(never)
-    print(true_total(report.stdout, never))
+            if done.returncode:
+                raise RuntimeError(f"{suite}/{script.name} exited {done.returncode}\n"
+                                   f"{done.stdout}{done.stderr}")
+            print(f"{suite}/{script.name}: ok")
+    subprocess.run(base + ["combine", f"--rcfile={rc}", str(folder)], env=env, check=True)
+    sys.path.insert(0, TOOLS)
+    try:
+        from coverage import Coverage
+    finally:
+        sys.path.pop(0)
+    cov = Coverage(config_file=str(rc), data_file=str(folder / ".coverage"))
+    cov.load()
+    return report(cov, REPO)
+
+
+def main() -> int:
+    OUT.mkdir(parents=True, exist_ok=True)
+    dest = OUT / "report.txt"
+    chosen = sys.argv[1:] or SUITES + ["stability"]
+    dest.write_text("INCOMPLETE\n", encoding="utf-8")
+    try:
+        # Never combine stale shards, or delete unrelated files such as .coveragerc.
+        with tempfile.TemporaryDirectory(dir=OUT) as tmp:
+            folder = Path(tmp).resolve()
+            body = measure(folder, chosen)
+            (folder / ".coverage").replace(OUT / ".coverage")
+        (OUT / "rc").write_text(RC.format(out=OUT.resolve().as_posix(), repo=REPO.as_posix()),
+                                encoding="utf-8")
+    except Exception as exc:
+        msg = f"FAILED: {exc}"
+        dest.write_text(msg + "\n", encoding="utf-8")
+        print(msg, file=sys.stderr)
+        return 1
+    text = "SUITES: " + ", ".join(chosen) + "\n" + body
+    dest.write_text(text + "\n", encoding="utf-8")
+    print(text)
     return 0
-
-
-NEVER = """
-import pathlib, sys
-from coverage import Coverage
-rc, repo = sys.argv[1:3]
-cov = Coverage(config_file=rc)
-cov.load()
-seen = {pathlib.Path(f).resolve() for f in cov.get_data().measured_files()}
-total = missing = 0
-for folder in (
-    "source/revamped/plugins",
-    "source/mo2-python-plugins",
-    "source/revamped/installer",
-    "source/revamped/branding",
-):
-    for path in sorted(pathlib.Path(repo, folder).rglob("*.py")):
-        parts = set(path.parts)
-        if parts & {"vendor", "lib", "__pycache__", "me3_compat", "tests"} or path.resolve() in seen:
-            continue
-        try:
-            _, statements, _, miss, _ = cov.analysis2(str(path))
-        except Exception:
-            continue
-        total += len(statements)
-        missing += len(miss)
-        print(f"{path.relative_to(repo)}: {len(statements)} statements, never imported")
-print(f"NEVER IMPORTED: {total} statements")
-"""
-
-
-def never_imported(rc: Path, env: dict) -> str:
-    """The files no suite imports, which the report does not list."""
-    done = subprocess.run(
-        [sys.executable, "-c", NEVER, str(rc), str(REPO)], env=env, capture_output=True, text=True
-    )
-    return done.stdout + done.stderr
-
-
-def true_total(report: str, never: str) -> str:
-    """The percentage over every file measured, imported or not."""
-    import re
-
-    row = re.search(r"^TOTAL\s+(\d+)\s+(\d+)", report, re.M)
-    skipped = re.search(r"NEVER IMPORTED: (\d+) statements", never)
-    if not row or not skipped:
-        return "TRUE TOTAL: unavailable"
-    stmts, miss, extra = int(row[1]), int(row[2]), int(skipped[1])
-    done = stmts - miss
-    return (
-        f"IMPORTED: {done}/{stmts} = {100 * done / stmts:.1f}%\n"
-        f"TRUE TOTAL (never-imported files count as uncovered): "
-        f"{done}/{stmts + extra} = {100 * done / (stmts + extra):.1f}%"
-    )
 
 
 if __name__ == "__main__":

@@ -233,7 +233,7 @@ void DownloadGroups::setCategory(const QStringList& fileNames, const QString& ca
   for (const QString& name : fileNames) {
     const QString key = nameKey(name);
     if (category.isEmpty()) {
-      any |= m_assigned.remove(key) > 0;
+      any |= m_assigned.remove(key);
     } else if (m_assigned.value(key) != category) {
       m_assigned.insert(key, category);
       any = true;
@@ -247,7 +247,7 @@ void DownloadGroups::setCategory(const QStringList& fileNames, const QString& ca
 
 void DownloadGroups::forget(const QString& fileName)
 {
-  if (m_assigned.remove(nameKey(fileName)) > 0) {
+  if (m_assigned.remove(nameKey(fileName))) {
     markDirty();
   }
 }
@@ -288,7 +288,7 @@ void DownloadGroups::refreshLists()
       files.insert(fi.absoluteFilePath(), fi.lastModified());
     }
   }
-  // read again only when a collection was saved since
+  // Retry collections that could not be opened on the previous refresh.
   if (files == m_listFiles) {
     return;
   }
@@ -299,11 +299,16 @@ void DownloadGroups::refreshLists()
   // oldest first: a file in two collections ends up in the newest
   QList<QString> paths = files.keys();
   std::sort(paths.begin(), paths.end(), [&](const QString& a, const QString& b) {
-    return files.value(a) < files.value(b);
+    // Timestamps can match after a batch import. Break ties by path so
+    // the same download stays in the same group after restarting.
+    const auto left = files.value(a);
+    const auto right = files.value(b);
+    return left == right ? a < b : left < right;
   });
   for (const QString& path : paths) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
+      m_listFiles.remove(path);
       continue;
     }
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();

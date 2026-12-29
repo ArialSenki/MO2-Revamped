@@ -404,6 +404,12 @@ public:
   bool aboutToChange = true;
   bool removeThrows  = false;
 
+  void resetRows()
+  {
+    beginResetModel();
+    endResetModel();
+  }
+
   static QString list(const QModelIndexList& indices)
   {
     QStringList result;
@@ -836,12 +842,16 @@ public:
   static QString getOpenFileName(const QString&, QWidget*, const QString&,
                                  const QString&, const QString&) { return next.value(0); }
   static inline QString filter;
+  static inline std::function<void()> whilePicking;
 
   static QStringList getOpenFileNames(const QString&, QWidget*, const QString&,
                                       const QString&, const QString& f, const QSize&,
                                       bool)
   {
     filter = f;
+    if (whilePicking) {
+      whilePicking();
+    }
     return next;
   }
 };

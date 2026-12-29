@@ -819,6 +819,65 @@ void categoryOddities()
 
 // ---- no selection
 
+void toolbarMenus()
+{
+  Rig r;
+  QMenu menu;
+  ModListContextMenu::populateAllModsMenu(&menu, r.view.get());
+  CHECK(Rig::entries(menu) == N({"Install mod...", "Check for updates",
+                                 "Auto assign categories"}));
+  calls.clear();
+  for (auto* a : menu.actions()) {
+    a->trigger();
+  }
+  CHECK(calls == N({"installMod ", "checkAll", "assignCategories"}));
+  const auto show = [&](const QStringList& rows) {
+    r.select(rows);
+    ModListContextMenu::populateAddToListMenu(&menu, r.view.get());
+    return Rig::entries(menu);
+  };
+  const auto blocked = [&](const QStringList& rows) {
+    const auto names = show(rows);
+    return names == N{"Sort by priority and select one mod or separator."} &&
+           !menu.actions().front()->isEnabled();
+  };
+  CHECK(blocked({}));
+  CHECK(blocked({"A1", "B1"}));
+  CHECK(blocked({"Overwrite"}));
+  CHECK(blocked({"B1_backup"}));
+  r.core.list.headings.insert(r.index("A2").row());
+  CHECK(blocked({"A2"}));
+  r.core.list.headings.clear();
+  r.view->m_sortColumn = -1;
+  CHECK(blocked({"A1"}));
+  r.view->m_sortColumn = ModList::COL_PRIORITY;
+  CHECK(show({"A1"}) == N({"Install mod above…", "Create empty mod above",
+                           "Create separator above"}));
+  calls.clear();
+  for (auto* a : menu.actions()) {
+    a->trigger();
+  }
+  CHECK(calls == N({"installMod A1", "createEmptyMod A1", "createSeparator A1"}));
+  calls.clear();
+  r.select({"B1"});
+  for (auto* a : menu.actions()) {
+    a->trigger();
+  }
+  CHECK(calls.isEmpty());
+  r.select({"A1"});
+  r.view->m_sortOrder = Qt::DescendingOrder;
+  menu.actions().front()->trigger();
+  CHECK(calls.isEmpty());
+  CHECK(show({"B1"}) == N({"Install mod below…", "Create empty mod below",
+                           "Create separator above"}));
+  CHECK(show({"SepA"}) == N({"Install mod inside…", "Create empty mod inside",
+                             "Create separator above"}));
+  // The row number survived, but a refresh put a different mod there.
+  std::swap(ModInfo::all[0], ModInfo::all[1]);
+  menu.actions().front()->trigger();
+  CHECK(calls.isEmpty());
+}
+
 void nothingSelected()
 {
   Rig r;
@@ -846,6 +905,7 @@ int main(int argc, char** argv)
       {"folders", folders},       {"separators", separators}, {"others", others},
       {"wholeList", wholeList},   {"categories", categories},
       {"nothingSelected", nothingSelected},
+      {"toolbarMenus", toolbarMenus},
       {"nextToAMod", nextToAMod},
       {"expandableRows", expandableRows},
       {"headingSelected", headingSelected},

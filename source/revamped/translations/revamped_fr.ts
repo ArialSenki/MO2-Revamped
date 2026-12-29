@@ -8527,8 +8527,8 @@ Si cela se reproduit, joignez ce fichier (et le mo_interface.log du dossier logs
       <translation>Ouvrir le dossier</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Affiche un rapport avec les journaux et les versions, sans vos données privées ; vous pouvez ensuite l&apos;enregistrer ou le copier.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Consultez les journaux et les versions, enregistrez le ZIP ou copiez le résumé. Avant de partager le rapport, recherchez les données privées dans chaque fichier.</translation>
     </message>
     <message>
       <source>MO2 Revamped guide</source>
@@ -10159,11 +10159,11 @@ p, li { white-space: pre-wrap; }
     </message>
     <message>
       <source>Enable all matching mods</source>
-      <translation>Activer tous les mods non filtrés</translation>
+      <translation>Activer tous les mods correspondant au filtre</translation>
     </message>
     <message>
       <source>Disable all matching mods</source>
-      <translation>Désactiver tous les mods non filtrés</translation>
+      <translation>Désactiver tous les mods correspondant au filtre</translation>
     </message>
     <message>
       <source>Choose a saved mod list backup and send it to the Recycle Bin.</source>
@@ -10173,9 +10173,17 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Choisir un ordre de chargement des plugins enregistré et l’envoyer à la Corbeille.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Triez par priorité et sélectionnez un seul mod ou séparateur.</translation>
+    </message>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>La liste des mods a changé. Sélectionnez à nouveau la destination.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Annuler la réinitialisation</translation>
@@ -13895,6 +13903,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Vous pouvez redémarrer Mod Organizer en tant qu&apos;administrateur et essayer de relancer le programme.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Menus de la barre d&apos;outils</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -15213,16 +15225,16 @@ les téléchargements, la recherche de mises à jour et les informations sur les
       <translation>Sauvegardes du profil</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Personnages sauvegardés pour le profil MO2 actif.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Personnages sauvegardés pour le profil MO2 sélectionné.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Personnages ayant des sauvegardes dans le profil MO2 actif. Sélectionnez-en un pour voir ses fichiers.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Personnages ayant des sauvegardes dans le profil MO2 sélectionné. Sélectionnez-en un pour voir ses fichiers.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Fichiers associés au personnage sélectionné dans le profil MO2 actif.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Fichiers associés au personnage sélectionné dans le profil MO2 sélectionné.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>
@@ -15467,7 +15479,7 @@ Le lancer quand même ?</translation>
       <translation>&amp;Afficher</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Tout &amp;développer</translation>
     </message>
     <message>
@@ -21184,8 +21196,8 @@ Si MO2 Revamped est installé dans un dossier protégé comme Program Files, lan
       <translation>Créer un rapport de bug</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Créer un rapport de bug&lt;/b&gt; montre un rapport avec les journaux et les versions, sans votre nom d&apos;utilisateur, le nom du PC, votre e-mail ni vos clés Nexus. Enregistrez-le en ZIP ou copiez son résumé.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Créer un rapport de bug&lt;/b&gt;&lt;br&gt;Consultez les journaux et les versions, enregistrez le ZIP ou copiez le résumé. Avant de partager le rapport, recherchez les données privées dans chaque fichier.</translation>
     </message>
     <message>
       <source>Report a problem</source>
@@ -21260,8 +21272,8 @@ Si MO2 Revamped est installé dans un dossier protégé comme Program Files, lan
       <translation>Plugins, archives, les fichiers du jeu tels que le jeu les voit (Données), sauvegardes et téléchargements. Les jeux sans plugins ni archives n'affichent pas ces onglets.</translation>
     </message>
     <message>
-      <source>MO2's log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>Le journal de MO2. Ses erreurs et avertissements aident à trouver un problème ; Créer un rapport de bug, dans le menu …, les enregistre sans vos données privées.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Les erreurs et les avertissements du journal de MO2 vous aident à trouver la cause. Dans le menu …, choisissez « Créer un rapport de bug ». Avant de partager le rapport, recherchez les données privées dans chaque fichier.</translation>
     </message>
     <message>
       <source>Open this page</source>
@@ -21352,8 +21364,8 @@ Si MO2 Revamped est installé dans un dossier protégé comme Program Files, lan
       <translation>6. Si quelque chose ne va pas</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>La cloche de la barre de commandes liste les problèmes trouvés par MO2. Créez un rapport de bug pour partager les journaux sans vos données privées.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>La cloche de la barre de commandes affiche les problèmes détectés par MO2. Créez un rapport de bug. Avant de partager le rapport, recherchez les données privées dans chaque fichier.</translation>
     </message>
     <message>
       <source>Wabbajack lists</source>

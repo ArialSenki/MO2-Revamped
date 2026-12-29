@@ -1307,9 +1307,9 @@ QWidget* CategoriesDialog::createFluentDetails()
   head->addWidget(glyph, 0, Qt::AlignVCenter);
   auto* names = new QVBoxLayout;
   names->setSpacing(2);
-  m_fluentName = new QLabel(card);
+  m_fluentName = new FluentPanels::ElidedLabel(card);
   m_fluentName->setObjectName(QStringLiteral("instanceDetailName"));
-  m_fluentCaption = new QLabel(card);
+  m_fluentCaption = new FluentPanels::ElidedLabel(card);
   m_fluentCaption->setObjectName(QStringLiteral("instanceDetailCaption"));
   names->addWidget(m_fluentName);
   names->addWidget(m_fluentCaption);
@@ -1398,10 +1398,16 @@ QWidget* CategoriesDialog::createFluentDetails()
   m_fluentNexusPicker->setObjectName(QStringLiteral("categoryNexusPicker"));
   m_fluentNexusPicker->setAccessibleName(tr("Add a Nexus category"));
   m_fluentNexusPicker->setMaxVisibleItems(16);
-  FluentPanels::addEditRow(
+  auto* pickerRow = FluentPanels::addEditRow(
       m_fluentDetailRows, 0xE710, tr("Add a Nexus category"),
       tr("Mods from Nexus in that category get this one when they are installed"),
       {m_fluentNexusPicker});
+  // Allow the title to wrap and the field to shrink in the narrow details card.
+  m_fluentNexusPicker->setMinimumWidth(180);
+  m_fluentNexusPicker->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  if (auto* title = pickerRow->findChild<QLabel*>(QStringLiteral("fluentSettingTitle"))) {
+    title->setWordWrap(true);
+  }
   connect(m_fluentNexusPicker, &QComboBox::activated, this, [this](int index) {
     const int nexusID = m_fluentNexusPicker->itemData(index).toInt();
     const int row     = rowForID(selectedID());
@@ -1610,9 +1616,11 @@ void CategoriesDialog::refreshFluentDetails()
   m_fluentEmpty->setVisible(!has);
   m_fluentAddSub->setEnabled(has);
   m_fluentRemove->setEnabled(has);
+  auto* heading = static_cast<FluentPanels::ElidedLabel*>(m_fluentName);
+  auto* caption = static_cast<FluentPanels::ElidedLabel*>(m_fluentCaption);
   if (!has) {
-    m_fluentName->setText(tr("No category selected"));
-    m_fluentCaption->setText(tr("Add one, or pick one in the list"));
+    heading->setFullText(tr("No category selected"));
+    caption->setFullText(tr("Add one, or pick one in the list"));
     return;
   }
 
@@ -1623,9 +1631,9 @@ void CategoriesDialog::refreshFluentDetails()
                                  ? table->item(parentRow, 1)->text()
                                  : QString();
 
-  m_fluentName->setText(name.isEmpty() ? tr("(no name)") : name);
-  m_fluentCaption->setText(parentName.isEmpty() ? tr("Top-level category")
-                                                : tr("Inside %1").arg(parentName));
+  heading->setFullText(name.isEmpty() ? tr("(no name)") : name);
+  caption->setFullText(parentName.isEmpty() ? tr("Top-level category")
+                                             : tr("Inside %1").arg(parentName));
   if (m_fluentNameEdit->text() != name) {
     m_fluentNameEdit->setText(name);
   }
@@ -1663,8 +1671,10 @@ void CategoriesDialog::refreshFluentDetails()
   m_fluentParent->addItem(tr("Nothing (top level)"), 0);
   for (const auto& [choiceName, choiceID] : choices) {
     m_fluentParent->addItem(choiceName, choiceID);
+    m_fluentParent->setItemData(m_fluentParent->count() - 1, choiceName, Qt::ToolTipRole);
   }
   m_fluentParent->setCurrentIndex(std::max(0, m_fluentParent->findData(parent)));
+  m_fluentParent->setToolTip(m_fluentParent->currentText());
   m_fluentParent->blockSignals(false);
 
   // one row per Nexus category, with a button that takes it off
@@ -1687,6 +1697,11 @@ void CategoriesDialog::refreshFluentDetails()
     auto detail = FluentPanels::addDetailRow(
         m_fluentMappings, 0xE774, shownNexusName(mapping.at(0).toString().trimmed()),
         tr("Take this Nexus category off"), 0xE711);
+    if (auto* title = detail.frame->findChild<QLabel*>(QStringLiteral("fluentSettingTitle"))) {
+      title->setTextFormat(Qt::PlainText);
+      title->setWordWrap(true);
+      title->setToolTip(title->text());
+    }
     detail.value->setFullText(tr("Nexus ID %1").arg(nexusID));
     detail.action->setEnabled(mappingsOn);
     connect(detail.action, &QToolButton::clicked, this, [this, nexusID] {
@@ -1738,12 +1753,14 @@ void CategoriesDialog::refreshFluentDetails()
   for (const auto& [nexusName, nexusID] : nexus) {
     const QString owner = owners.value(nexusID);
     const QString shown = shownNexusName(nexusName);
-    m_fluentNexusPicker->addItem(
-        owner.isEmpty() ? shown : tr("%1 (now in %2)").arg(shown, owner), nexusID);
+    const QString label = owner.isEmpty() ? shown : tr("%1 (now in %2)").arg(shown, owner);
+    m_fluentNexusPicker->addItem(label, nexusID);
+    m_fluentNexusPicker->setItemData(m_fluentNexusPicker->count() - 1, label, Qt::ToolTipRole);
     m_fluentNexusPicker->setItemData(m_fluentNexusPicker->count() - 1, nexusName,
                                      Qt::UserRole + 1);
   }
   m_fluentNexusPicker->setCurrentIndex(0);
+  m_fluentNexusPicker->setToolTip(m_fluentNexusPicker->currentText());
   m_fluentNexusPicker->setEnabled(mappingsOn && available > 0);
   m_fluentNexusPicker->blockSignals(false);
 }

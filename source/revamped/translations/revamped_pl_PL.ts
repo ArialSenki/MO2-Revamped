@@ -4098,7 +4098,7 @@ Rozmiary są szacunkowe. Jeśli miejsce skończy się w trakcie, pobierania i in
     </message>
     <message>
       <source>Uninstalled…</source>
-      <translation>Odinstalowane…</translation>
+      <translation>Niezainstalowane…</translation>
     </message>
     <message>
       <source>All…</source>
@@ -8658,7 +8658,7 @@ Uruchomić mimo to?</translation>
       <translation>Ten plik znajduje się w archiwum lub nie ma skojarzonej z nim aplikacji podglądu</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Rozwiń &amp;wszystko</translation>
     </message>
     <message>
@@ -8671,7 +8671,7 @@ Uruchomić mimo to?</translation>
     </message>
     <message>
       <source>&amp;Save tree as text…</source>
-      <translation>&amp;Zapisz drzewo jako tekst…</translation>
+      <translation>Z&amp;apisz drzewo jako tekst…</translation>
     </message>
     <message>
       <source>Writes the list of files to a text file</source>
@@ -12243,7 +12243,7 @@ Usunięcie ich usuwa także pliki tych instancji. Usunąć mimo to?</translation
     </message>
     <message>
       <source>Lar&amp;ge icons</source>
-      <translation>Du&amp;że ikony</translation>
+      <translation>&amp;Duże ikony</translation>
     </message>
     <message>
       <source>&amp;Icons only</source>
@@ -12251,7 +12251,7 @@ Usunięcie ich usuwa także pliki tych instancji. Usunąć mimo to?</translation
     </message>
     <message>
       <source>&amp;Text only</source>
-      <translation>&amp;Tylko tekst</translation>
+      <translation>Tylko t&amp;ekst</translation>
     </message>
     <message>
       <source>I&amp;cons and text</source>
@@ -12466,8 +12466,8 @@ Błąd: %1</translation>
       <translation>Otwórz system zgłoszeń MO2 Revamped na GitHubie.</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Wyświetl podgląd raportu z dziennikami i wersjami, bez Twoich danych prywatnych, a następnie zapisz go lub skopiuj.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Przejrzyj dzienniki i wersje, zapisz plik ZIP lub skopiuj podsumowanie. Przed udostępnieniem zgłoszenia sprawdź każdy plik pod kątem prywatnych danych.</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -15852,6 +15852,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Wybierz zapisaną kolejność wczytywania wtyczek i wyślij ją do Kosza.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Posortuj według priorytetu i wybierz jeden mod lub separator.</translation>
+    </message>
   </context>
   <context>
     <name>ModListPrimaryCategoryMenu</name>
@@ -15906,6 +15910,10 @@ Podaj nazwę:</translation>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>Lista modów się zmieniła. Wybierz ponownie miejsce docelowe.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Cofnij resetowanie</translation>
@@ -20669,6 +20677,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Możesz uruchomić ponownie Mod Organizer jako administrator i spróbować jeszcze raz uruchomić program.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Menu paska narzędzi</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -22049,8 +22061,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. Jeśli coś pójdzie nie tak</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>Dzwonek na pasku poleceń wyświetla problemy znalezione przez MO2. Utwórz zgłoszenie błędu, aby udostępnić dzienniki bez swoich danych prywatnych.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>Dzwonek na pasku poleceń pokazuje problemy wykryte przez MO2. Utwórz zgłoszenie błędu. Przed udostępnieniem zgłoszenia sprawdź każdy plik pod kątem prywatnych danych.</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -22529,8 +22541,8 @@ p, li { white-space: pre-wrap; }
       <translation>Gdy coś pójdzie nie tak.</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Utwórz zgłoszenie błędu&lt;/b&gt; pokazuje raport z dziennikami i wersjami, bez Twojej nazwy użytkownika, nazwy komputera, e-maila ani kluczy Nexus. Zapisz go jako ZIP lub skopiuj jego podsumowanie.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Utwórz zgłoszenie błędu&lt;/b&gt;&lt;br&gt;Przejrzyj dzienniki i wersje, zapisz plik ZIP lub skopiuj podsumowanie. Przed udostępnieniem zgłoszenia sprawdź każdy plik pod kątem prywatnych danych.</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -22861,8 +22873,8 @@ p, li { white-space: pre-wrap; }
       <translation>Wtyczki, archiwa, pliki gry tak, jak widzi je gra (Data), zapisy i pobrania. Gry bez wtyczek lub archiwów nie pokazują tych kart.</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>Dziennik MO2. Błędy i ostrzeżenia tutaj pomagają znaleźć problem; Utwórz zgłoszenie błędu w menu … zapisuje je bez Twoich danych prywatnych.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Błędy i ostrzeżenia w dzienniku MO2 pomagają znaleźć przyczynę. W menu … wybierz „Utwórz zgłoszenie błędu”. Przed udostępnieniem zgłoszenia sprawdź każdy plik pod kątem prywatnych danych.</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -24658,16 +24670,16 @@ Jeśli MO2 Revamped jest zainstalowany w chronionym folderze, takim jak Program 
       <translation>Zapisy profilu</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Postacie zapisane dla aktywnego profilu MO2.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Postacie zapisane dla wybranego profilu MO2.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Postacie z plikami zapisu w aktywnym profilu MO2. Wybierz jedną, aby zobaczyć jej pliki.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Postacie z plikami zapisu w wybranym profilu MO2. Wybierz jedną, aby zobaczyć jej pliki.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Pliki powiązane z wybraną postacią w aktywnym profilu MO2.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Pliki powiązane z wybraną postacią w wybranym profilu MO2.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

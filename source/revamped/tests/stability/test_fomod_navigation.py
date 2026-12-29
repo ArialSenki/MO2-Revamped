@@ -1,9 +1,13 @@
 """Regression cases for the navigation verifier. All profiles are synthetic."""
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 
-import fomod_navigation
+# Isolated Python and coverage runs need not have this directory on sys.path.
+spec = importlib.util.spec_from_file_location("fomod_navigation", Path(__file__).with_name("fomod_navigation.py"))
+fomod_navigation = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fomod_navigation)
 
 
 class NavigationVerifier(unittest.TestCase):

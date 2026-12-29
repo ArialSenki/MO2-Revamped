@@ -724,7 +724,7 @@ std::pair<bool, QString>
 FomodInstallerDialog::testCondition(int maxIndex, const SubCondition* condition) const
 {
   ConditionOperator op = condition->m_Operator;
-  for (const Condition* cond : condition->m_Conditions) {
+  for (const auto& cond : condition->m_Conditions) {
     std::pair<bool, QString> conditionMatches = cond->test(maxIndex, this);
     if (!conditionMatches.first)
       qWarning() << conditionMatches.second;
@@ -1500,8 +1500,7 @@ QGroupBox* FomodInstallerDialog::readInstallStep(XmlReader& reader)
   }
 
   if (subcondition.m_Conditions.size() != 0) {
-    // FIXME Is this actually OK? I'm storing a pointer in the property?
-    // Also AFAICS this is subject to memory leaks
+    // The property shares the parsed nodes with copies used by testVisible().
     page->setProperty("conditional", QVariant::fromValue(subcondition));
   }
 
@@ -1574,31 +1573,31 @@ void FomodInstallerDialog::readCompositeDependency(XmlReader& reader,
   while (reader.getNextElement(self)) {
     auto elString = reader.name().toString();
     if (elString == "fileDependency") {
-      conditional.m_Conditions.push_back(
-          new FileCondition(reader.attributes().value("file").toString(),
-                            reader.attributes().value("state").toString()));
+      conditional.m_Conditions.push_back(std::make_shared<FileCondition>(
+          reader.attributes().value("file").toString(),
+          reader.attributes().value("state").toString()));
       reader.finishedElement();
     } else if (elString == "flagDependency") {
-      conditional.m_Conditions.push_back(
-          new ValueCondition(reader.attributes().value("flag").toString(),
-                             reader.attributes().value("value").toString()));
+      conditional.m_Conditions.push_back(std::make_shared<ValueCondition>(
+          reader.attributes().value("flag").toString(),
+          reader.attributes().value("value").toString()));
       reader.finishedElement();
     } else if (elString == "gameDependency") {
-      conditional.m_Conditions.push_back(new VersionCondition(
+      conditional.m_Conditions.push_back(std::make_shared<VersionCondition>(
           VersionCondition::v_Game, reader.attributes().value("version").toString()));
       reader.finishedElement();
     } else if (elString == "fommDependency") {
-      conditional.m_Conditions.push_back(new VersionCondition(
+      conditional.m_Conditions.push_back(std::make_shared<VersionCondition>(
           VersionCondition::v_FOMM, reader.attributes().value("version").toString()));
       reader.finishedElement();
     } else if (elString == "foseDependency") {
-      conditional.m_Conditions.push_back(new VersionCondition(
+      conditional.m_Conditions.push_back(std::make_shared<VersionCondition>(
           VersionCondition::v_FOSE, reader.attributes().value("version").toString()));
       reader.finishedElement();
     } else if (elString == "dependencies") {
-      SubCondition* nested = new SubCondition();
+      auto nested = std::make_shared<SubCondition>();
       readCompositeDependency(reader, *nested);
-      conditional.m_Conditions.push_back(nested);
+      conditional.m_Conditions.push_back(std::move(nested));
     } else {
       reader.unexpected();
     }
@@ -1713,6 +1712,8 @@ void FomodInstallerDialog::parseModuleConfig(XmlReader& reader)
       activateCurrentPage();
       break;
     }
+    // Keep the visibility cache indexed by the XML step, including leading skips.
+    m_PageVisible.push_back(false);
     ++index;
   }
   // No pages are visible? Go to a small install
@@ -2354,22 +2355,21 @@ void FomodInstallerDialog::addPresetProblem(const QString& problem)
 
 void FomodInstallerDialog::on_prevBtn_clicked()
 {
-  // FIXME this will go wrong if the first page isn't visible
-  if (ui->stepsStack->currentIndex() != 0) {
-    int previousIndex = 0;
-    QVariant temp     = ui->stepsStack->currentWidget()->property("previous");
-    if (temp.isValid()) {
-      previousIndex = temp.toInt();
-    } else {
-      previousIndex = ui->stepsStack->currentIndex() - 1;
-    }
-    ui->stepsStack->setCurrentIndex(previousIndex);
-    m_PageVisible.resize(previousIndex);
-    ui->nextBtn->setText(QCoreApplication::translate("RevampedFomod", "Next"));
+  // Only nextPage() records a predecessor. The first visible step may not be 0.
+  const auto* current = ui->stepsStack->currentWidget();
+  if (!current) {
+    return;
   }
-  if (ui->stepsStack->currentIndex() == 0) {
-    ui->prevBtn->setEnabled(false);
+  const QVariant previous = current->property("previous");
+  if (!previous.isValid()) {
+    return;
   }
+  const int previousIndex = previous.toInt();
+  ui->stepsStack->setCurrentIndex(previousIndex);
+  m_PageVisible.resize(previousIndex);
+  ui->nextBtn->setText(QCoreApplication::translate("RevampedFomod", "Next"));
+  ui->prevBtn->setEnabled(
+      ui->stepsStack->currentWidget()->property("previous").isValid());
   activateCurrentPage();
 }
 

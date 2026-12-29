@@ -1703,6 +1703,13 @@ inline bool keepsNxmHandler = false;
 inline bool skipsNxmRegistration(const QString&) { return keepsNxmHandler; }
 }  // namespace Nolvus
 
+class ModListContextMenu
+{
+public:
+  static void populateAllModsMenu(QMenu*, ModListView*) { mw::note("all mods menu"); }
+  static void populateAddToListMenu(QMenu*, ModListView*) { mw::note("add to list menu"); }
+};
+
 class ModListGlobalContextMenu : public QMenu
 {
   Q_OBJECT

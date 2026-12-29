@@ -1,8 +1,7 @@
-#include "../../revamped/safeinput.h"
+#include "downloadlink.h"
 #include "handlerwindow.h"
 #include "handlerstorage.h"
 #include "chromeprotocol.h"
-#include <nxmurl.h>
 #include <utility.h>
 #include <QApplication>
 #include <QMessageBox>
@@ -362,7 +361,9 @@ int main(int argc, char *argv[])
 
     const bool registration = args.size() == 4 &&
         (args[1] == "reg" || args[1] == "forcereg");
-    const bool download = args.size() == 2 && Revamped::downloadLink(args[1]);
+    const QString downloadGame =
+        args.size() == 2 ? NxmHandler::gameForDownloadLink(args[1]) : QString{};
+    const bool download = !downloadGame.isEmpty();
     if (args.size() != 1 && !registration && !download)
       return 1;
 
@@ -398,8 +399,10 @@ int main(int argc, char *argv[])
     if (args.count() > 1) {
       if ((args.at(1) == "reg") || (args.at(1) == "forcereg")) {
         if (args.count() == 4) {
-          storage->registerHandler(args.at(2).split(",", Qt::SkipEmptyParts), QDir::toNativeSeparators(args.at(3)), "", true, forceReg);
-          storage->saveStore();
+          if (!storage->registerInstance(args.at(2).split(",", Qt::SkipEmptyParts),
+                                         QDir::toNativeSeparators(args.at(3)))) {
+            return 1;
+          }
           if (forceReg) {
             applyChromeFix();
           }
@@ -408,8 +411,7 @@ int main(int argc, char *argv[])
           QMessageBox::critical(nullptr, QCoreApplication::translate("NxmHandler", "Error"), QCoreApplication::translate("NxmHandler", "Invalid number of parameters"));
         }
       } else if (download) {
-        NXMUrl url(args.at(1));
-        QStringList handlerVals = storage->getHandler(url.game());
+        QStringList handlerVals = storage->getHandler(downloadGame);
         if (handlerVals.isEmpty()) return 1;
         QString executable = handlerVals.front();
         handlerVals.pop_front();
@@ -422,8 +424,8 @@ int main(int argc, char *argv[])
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
             if (answer != QMessageBox::Yes) return 1;
           }
-          if (!chooseHandlerFor(*storage, url.game())) return 1;
-          handlerVals = storage->getHandler(url.game());
+          if (!chooseHandlerFor(*storage, downloadGame)) return 1;
+          handlerVals = storage->getHandler(downloadGame);
           if (handlerVals.isEmpty()) return 1;
           executable = handlerVals.takeFirst();
           arguments = handlerVals.join(" ");

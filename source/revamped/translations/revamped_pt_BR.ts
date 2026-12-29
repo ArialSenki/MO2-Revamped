@@ -8289,8 +8289,8 @@ Se acontecer de novo, anexe este arquivo (e o mo_interface.log da pasta logs) ao
       <translation>Abrir a pasta</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Mostra um relatório com os logs e as versões, sem seus dados privados; depois você pode salvá-lo ou copiá-lo.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Consulte os logs e as versões, salve o ZIP ou copie o resumo. Antes de compartilhar o relatório, veja se há dados privados em cada arquivo.</translation>
     </message>
     <message>
       <source>MO2 Revamped guide</source>
@@ -10051,9 +10051,21 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Escolha uma ordem de carregamento de plugins salva e envie-a para a Lixeira.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Ordene por prioridade e selecione apenas um mod ou separador.</translation>
+    </message>
+    <message>
+      <source>Check for updates</source>
+      <translation>Verificar atualizações</translation>
+    </message>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>A lista de mods mudou. Selecione o destino novamente.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Desfazer redefinição</translation>
@@ -13739,6 +13751,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Você pode reiniciar o Mod Organizer como administrador e tentar iniciar o programa novamente.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Menus da barra de ferramentas</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -15081,16 +15097,16 @@ downloads, verificação de atualizações e informações dos mods as utilizam.
       <translation>Saves do perfil</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Personagens salvos para o perfil ativo do MO2.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Personagens salvos para o perfil do MO2 selecionado.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Personagens com saves no perfil ativo do MO2. Selecione um para ver os arquivos.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Personagens com saves no perfil do MO2 selecionado. Selecione um para ver os arquivos.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Arquivos associados ao personagem selecionado no perfil ativo do MO2.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Arquivos associados ao personagem selecionado no perfil do MO2 selecionado.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>
@@ -15335,7 +15351,7 @@ Iniciar mesmo assim?</translation>
       <translation>&amp;Reexibir</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Ex&amp;pandir tudo</translation>
     </message>
     <message>
@@ -21527,8 +21543,8 @@ Se o MO2 Revamped estiver instalado em uma pasta protegida como Program Files, a
       <translation>Criar relatório de erro</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Criar relatório de erro&lt;/b&gt; mostra um relatório com os logs e as versões, sem seu nome de usuário, o nome do PC, seu e-mail ou suas chaves do Nexus. Salve-o como ZIP ou copie o resumo.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Criar relatório de erro&lt;/b&gt;&lt;br&gt;Consulte os logs e as versões, salve o ZIP ou copie o resumo. Antes de compartilhar o relatório, veja se há dados privados em cada arquivo.</translation>
     </message>
     <message>
       <source>Report a problem</source>
@@ -21603,8 +21619,8 @@ Se o MO2 Revamped estiver instalado em uma pasta protegida como Program Files, a
       <translation>Plugins, pacotes, os arquivos do jogo como o jogo os vê (Dados), saves e downloads. Jogos sem plugins ou pacotes não mostram essas abas.</translation>
     </message>
     <message>
-      <source>MO2's log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>O log do MO2. Os erros e avisos dele ajudam a encontrar um problema; Criar relatório de erro, no menu …, os salva sem seus dados privados.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Os erros e avisos no log do MO2 ajudam a encontrar a causa. No menu …, escolha “Criar relatório de erro”. Antes de compartilhar o relatório, veja se há dados privados em cada arquivo.</translation>
     </message>
     <message>
       <source>Open this page</source>
@@ -21695,8 +21711,8 @@ Se o MO2 Revamped estiver instalado em uma pasta protegida como Program Files, a
       <translation>6. Se algo der errado</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>O sino na barra de comandos lista os problemas que o MO2 encontrou. Crie um relatório de erro para compartilhar os logs sem seus dados privados.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>O sino na barra de comandos mostra os problemas que o MO2 detectou. Crie um relatório de erro. Antes de compartilhar o relatório, veja se há dados privados em cada arquivo.</translation>
     </message>
     <message>
       <source>Wabbajack lists</source>

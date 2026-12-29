@@ -522,6 +522,33 @@ void testCollectionLayout()
 }
 
 // ---------------------------------------------------------------------------------------------
+// A FOMOD inside a single wrapper must still have one wrapper when the ZIP
+// spells the same folder differently in the XML and variant paths.
+void testMixedCaseFomodArchive()
+{
+  Env e("im-mixed-case-fomod");
+  const auto zip = e.zip("Mixed.zip", {{"Package/fomod/ModuleConfig.xml", "<config/>"},
+                                        {"package/variants/One.esp", "first"},
+                                        {"PACKAGE/VARIANTS/Two.esp", "second"}});
+  e.simple.m_Do = [&](GuessedValue<QString>&, std::shared_ptr<MOBase::IFileTree>& tree) {
+    CHECK(tree->size() == 1 && tree->at(0)->isDir());
+    const auto xml = tree->find("package/FOMOD/ModuleConfig.xml");
+    const auto one = tree->find("package/variants/One.esp");
+    const auto two = tree->find("package/variants/Two.esp");
+    CHECK(xml && one && two);
+    if (!xml || !one || !two) {
+      return;
+    }
+    CHECK(e.read(e.mgr->extractFile(xml, true)) == "<config/>");
+    auto selection = tree->createOrphanTree();
+    CHECK(selection->copy(two, "Chosen.esp") != nullptr);
+    tree = std::move(selection);
+  };
+  CHECK(ok(e.install(zip, "Mixed")));
+  CHECK(e.read(e.mod("Mixed/Chosen.esp")) == "second");
+  CHECK(!exists(e.mod("Mixed/Package")));
+}
+
 // installers that extract and create files themselves
 void testInstallerExtracts()
 {
@@ -1918,6 +1945,7 @@ int main(int argc, char** argv)
   run("testInstallers", testInstallers);
   run("testCustom", testCustom);
   run("testCollectionLayout", testCollectionLayout);
+  run("testMixedCaseFomodArchive", testMixedCaseFomodArchive);
   run("testInstallerExtracts", testInstallerExtracts);
   run("testExtraction", testExtraction);
   run("testOverwrite", testOverwrite);

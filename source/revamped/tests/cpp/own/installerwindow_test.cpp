@@ -41,6 +41,7 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPropertyAnimation>
@@ -76,11 +77,25 @@
 #include <deque>
 #include <thread>
 
+// Override only this one read in the included setup source. The desktop's
+// animation setting and Qt's own calls are never changed by this test.
+static int scriptedAnimations = -1;
+static BOOL WINAPI setupTestParameters(UINT action, UINT param, PVOID data, UINT flags)
+{
+  if (action == SPI_GETCLIENTAREAANIMATION && scriptedAnimations >= 0 && data) {
+    *static_cast<BOOL*>(data) = scriptedAnimations ? TRUE : FALSE;
+    return TRUE;
+  }
+  return ::SystemParametersInfoW(action, param, data, flags);
+}
+
+#define SystemParametersInfoW setupTestParameters
 #define private public
 #define main qtui_main
 #include "main.cpp"
 #undef main
 #undef private
+#undef SystemParametersInfoW
 
 namespace
 {
@@ -231,6 +246,7 @@ struct Seen
 
 std::vector<Seen> dialogs;
 std::deque<bool> answers;
+std::function<void()> beforeAnswer;
 bool defaultAnswer = true;
 QString folderToPick;   // what a folder dialog picks; empty: it is cancelled
 int foldersShown = 0;
@@ -264,6 +280,11 @@ void pilotTick()
     seen.body = text->text();
   }
   dialogs.push_back(seen);
+  if (beforeAnswer) {
+    auto callback = std::move(beforeAnswer);
+    beforeAnswer = {};
+    callback();
+  }
   bool accept = defaultAnswer;
   if (!answers.empty()) {
     accept = answers.front();
@@ -422,6 +443,64 @@ void shortcuts(SetupWindow& w, Qt::Key key)
 }
 
 // ---- the pages and the shell -------------------------------------------------------------
+
+void testSetupMotion()
+{
+  clearScripts();
+  script("installations.json", QJsonObject{{"paths", QJsonArray{}}});
+  inspectAnswers(QJsonObject{});
+  scriptedAnimations = 0;
+  auto w = make();
+  CHECK(!w->scroll_->widget()->graphicsEffect());
+  w->setMode(2, true);
+  CHECK(w->mode_ == 2 && !w->scroll_->widget()->graphicsEffect());
+  w->languageMenu_->aboutToShow();
+  CHECK(w->languageMenu_->windowOpacity() == 1.0);
+  TaskCard card(2, "folder", makeTheme(true));
+  card.setChecked(true);
+  CHECK(card.check_ == 1.0 && card.checkAnimation_->state() == QAbstractAnimation::Stopped);
+  QEnterEvent in(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5));
+  QApplication::sendEvent(&card, &in);
+  CHECK(card.hover_ == 1.0 && card.hoverAnimation_->state() == QAbstractAnimation::Stopped);
+  fadeIn(w->progressCard_, 220);
+  CHECK(!w->progressCard_->graphicsEffect());
+  w->animateProgress(45);
+  w->animateProgress(12);
+  CHECK(w->progress_->value() == 450 && w->progressTarget_ == 450);
+  CHECK(w->progressAnimation_->state() == QAbstractAnimation::Stopped);
+
+  // The next normal change fades. Repeated changes immediately show the
+  // requested page, even when the immediately preceding fade was skipped.
+  scriptedAnimations = 1;
+  pump(250);
+  w->setMode(4, true);
+  CHECK(w->mode_ == 4 && w->scroll_->widget()->graphicsEffect());
+  w->setMode(5, true);
+  CHECK(w->mode_ == 5 && !w->scroll_->widget()->graphicsEffect());
+  w->setMode(0, true);
+  CHECK(w->mode_ == 0 && !w->scroll_->widget()->graphicsEffect());
+  w->languageMenu_->aboutToShow();
+  scriptedAnimations = 0;
+  w->languageMenu_->aboutToShow();
+  CHECK(w->languageMenu_->windowOpacity() == 1.0);
+
+  // A fast success must be complete before the next animation frame.
+  scriptedAnimations = 1;
+  w->eventsPath_ = workDir + "/motion-events.jsonl";
+  w->resultPath_ = workDir + "/motion-result.json";
+  putFile(w->eventsPath_, QByteArray());
+  putFile(w->resultPath_, QJsonDocument(backendResult(true)).toJson());
+  w->closeWhenDone_ = false;
+  w->progressCard_->show();
+  fadeIn(w->progressCard_, 220);
+  w->animateProgress(65);
+  CHECK(w->progressAnimation_->state() == QAbstractAnimation::Running);
+  w->completeOperation(0, true);
+  CHECK(w->hasCompleted_ && !w->progressCard_->graphicsEffect());
+  CHECK(w->progressAnimation_->state() == QAbstractAnimation::Stopped);
+  CHECK(w->progressTarget_ == 1000 && w->progress_->value() == 1000);
+  scriptedAnimations = -1;
+}
 
 void testShell()
 {
@@ -998,6 +1077,39 @@ void testNxmDefault()
   v->applyInspection();
 }
 
+void testPendingInspectionDuringConfirmation()
+{
+  clearScripts();
+  dialogs.clear();
+  script("installations.json", QJsonObject{{"paths", QJsonArray{}}});
+  inspectAnswers(QJsonObject{{"nxmHandler", "C:\\Other MO2\\nxmhandler.exe"},
+                             {"nxmHandlerLive", true}, {"nxmHandlerHere", false}});
+  backend(backendResult(true), 80);
+  auto w = make();
+  CHECK(waitUntil([&] { return w->inspectProcess_ == nullptr && w->prefetchDone_; }));
+  w->target_->setText(freshPath("late-preview"));
+  CHECK(w->inspectTimer_ && w->inspectTimer_->isActive());
+  // Keep the 300 ms preview pending through validation, even on a slow machine.
+  w->inspectTimer_->setInterval(60000);
+  beforeAnswer = [&] {
+    // The other program has gone away since validation. Deliver the pending
+    // preview, if any, while the confirmation still displays the old choice.
+    inspectAnswers(QJsonObject{{"nxmHandlerLive", false}});
+    if (w->inspectTimer_->isActive()) {
+      w->inspectTimer_->stop();
+      w->refreshInspection();
+      CHECK(w->inspectProcess_ && w->inspectProcess_->waitForFinished(5000));
+    }
+  };
+  answers = {true};
+  run(*w);
+  beforeAnswer = {};
+  CHECK(bodyHas("Instalación nueva", "no cambian"));
+  CHECK(w->hasCompleted_);
+  CHECK(lastRequest().value("RegisterNxmHandler").isBool());
+  CHECK(!lastRequest().value("RegisterNxmHandler").toBool());
+}
+
 // ---- a task from the first click to the result ----
 
 void testInstallSucceeds()
@@ -1034,7 +1146,8 @@ void testInstallSucceeds()
   CHECK(QDir::toNativeSeparators(request.value("TargetDirectory").toString()) == target);
   CHECK(request.value("StartMenuShortcut").toBool() && request.value("DesktopShortcut").toBool());
   CHECK(request.value("LaunchWhenDone").toBool() && !request.value("ForceCloseMo2").toBool());
-  CHECK(w->progress_->value() > 0 || w->progressTarget_ == 1000);
+  CHECK(w->progress_->value() == 1000 && w->progressTarget_ == 1000);
+  CHECK(w->progressAnimation_->state() == QAbstractAnimation::Stopped);
   CHECK(w->progressStatus_->text().contains("line two"));
   // a stage reported twice in a row is one line in the details
   CHECK(w->log_->toPlainText().count("Copying files") == 1 && w->log_->toPlainText().contains("Almost there"));
@@ -1137,6 +1250,10 @@ void testWarningsAndNoLaunch()
   CHECK(waitUntil([&] { return w->hasCompleted_; }));
   pump(1900);
   CHECK(w->isVisible());
+  w->detailsButton_->setChecked(true);
+  CHECK(w->log_->toPlainText().contains("see notes"));
+  w->detailsButton_->setChecked(false);
+  CHECK(w->progressStatus_->text().contains("see notes"));
   w.reset();
   // no warnings, nothing to launch: it closes after a moment
   backend(backendResult(true, "Updated"), 80);
@@ -1205,6 +1322,7 @@ void testWindowDestroyedWhileWorking()
   CHECK(!QDir(workDir + "/job-left").exists() && !QDir(workDir + "/inspect-left").exists());
   // the request that opens MO2 goes on after the window is gone
   const QString mo2 = installation("keep-on-close");
+  QPointer<QProcess> launch;
   scriptText("sleep.launch", "700");
   scriptText("launch.exit", "0");
   backend(backendResult(true, "Done", mo2 + "/ModOrganizer.exe"), 80);
@@ -1215,8 +1333,15 @@ void testWindowDestroyedWhileWorking()
     w->actionButton_->click();
     CHECK(waitUntil([&] { return w->hasCompleted_ && w->waiting_; }));
     CHECK(waitUntil([&] { return calls().contains("--launch"); }));
+    for (auto *child : w->findChildren<QProcess*>())
+      if (child->property("keepOnClose").toBool()) launch = child;
+    CHECK(launch && launch->state() == QProcess::Running);
   }
-  pump(1200);
+  CHECK(launch && !launch->parent());
+  CHECK(waitUntil([&] {
+    if (launch) QCoreApplication::sendPostedEvents(launch.data(), QEvent::DeferredDelete);
+    return launch.isNull();
+  }, 5000));
   scriptText("sleep.launch", "0");
 }
 
@@ -1294,11 +1419,12 @@ void testUpdateAndRestoreChecks()
   script("installations.json", QJsonObject{{"paths", QJsonArray{}}});
   auto w = make();
   const QString target = installation("update-target");
-  const auto attempt = [&](int mode, const QJsonObject& answer, std::deque<bool> a = {}) {
+  const auto attempt = [&](int mode, const QJsonObject& answer, std::deque<bool> a = {}, bool force = false) {
     inspectAnswers(answer);
     dialogs.clear();
     answers = std::move(a);
     w->setMode(mode);
+    if (mode == 4) check(*w, "forceClose", force);
     setTarget(*w, target);
     run(*w);
   };
@@ -1329,11 +1455,14 @@ void testUpdateAndRestoreChecks()
   CHECK(asked("Desinstalación sin terminar"));
   attempt(4, recognized(), {false});
   CHECK(asked("Restaurar copia anterior"));
+  CHECK(!bodyHas("Restaurar copia anterior", "forzará"));
   // restored
   backend(backendResult(true, "Restored"), 80);
-  attempt(4, recognized(), {true});
+  attempt(4, recognized(), {true}, true);
+  CHECK(bodyHas("Restaurar copia anterior", "forzará") && bodyHas("Restaurar copia anterior", "cambios sin guardar"));
   CHECK(waitUntil([&] { return w->hasCompleted_; }));
   CHECK(lastRequest().value("Mode").toInt() == 4);
+  CHECK(lastRequest().value("ForceCloseMo2").toBool());
   CHECK(w->whatsNewButton_->isHidden());
 }
 
@@ -1395,6 +1524,10 @@ void testUninstall()
   attempt(standard);
   CHECK(bodyHas("Desinstalar MO2 Revamped", "one") && bodyHas("Desinstalar MO2 Revamped", "a.txt"));
   w->appDataCheck_->setChecked(true);
+  CHECK(!w->uninstallNote_->text().contains("y se conservan"));
+  CHECK(w->uninstallNote_->text().contains(w->appDataCheck_->text()));
+  attempt(standard);
+  CHECK(bodyHas("Desinstalar MO2 Revamped", "one") && bodyHas("Desinstalar MO2 Revamped", "Se borrará la carpeta global"));
   standard["instanceFoldersInside"] = QJsonArray{};
   standard["externalFolders"] = QJsonArray{"E:\\1", "E:\\2", "E:\\3", "E:\\4", "E:\\5", "E:\\6", "E:\\7"};
   standard["otherAccountWarning"] = "A warning.";
@@ -1461,6 +1594,89 @@ void testUninstall()
 
 // an uninstall that kept program files changed after the installation: no "Try again",
 // which can't change them, but the offer to remove them too, asked with how many
+// "Remove changed files" promises that profiles and mods will be left alone.
+// A choice made before or after a failed uninstall must not ride along with it.
+void testUninstallRetryDataChoices()
+{
+  const auto attempt = [](const QString& kind, bool removeFromStart, bool changeAfterFailure,
+                          int modified) {
+    clearScripts();
+    dialogs.clear();
+    script("installations.json", QJsonObject{{"paths", QJsonArray{}}});
+    const bool standard = kind == "standard";
+    QJsonObject inspection = recognized(kind);
+    inspection["targetWasEmpty"] = true;
+    inspection["otherStandardInstalls"] = QJsonArray{};
+    inspectAnswers(inspection);
+    const QString target = installation("retry-data-" + kind + "-" + QString::number(modified));
+    auto w = make();
+    w->setMode(5);
+    setTarget(*w, target);
+    w->refreshInspection();
+    CHECK(waitUntil([&] { return w->inspection_ == inspection && !w->inspectProcess_; }));
+    QAbstractButton* removal = standard ? static_cast<QAbstractButton*>(w->appDataCheck_)
+                                        : static_cast<QAbstractButton*>(w->removeAllRadio_);
+    CHECK(removal->isVisible() && removal->isEnabled() && !removal->isChecked());
+    if (removeFromStart) removal->click();
+    CHECK(removal->isChecked() == removeFromStart);
+    auto kept = backendResult(false, "Kept", QString(), "plugins/fake.dll");
+    kept["modifiedProgramFiles"] = modified;
+    backend(kept, 80);
+    answers = {true};
+    run(*w);
+    CHECK(waitUntil([&] { return !w->failureActions_->isHidden(); }));
+    CHECK(calls().count("--backend") == 1);
+    const auto first = lastRequest();
+    CHECK(first.value("Mode").toInt() == 5 && !first.value("RemoveModifiedProgramFiles").toBool());
+    CHECK(first.value("RemoveRevampedAppData").toBool() == (standard && removeFromStart));
+    CHECK(first.value("RemoveAllRemainingContents").toBool() == (!standard && removeFromStart));
+    if (standard && removeFromStart)
+      CHECK(bodyHas("Desinstalar MO2 Revamped", "Se borrará la carpeta global"));
+
+    // The failed task may leave the data options available. Exercise them by
+    // clicking, not by forcing a disabled checkbox to change programmatically.
+    CHECK(!removal->isEnabled() && !removal->isChecked());
+    if (!standard) CHECK(w->keepDataRadio_->isChecked());
+    if (changeAfterFailure && removal->isVisible() && removal->isEnabled()) {
+      removal->click();
+      CHECK(removal->isChecked());
+    }
+    check(*w, "forceClose", changeAfterFailure);
+    inspection["retryUninstall"] = true;
+    inspectAnswers(inspection);
+    backend(backendResult(true, "Removed changed files"), 80);
+    dialogs.clear();
+    answers = {false};
+    run(*w);
+    CHECK(asked("Archivos del programa modificados"));
+    CHECK(bodyHas("Archivos del programa modificados", QDir::toNativeSeparators(target)));
+    CHECK(bodyHas("Archivos del programa modificados", "forzará") == changeAfterFailure);
+    CHECK(calls().count("--backend") == 1 && lastRequest() == first);
+    CHECK(!w->hasCompleted_ && idle(*w));
+
+    dialogs.clear();
+    // A stale UI state must not change the limited scope of this confirmation.
+    if (changeAfterFailure) removal->setChecked(true);
+    answers = {true};
+    run(*w);
+    CHECK(w->hasCompleted_ && calls().count("--backend") == 2);
+    CHECK(asked("Archivos del programa modificados") && !asked("Desinstalar MO2 Revamped"));
+    const auto retry = lastRequest();
+    CHECK(retry.value("ForceCloseMo2").toBool() == changeAfterFailure);
+    CHECK(retry.value("Mode").toInt() == 5 && retry.value("RemoveModifiedProgramFiles").toBool());
+    CHECK(retry.value("TargetDirectory").toString() == target);
+    CHECK(retry.value("RemoveAllRemainingContents").isBool() &&
+          !retry.value("RemoveAllRemainingContents").toBool());
+    CHECK(retry.value("RemoveRevampedAppData").isBool() &&
+          !retry.value("RemoveRevampedAppData").toBool());
+  };
+  attempt("portable", false, true, 1);
+  attempt("isolated", false, true, 2);
+  attempt("standard", false, true, 3);
+  attempt("standard", true, false, 4);
+  attempt("standard", false, false, 5);  // unchanged keep-data control
+}
+
 void testUninstallChangedFiles()
 {
   clearScripts();
@@ -1643,11 +1859,13 @@ int main(int argc, char** argv)
   pilot.start();
 
   testShell();
+  testSetupMotion();
   testTextsFit();
   testIsolatedAndFixed();
   testPrefetch();
   testNewInstallationChecks();
   testNxmDefault();
+  testPendingInspectionDuringConfirmation();
   testInstallSucceeds();
   testLaunchFails();
   testInstallFails();
@@ -1658,6 +1876,7 @@ int main(int argc, char** argv)
   testUpdateAndRestoreChecks();
   testUninstall();
   testUninstallChangedFiles();
+  testUninstallRetryDataChoices();
   testBrokenEngine();
   testMain();
 

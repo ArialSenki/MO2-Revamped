@@ -3000,7 +3000,7 @@ Boyutlar tahminidir. Alan ortada biterse indirmeler ve yüklemeler başarısız 
     </message>
     <message>
       <source>&amp;Un-hide</source>
-      <translation>&amp;Gizlemeyi kaldır</translation>
+      <translation>Gi&amp;zlemeyi kaldır</translation>
     </message>
   </context>
   <context>
@@ -8389,7 +8389,7 @@ Değiştirdiği kayıtlar şurada tutuluyor:
     </message>
     <message>
       <source>&amp;Un-hide</source>
-      <translation>&amp;Gizlemeyi kaldır</translation>
+      <translation>Gi&amp;zlemeyi kaldır</translation>
     </message>
     <message>
       <source>Show in folder</source>
@@ -8476,7 +8476,7 @@ Yine de başlatılsın mı?</translation>
       <translation>Bu dosyayı MO2&apos;de önizler</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Hepsini &amp;genişlet</translation>
     </message>
     <message>
@@ -8527,7 +8527,7 @@ Yine de başlatılsın mı?</translation>
     </message>
     <message>
       <source>&amp;Un-hide</source>
-      <translation>&amp;Gizlemeyi kaldır</translation>
+      <translation>Gi&amp;zlemeyi kaldır</translation>
     </message>
     <message>
       <source>Full path</source>
@@ -11893,7 +11893,7 @@ Bunları silmek o oturumların dosyalarını da kaldırır. Yine de silinsin mi?
     </message>
     <message>
       <source>I&amp;cons and text</source>
-      <translation>&amp;Yazı ve simgeler</translation>
+      <translation>Yazı ve si&amp;mgeler</translation>
     </message>
     <message>
       <source>M&amp;edium icons</source>
@@ -12092,8 +12092,8 @@ Hata: %1</translation>
       <translation>GitHub&apos;daki MO2 Revamped sorun takipçisini açın.</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Günlükleri ve sürümleri içeren, özel verileriniz olmadan bir rapor önizleyin, sonra kaydedin veya kopyalayın.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Günlükleri ve sürümleri inceleyin, ZIP dosyasını kaydedin veya özeti kopyalayın. Raporu paylaşmadan önce her dosyada özel bilgi olup olmadığını kontrol edin.</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -15188,7 +15188,7 @@ p, li { white-space: pre-wrap; }
     </message>
     <message>
       <source>Un-ignore update</source>
-      <translation>Güncellemeleri yoksaymayı bırak</translation>
+      <translation>Güncellemeyi yok saymayı bırak</translation>
     </message>
     <message>
       <source>Remove mods…</source>
@@ -15325,6 +15325,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Kayıtlı bir eklenti yükleme sırasını seçip Geri Dönüşüm Kutusu&apos;na gönder.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Önceliğe göre sıralayın ve tek bir mod veya ayraç seçin.</translation>
+    </message>
   </context>
   <context>
     <name>ModListView</name>
@@ -15373,6 +15377,10 @@ Lütfen bir isim girin:</translation>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>Mod listesi değişti. Hedefi yeniden seçin.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Sıfırlamayı geri al</translation>
@@ -19682,6 +19690,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Mod Organizer&apos;ı yönetici olarak yeniden başlatıp programı tekrar başlatmayı deneyebilirsiniz.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Araç çubuğu menüleri</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -21062,8 +21074,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. Bir şeyler ters giderse</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>Komut çubuğundaki zil, MO2&apos;nin bulduğu sorunları listeler. Günlükleri özel verileriniz olmadan paylaşmak için bir hata raporu oluşturun.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>Komut çubuğundaki zil, MO2’nin bulduğu sorunları gösterir. Bir hata raporu oluşturun. Raporu paylaşmadan önce her dosyada özel bilgi olup olmadığını kontrol edin.</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -21542,8 +21554,8 @@ p, li { white-space: pre-wrap; }
       <translation>Bir şeyler ters gittiğinde.</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Hata raporu oluştur&lt;/b&gt;, günlükleri ve sürümleri, kullanıcı adınız, bilgisayar adınız, e-postanız veya Nexus anahtarlarınız olmadan içeren bir rapor gösterir. Onu ZIP olarak kaydedin veya özetini kopyalayın.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Hata raporu oluştur&lt;/b&gt;&lt;br&gt;Günlükleri ve sürümleri inceleyin, ZIP dosyasını kaydedin veya özeti kopyalayın. Raporu paylaşmadan önce her dosyada özel bilgi olup olmadığını kontrol edin.</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -21874,8 +21886,8 @@ p, li { white-space: pre-wrap; }
       <translation>Eklentiler, arşivler, oyunun dosyalarının oyunun gördüğü hâli (Data), kayıtlar ve indirilenler. Eklentisi veya arşivi olmayan oyunlarda bu sekmeler görünmez.</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>MO2&apos;nin günlüğü. Buradaki hatalar ve uyarılar bir sorunu bulmaya yardımcı olur; … menüsündeki Hata raporu oluştur bunları özel verileriniz olmadan kaydeder.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>MO2 günlüğündeki hatalar ve uyarılar, sorunun nedenini bulmanıza yardımcı olur. … menüsünden “Hata raporu oluştur” seçeneğini seçin. Raporu paylaşmadan önce her dosyada özel bilgi olup olmadığını kontrol edin.</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -23602,16 +23614,16 @@ MO2 Revamped Program Files gibi korumalı bir klasöre kuruluysa temaları oraya
       <translation>Profil kayıtları</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Etkin MO2 profili için kaydedilen karakterler.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Seçili MO2 profili için kaydedilen karakterler.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Etkin MO2 profilinde kayıt dosyaları olan karakterler. Dosyalarını görmek için birini seçin.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Seçili MO2 profilinde kayıt dosyaları olan karakterler. Dosyalarını görmek için birini seçin.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Etkin MO2 profilinde seçili karakterle ilişkili dosyalar.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Seçili MO2 profilinde seçili karakterle ilişkili dosyalar.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

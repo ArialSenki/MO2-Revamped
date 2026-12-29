@@ -121,10 +121,12 @@ std::optional<CollectionLink> parseCollectionLink(const QString& text)
 
   // the website: nexusmods.com/games/<game>/collections/<slug> and the older
   // next.nexusmods.com/<game>/collections/<slug>, with or without the scheme
+  // A malformed revision must not fall through to the generic page suffix
+  // and silently select the latest revision. Still allow the revisions tab.
   static const QRegularExpression web(
       QStringLiteral("^(?:https?://)?(?:www\\.|next\\.)?nexusmods\\.com/"
                      "(?:games/)?([A-Za-z0-9_-]+)/collections/([A-Za-z0-9_-]+)"
-                     "(?:/revisions/(\\d+))?(?:[/?#].*)?$"),
+                     "(?:/revisions/(\\d+)|(?!/revisions/[^?#]))(?:[/?#].*)?$"),
       QRegularExpression::CaseInsensitiveOption);
   if (auto m = web.match(t); m.hasMatch()) {
     CollectionLink link{m.captured(1), m.captured(2), -1};

@@ -16,13 +16,16 @@
 #include <report.h>
 #include <localsavegames.h>
 #include <isavegameinfowidget.h>
+#include <QCursor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <algorithm>
+#include <QGuiApplication>
 #include <QHeaderView>
 #include <QIcon>
 #include <QLocale>
+#include <QScreen>
 #include <QTimer>
 
 using namespace MOBase;
@@ -204,35 +207,45 @@ void SavesTab::displaySaveGameInfo(QTreeWidgetItem* newItem)
 
   m_CurrentSaveView->setSave(*m_SaveGames[ui.list->indexOfTopLevelItem(newItem)]);
 
-  QWindow* window = m_CurrentSaveView->window()->windowHandle();
-  QRect screenRect;
-  // no screen happens under Wine/Proton: then nothing keeps the card inside one
-  const QScreen* screen =
-      window != nullptr ? window->screen() : QGuiApplication::primaryScreen();
-  if (screen == nullptr) {
-    screen = QGuiApplication::primaryScreen();
+  const QPoint cursor   = QCursor::pos();
+  const QScreen* screen = QGuiApplication::screenAt(cursor);
+  if (!screen) {
+    screen = m_window->screen();
   }
-  if (screen != nullptr) {
-    screenRect = screen->geometry();
-  } else {
-    screenRect = QRect(QPoint(0, 0), QSize(1920, 1080));
-  }
+  const QRect area = screen ? screen->availableGeometry() : QRect(0, 0, 1920, 1080);
 
-  QPoint pos = QCursor::pos();
-  if (pos.x() + m_CurrentSaveView->width() > screenRect.right()) {
-    pos.rx() -= (m_CurrentSaveView->width() + 2);
-  } else {
-    pos.rx() += 5;
-  }
+  const auto placeCard = [cursor, area](QWidget* card) {
+    // Include the gap when deciding which side of the cursor fits. On small
+    // displays neither side may fit, so keep both edges inside the work area.
+    const auto fit = [](int preferred, int opposite, int start, int span, int length) {
+      const int last = start + std::max(0, span - length);
+      return std::clamp(preferred <= last ? preferred : opposite, start, last);
+    };
+    const QSize frame = card->frameSize();
+    QPoint pos(fit(cursor.x() + 5, cursor.x() - frame.width() - 2, area.x(),
+                   area.width(), frame.width()),
+               fit(cursor.y() + 20, cursor.y() - frame.height() - 10, area.y(),
+                   area.height(), frame.height()));
+    if (!card->isWindow() && card->parentWidget()) {
+      pos = card->parentWidget()->mapFromGlobal(pos);
+    }
+    card->move(pos);
+  };
 
-  if (pos.y() + m_CurrentSaveView->height() > screenRect.bottom()) {
-    pos.ry() -= (m_CurrentSaveView->height() + 10);
-  } else {
-    pos.ry() += 20;
-  }
-  m_CurrentSaveView->move(pos);
-
+  placeCard(m_CurrentSaveView);
   m_CurrentSaveView->show();
+  // Showing the card can change the layout and the native frame, especially
+  // on a monitor with a different scale. Limit only oversized previews.
+  if (area.isValid()) {
+    const QSize border = m_CurrentSaveView->frameSize() - m_CurrentSaveView->size();
+    const QSize limit  = (area.size() - border).expandedTo(QSize(1, 1));
+    const QSize fitted = m_CurrentSaveView->size().boundedTo(limit);
+    if (fitted != m_CurrentSaveView->size()) {
+      m_CurrentSaveView->setMinimumSize(m_CurrentSaveView->minimumSize().boundedTo(limit));
+      m_CurrentSaveView->resize(fitted);
+    }
+    placeCard(m_CurrentSaveView);
+  }
   m_CurrentSaveView->setProperty("displayItem",
                                  QVariant::fromValue(static_cast<void*>(newItem)));
 }

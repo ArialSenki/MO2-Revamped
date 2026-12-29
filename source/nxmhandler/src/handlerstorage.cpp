@@ -1,6 +1,7 @@
 #include "handlerstorage.h"
 #include <QCoreApplication>
 #include <QFile>
+#include <QLockFile>
 #include <QFileInfo>
 #include <QDir>
 #include <QRegularExpression>
@@ -206,10 +207,32 @@ QStringList HandlerStorage::stripCall(const QString &call)
   return results;
 }
 
-void HandlerStorage::loadStore()
+bool HandlerStorage::registerInstance(const QStringList &games, const QString &executable)
+{
+  // Two instances can start with the same snapshot. QSettings locks each
+  // write, but replacing the entire handlers array also needs a fresh read.
+  if (!QDir().mkpath(QFileInfo(m_SettingsPath).absolutePath())) {
+    return false;
+  }
+  QLockFile lock(m_SettingsPath + QStringLiteral(".registration.lock"));
+  if (!lock.tryLock(5000)) {
+    return false;
+  }
+  clear();
+  if (!loadStore()) {
+    return false;
+  }
+  // Neither command supplies launch arguments. Keep the ones set in the
+  // handler window when another instance registers its game.
+  registerHandler(games, executable, "", true, true);
+  return saveStore();
+}
+
+bool HandlerStorage::loadStore()
 {
   // register configured handlers
   QSettings settings(m_SettingsPath, QSettings::IniFormat);
+  settings.sync();
   int size = settings.beginReadArray("handlers");
   for (int i = 0; i < size; ++i) {
     settings.setArrayIndex(i);
@@ -227,7 +250,9 @@ void HandlerStorage::loadStore()
     m_Handlers.push_back(info);
   }
   settings.endArray();
-
+  if (settings.status() != QSettings::NoError) {
+    return false;
+  }
 
   // also register the global handler
   HandlerInfo info;
@@ -255,9 +280,10 @@ void HandlerStorage::loadStore()
       m_Handlers.push_back(info);
     }
   }
+  return true;
 }
 
-void HandlerStorage::saveStore()
+bool HandlerStorage::saveStore()
 {
   QSettings settings(m_SettingsPath, QSettings::IniFormat);
   settings.remove("handlers");
@@ -270,4 +296,6 @@ void HandlerStorage::saveStore()
     settings.setValue("arguments", iter->arguments);
   }
   settings.endArray();
+  settings.sync();
+  return settings.status() == QSettings::NoError;
 }

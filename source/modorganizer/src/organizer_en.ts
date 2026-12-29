@@ -9382,7 +9382,7 @@ Restore puts each previous version back and sends the version in its place, if t
     </message>
     <message>
         <location filename="mainwindow.cpp" line="3382"/>
-        <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
+        <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -18032,7 +18032,7 @@ You can restart Mod Organizer as administrator and try launching the program aga
     </message>
     <message>
         <location filename="revampedguide.cpp" line="129"/>
-        <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
+        <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -18716,7 +18716,7 @@ You can restart Mod Organizer as administrator and try launching the program aga
     </message>
     <message>
         <location filename="revampedguide.cpp" line="421"/>
-        <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
+        <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -19179,7 +19179,7 @@ You can restart Mod Organizer as administrator and try launching the program aga
     </message>
     <message>
         <location filename="revampedguide.cpp" line="916"/>
-        <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
+        <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

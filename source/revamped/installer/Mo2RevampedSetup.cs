@@ -47,6 +47,9 @@ namespace Mo2RevampedSetup
         public bool BackupNeedsReview { get; set; }
         public string Status { get; set; }
         public string Version { get; set; }
+        // Unlike a legacy inventory with no version field, a rollback can
+        // explicitly know that Windows may still list the discarded release.
+        public bool RestoredVersionUnknown { get; set; }
         public string InstalledAt { get; set; }
         public List<InstallFileState> Files { get; set; }
         public List<string> ShortcutPaths { get; set; }
@@ -1186,18 +1189,38 @@ namespace Mo2RevampedSetup
                 foreach (string obsolete in ObsoleteProgramFiles(target))
                 {
                     if (payloadPaths.Contains(obsolete) || removing.Contains(obsolete)) continue;
+                    // With an inventory, unchanged package stubs already went
+                    // into staleFiles. The *.pyi sweep must not claim local
+                    // files or override a KeptAsChanged decision above.
+                    if (earlierState != null && obsolete.EndsWith(".pyi", StringComparison.OrdinalIgnoreCase)) continue;
                     string full;
                     try { full = SafeCombine(target, obsolete); }
                     catch { continue; } // cov-exclude: the obsolete files are fixed names below the folder
                     staleFiles.Add(obsolete);
                     removing.Add(obsolete);
+                    // Retire incompatible binaries even when edited, but keep
+                    // just one record and the hash of the previous package.
+                    InstallFileState edited = states.Find(file => file.KeptAsChanged &&
+                        String.Equals(file.Path.Replace('/', '\\'), obsolete, StringComparison.OrdinalIgnoreCase));
+                    if (edited != null)
+                    {
+                        edited.PreviousInstalledSha256 = edited.InstalledSha256;
+                        edited.InstalledSha256 = null;
+                        edited.KeptAsChanged = false;
+                        edited.RemovedByUpdate = true;
+                        continue;
+                    }
+                    // Stock files already went into staleFiles. With a valid
+                    // inventory a remaining binary may be a local addition.
+                    bool local = earlierState != null && !IsPythonCache(obsolete);
                     states.Add(new InstallFileState
                     {
                         Path = obsolete,
                         ExistedBefore = true,
                         InstalledSha256 = null,
                         OriginalSha256 = HashFile(full),
-                        OwnedByRevamped = true,
+                        ReplacedUntrackedFile = local,
+                        OwnedByRevamped = !local,
                         RemovedByUpdate = true
                     });
                 }
@@ -1315,15 +1338,10 @@ namespace Mo2RevampedSetup
                 VolumeSerial = VolumeSerial(target),
                 PreviousNxmCommand = earlierState == null ? null : earlierState.PreviousNxmCommand,
                 CreatedShortcutPaths = request.Mode == SetupMode.Update ? shortcutsCreatedByThisOperation : null,
-                // A restore with local edits leaves Windows listing the newer
-                // version. Prefer the verified rollback baseline in that case.
-                PreviousDisplayVersion = restoredProgram && !String.IsNullOrWhiteSpace(previousState.Version)
-                    ? previousState.Version
-                    : request.Mode == SetupMode.Update
-                    ? RegisteredDisplayVersion(target) ?? (previousState != null &&
-                        String.Equals(previousState.Status, "Completed", StringComparison.OrdinalIgnoreCase)
-                            ? previousState.Version : null)
-                    : null,
+                // Use the completed inventory before an outdated Windows
+                // entry, including the verified baseline of a partial restore.
+                PreviousDisplayVersion = request.Mode == SetupMode.Update
+                    ? KnownReleaseVersion(target, previousState, true) : null,
                 // an update keeps what the first installation found; a record
                 // from before these fields knows nothing, so nothing above the
                 // folder itself is ever removed for it
@@ -1635,10 +1653,15 @@ namespace Mo2RevampedSetup
             if (!String.IsNullOrEmpty(shortcutWarning))
                 details.Append(Environment.NewLine).Append(shortcutWarning);
             if (!String.IsNullOrEmpty(uninstallWarning))
-                details.Append(Environment.NewLine).Append(uninstallWarning).Append(InstallerText.T(" El asistente de instalación todavía permite restaurar esta operación."));
+            {
+                details.Append(Environment.NewLine).Append(uninstallWarning);
+                if (request.Mode == SetupMode.Update && !String.IsNullOrEmpty(state.BackupDirectory))
+                    details.Append(InstallerText.T(" El asistente de instalación todavía permite restaurar esta operación."));
+            }
             if (!String.IsNullOrEmpty(vcWarning))
                 details.Append(Environment.NewLine).Append(vcWarning);
-            else if (vcRestartNeeded)
+            // One architecture can need a reboot while the other failed.
+            if (vcRestartNeeded)
                 details.Append(Environment.NewLine).Append(InstallerText.T("Windows pide reiniciar para terminar de instalar Microsoft Visual C++."));
             if (!String.IsNullOrEmpty(nxmWarning))
                 details.Append(Environment.NewLine).Append(nxmWarning);
@@ -1660,8 +1683,8 @@ namespace Mo2RevampedSetup
                     request.Mode == SetupMode.Update ? "Se actualizaron los archivos del programa." :
                     request.Mode == SetupMode.Migrate ? "La instalación nueva recibió los datos seleccionados." : "La instalación nueva está lista.",
                 Details = details.ToString(),
-                // without the runtime MO2 would only fail with a missing DLL
-                LaunchPath = request.LaunchWhenDone && String.IsNullOrEmpty(vcWarning) ? Path.Combine(target, "ModOrganizer.exe") : null
+                // A restart can still be required before the new DLLs are usable.
+                LaunchPath = request.LaunchWhenDone && !vcRestartNeeded && String.IsNullOrEmpty(vcWarning) ? Path.Combine(target, "ModOrganizer.exe") : null
             };
             }
             finally { payload.Dispose(); }
@@ -2192,7 +2215,8 @@ namespace Mo2RevampedSetup
                 BackupDirectory = "",
                 HasUnidentifiedBackups = update.HasUnidentifiedBackups,
                 Status = "Completed",
-                Version = update.PreviousDisplayVersion ?? "",
+                Version = String.IsNullOrWhiteSpace(update.PreviousDisplayVersion) ? "" : update.PreviousDisplayVersion,
+                RestoredVersionUnknown = String.IsNullOrWhiteSpace(update.PreviousDisplayVersion),
                 InstalledAt = DateTime.Now.ToString("o"),
                 Files = files,
                 ShortcutPaths = shortcuts,
@@ -3516,7 +3540,10 @@ namespace Mo2RevampedSetup
                 if (preserveUserData && (file.IsUserData || IsMigrationDataPath(file.Path))) continue;
                 // uninstalling removes what an earlier Revamped setup installed,
                 // instead of putting that older version back from an update's backup
-                bool existedBefore = file.ExistedBefore && !(uninstallMode && file.OwnedByRevamped);
+                // Keep retired local libraries outside the live folder on
+                // uninstall. Only Restore puts them back beside the program.
+                bool existedBefore = file.ExistedBefore && !(uninstallMode &&
+                    (file.OwnedByRevamped || (file.RemovedByUpdate && file.ReplacedUntrackedFile)));
                 string destination;
                 try { destination = SafeCombine(target, file.Path); }
                 catch { notes.Add(InstallerText.T("ruta ignorada: ") + file.Path); continue; }
@@ -4548,7 +4575,8 @@ namespace Mo2RevampedSetup
 
         private static bool ReplacedEdit(InstallFileState file)
         {
-            return file.ExistedBefore && !file.IsUserData && !file.IsPortableMarker && !file.RemovedByUpdate &&
+            // A retired file can also contain the only copy of a local edit.
+            return file.ExistedBefore && !file.IsUserData && !file.IsPortableMarker &&
                 (file.ReplacedUntrackedFile || !String.IsNullOrEmpty(file.PreviousInstalledSha256)) &&
                 !HashEquals(file.OriginalSha256, file.InstalledSha256);
         }
@@ -4565,7 +4593,7 @@ namespace Mo2RevampedSetup
             {
                 // Uninstall restores a pre-existing third-party file in place.
                 // A failed restore keeps the recovery record and backup.
-                if (uninstall && !file.OwnedByRevamped) continue;
+                if (uninstall && !file.OwnedByRevamped && !file.RemovedByUpdate) continue;
                 if (saved == null)
                     saved = Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), StateFolder, "preserved-edits", TargetKey(target));
                 string destination = saved;
@@ -6153,13 +6181,24 @@ namespace Mo2RevampedSetup
             return 0;
         }
 
-        // the version of MO2 Revamped in this folder: its record's, or the
-        // one Windows lists
+        // A rollback with no known version must not read the discarded
+        // release back from Windows if the registry could not be updated.
+        // Old records without this marker retain the usual registry fallback.
+        private static string KnownReleaseVersion(string target, InstallState state, bool completedOnly)
+        {
+            if (state != null)
+            {
+                if (!String.IsNullOrWhiteSpace(state.Version) &&
+                    (!completedOnly || String.Equals(state.Status, "Completed", StringComparison.OrdinalIgnoreCase)))
+                    return state.Version;
+                if (state.RestoredVersionUnknown) return null;
+            }
+            return RegisteredDisplayVersion(target);
+        }
+
         internal static string InstalledReleaseVersion(string target)
         {
-            InstallState state = LoadState(target);
-            if (state != null && !String.IsNullOrWhiteSpace(state.Version)) return state.Version;
-            return RegisteredDisplayVersion(target) ?? "";
+            return KnownReleaseVersion(target, LoadState(target), false) ?? "";
         }
 
         private static string RegisteredDisplayVersion(string target)
@@ -6180,15 +6219,25 @@ namespace Mo2RevampedSetup
 
         private static bool RestoreRegisteredDisplayVersion(string target, string version)
         {
-            bool updateVersion = !String.IsNullOrWhiteSpace(version);
             string normalizedTarget = Path.GetFullPath(target).TrimEnd('\\');
             using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
-            using (RegistryKey key = root.OpenSubKey(UninstallSubKey(normalizedTarget), updateVersion))
+            using (RegistryKey key = root.OpenSubKey(UninstallSubKey(normalizedTarget), true))
             {
                 if (key == null || !PathsEqual(Convert.ToString(key.GetValue("InstallLocation")), normalizedTarget)) return false;
-                if (!updateVersion) return true;
                 Changing("registry", key.Name);
-                key.SetValue("DisplayVersion", version, RegistryValueKind.String);
+                if (String.IsNullOrWhiteSpace(version)) key.DeleteValue("DisplayVersion", false);
+                else key.SetValue("DisplayVersion", version, RegistryValueKind.String);
+                int major, minor;
+                if (TryReadMajorMinor(version, out major, out minor))
+                {
+                    key.SetValue("VersionMajor", major, RegistryValueKind.DWord);
+                    key.SetValue("VersionMinor", minor, RegistryValueKind.DWord);
+                }
+                else
+                {
+                    key.DeleteValue("VersionMajor", false);
+                    key.DeleteValue("VersionMinor", false);
+                }
                 return true;
             }
         }

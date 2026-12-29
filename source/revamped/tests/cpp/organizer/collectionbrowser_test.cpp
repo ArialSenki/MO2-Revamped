@@ -575,6 +575,32 @@ void testPictures()
   pump(60);
   CHECK(g_urls.size() == 2 && pixel(0) == QColor(Qt::blue));
 
+  // A bad thumbnail must not suppress a later refresh of the same URL.
+  // Two rows sharing it should still issue only one request per attempt.
+  const QString retry = "https://media.nexusmods.com/retry.png";
+  const auto rows = page(2, {node("e", "E", "skyrimspecialedition", 1, retry),
+                             node("f", "F", "skyrimspecialedition", 1, retry)});
+  g_picture = "not a picture";
+  r.button("Refresh")->click();
+  send(r.pages().back().id, rows);
+  pump(60);
+  CHECK((g_urls == std::vector<QString>{good, bad, retry}));
+  CHECK(pixel(0).alpha() == 0 && pixel(1).alpha() == 0);
+
+  g_picture = png();
+  r.button("Refresh")->click();
+  send(r.pages().back().id, rows);
+  pump(60);
+  CHECK((g_urls == std::vector<QString>{good, bad, retry, retry}));
+  CHECK(pixel(0) == QColor(Qt::blue) && pixel(1) == QColor(Qt::blue));
+
+  // The earlier result is no longer in the list or its cache.
+  r.button("Refresh")->click();
+  send(r.pages().back().id,
+       page(1, {node("a", "A", "skyrimspecialedition", 1, good)}));
+  CHECK(g_urls.size() == 5 && g_urls.back() == good);
+  CHECK(pixel(0) == QColor(Qt::blue));
+
   // a picture too large is dropped before it is read whole
   g_picture = QByteArray(9 * 1024 * 1024, 'x');
   QImage got(1, 1, QImage::Format_ARGB32);
@@ -589,6 +615,50 @@ void testPictures()
   }));
   CHECK(got.isNull());
   g_picture = png();
+}
+
+void testLatePicture()
+{
+  Rig r;
+  const auto normal = testNetwork();
+  QPointer<dltest::ManualReply> pending;
+  int asked = 0;
+  testNetwork() = [&](const QNetworkRequest& request) -> QNetworkReply* {
+    ++asked;
+    pending = new dltest::ManualReply(request.url().toString());
+    return pending.data();
+  };
+  const QString url = "https://media.nexusmods.com/late.png";
+  const auto rows = page(1, {node("a", "A", "skyrimspecialedition", 1, url)});
+  send(r.pages().back().id, rows);
+  CHECK(asked == 1 && pending);
+  // A reply can go away without finished. No automatic retry.
+  delete pending.data();
+  pump(60);
+  CHECK(asked == 1 && !pending);
+  r.button("Refresh")->click();
+  send(r.pages().back().id, rows);
+  CHECK(asked == 2 && pending);
+
+  // The replacement search is empty by the time the picture arrives.
+  r.button("Refresh")->click();
+  send(r.pages().back().id, page(0, {}));
+  if (pending) {
+    pending->push(png());
+    pending->finish();
+    pump(60);
+  }
+  CHECK(r.list()->topLevelItemCount() == 0 && !pending);
+  r.button("Refresh")->click();
+  send(r.pages().back().id, rows);
+  CHECK(asked == 3 && pending);
+  r.w->close();
+  pump(60);
+  CHECK(!r.w);
+  if (pending) {
+    delete pending.data();
+  }
+  testNetwork() = normal;
 }
 
 // the window as the user left it, and the wait for the sign-in
@@ -720,6 +790,7 @@ int main(int argc, char** argv)
   testAllGames();
   testOverviewFailures();
   testPictures();
+  testLatePicture();
   testWindow();
   testOffline();
   testOddMoments();

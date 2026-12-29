@@ -2966,13 +2966,17 @@ void CollectionSession::pumpInstall()
     return;  // the watchdog comes back
   }
 
-  // the earliest phase with something left
-  int phase = INT_MAX;
-  for (const auto& e : m_entries) {
-    if (!isFinished(e)) {
-      phase = std::min(phase, modOf(e).phase);
+  // buildEntries uses installOrder(), sorted by phase. A retry or selection
+  // while paused can bring back an earlier phase before the timer fires.
+  const auto nextPhase = [this] {
+    for (const auto& e : m_entries) {
+      if (!isFinished(e)) {
+        return modOf(e).phase;
+      }
     }
-  }
+    return INT_MAX;
+  };
+  const int phase = nextPhase();
   if (phase == INT_MAX) {
     finalize();
     return;
@@ -2988,7 +2992,7 @@ void CollectionSession::pumpInstall()
         (mod.type == SourceType::Bundle && e.status == Status::Pending)) {
       m_installing = true;
       QPointer<CollectionSession> self(this);
-      QTimer::singleShot(0, this, [self, row] {
+      QTimer::singleShot(0, this, [self, row, phase, nextPhase, ready = e.status] {
         if (!self) {
           return;  // cov-exclude: the timer's context is the session, so it doesn't fire after the session is gone
         }
@@ -3001,12 +3005,22 @@ void CollectionSession::pumpInstall()
             self->m_installRow     = -1;
             self->m_installPercent = -1;
             emit self->entryChanged(row);
+            if (!self) {
+              return;
+            }
             self->m_installing = false;
             self->saveState();
-            emit self->changed();
             self->scheduleScan();
+            emit self->changed();
           }
         });
+        // Pause or Skip can arrive after this install was queued, including
+        // during entryChanged(). Let the guard release the slot for Continue.
+        if (!self || self->m_stage != Stage::Running ||
+            self->isFinished(self->m_entries[row]) || self->m_entries[row].status != ready ||
+            nextPhase() != phase || self->m_host.installRunning()) {
+          return;
+        }
         try {
           self->installEntry(row);
         } catch (const std::exception& e) {
@@ -3130,7 +3144,10 @@ bool CollectionSession::installEntry(int row)
   // not when the user cancelled the installer's own window after a pause
   if (installedName.isEmpty() && m_unpackCut) {
     log::debug("collection {}: '{}' was cut by the pause", m_link.slug, e.modName);
-    setStatus(row, Status::Downloaded);
+    // The user may have skipped this file while the extraction was stopping.
+    if (!isFinished(e)) {
+      setStatus(row, Status::Downloaded);
+    }
     return false;
   }
   if (installedName.isEmpty()) {

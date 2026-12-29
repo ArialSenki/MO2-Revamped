@@ -437,6 +437,7 @@ void NexusTab::loadDescription()
       background: #404040;
       color: #f1f1f1;
       max-width: 1060px;
+      overflow-wrap: anywhere;
       margin-left: auto;
       margin-right: auto;
       padding-right: 7px;
@@ -489,16 +490,13 @@ void NexusTab::loadDescription()
       display:none;
     }
 
-    summary:focus {
-      outline: 0;
+    summary:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
     }
 
     a
     {
-      /*should avoid overflow with long links forcing wordwrap regardless of spaces*/
-      overflow-wrap: break-word;
-      word-wrap: break-word;
-
       color: #8197ec;
       text-decoration: none;
     }

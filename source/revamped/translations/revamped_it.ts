@@ -8871,8 +8871,8 @@ Se succede di nuovo, allega questo file (e il mo_interface.log della cartella lo
       <translation>Apri la cartella</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Mostra un rapporto con registri e versioni, senza i tuoi dati privati, poi salvalo o copialo.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Consulta i registri e le versioni, salva lo ZIP o copia il riepilogo. Prima di condividere la segnalazione, controlla se ogni file contiene dati privati.</translation>
     </message>
     <message>
       <source>MO2 Revamped guide</source>
@@ -10601,9 +10601,17 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Scegli un ordine di caricamento dei plugin salvato e spostalo nel Cestino.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Ordina per priorità e seleziona una sola mod o un solo separatore.</translation>
+    </message>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>L&apos;elenco delle mod è cambiato. Seleziona di nuovo la destinazione.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Annulla ripristino</translation>
@@ -14405,6 +14413,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Puoi riavviare Mod Organizer come amministratore e riprovare ad avviare il programma.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Menu della barra degli strumenti</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -15771,16 +15783,16 @@ download, controllo degli aggiornamenti e informazioni sulle mod le usano.</tran
       <translation>Salvataggi del profilo</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Personaggi salvati per il profilo MO2 attivo.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Personaggi salvati per il profilo MO2 selezionato.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Personaggi con salvataggi nel profilo MO2 attivo. Selezionane uno per vederne i file.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Personaggi con salvataggi nel profilo MO2 selezionato. Selezionane uno per vederne i file.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>File associati al personaggio selezionato nel profilo MO2 attivo.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>File associati al personaggio selezionato nel profilo MO2 selezionato.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>
@@ -16017,7 +16029,7 @@ Avviarlo comunque?</translation>
       <translation>&amp;Mostra</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Es&amp;pandi tutto</translation>
     </message>
     <message>
@@ -16254,11 +16266,11 @@ Avviarlo comunque?</translation>
     </message>
     <message>
       <source>Enable selected</source>
-      <translation>Attiva selezionate</translation>
+      <translation>Attiva i plugin selezionati</translation>
     </message>
     <message>
       <source>Disable selected</source>
-      <translation>Disattiva selezionate</translation>
+      <translation>Disattiva i plugin selezionati</translation>
     </message>
     <message>
       <source>Really enable all plugins?</source>
@@ -21675,8 +21687,8 @@ Se MO2 Revamped è installato in una cartella protetta come Program Files, avvia
       <translation>Crea segnalazione di errore</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Crea segnalazione di errore&lt;/b&gt; mostra un rapporto con i registri e le versioni, senza il tuo nome utente, il nome del PC, la tua e-mail o le chiavi Nexus. Salvalo come ZIP o copiane il riepilogo.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Crea segnalazione di errore&lt;/b&gt;&lt;br&gt;Consulta i registri e le versioni, salva lo ZIP o copia il riepilogo. Prima di condividere la segnalazione, controlla se ogni file contiene dati privati.</translation>
     </message>
     <message>
       <source>Report a problem</source>
@@ -21751,8 +21763,8 @@ Se MO2 Revamped è installato in una cartella protetta come Program Files, avvia
       <translation>Plugin, archivi, i file del gioco come li vede il gioco (Dati), salvataggi e download. I giochi senza plugin o archivi non mostrano quelle schede.</translation>
     </message>
     <message>
-      <source>MO2's log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>Il registro di MO2. I suoi errori e avvisi aiutano a trovare un problema; Crea segnalazione di errore, nel menu …, li salva senza i tuoi dati privati.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Gli errori e gli avvisi nel registro di MO2 ti aiutano a trovare la causa. Nel menu … scegli «Crea segnalazione di errore». Prima di condividere la segnalazione, controlla se ogni file contiene dati privati.</translation>
     </message>
     <message>
       <source>Open this page</source>
@@ -21843,8 +21855,8 @@ Se MO2 Revamped è installato in una cartella protetta come Program Files, avvia
       <translation>6. Se qualcosa va storto</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>La campanella nella barra dei comandi elenca i problemi trovati da MO2. Crea una segnalazione di errore per condividere i registri senza i tuoi dati privati.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>La campanella sulla barra dei comandi mostra i problemi rilevati da MO2. Crea una segnalazione di errore. Prima di condividere la segnalazione, controlla se ogni file contiene dati privati.</translation>
     </message>
     <message>
       <source>Wabbajack lists</source>
@@ -26972,7 +26984,7 @@ Suggerimento: scegli «No» e fai clic sul segnale di avviso per altre informazi
     <name>ModListPrimaryCategoryMenu</name>
     <message>
       <source>Primary Category</source>
-      <translation>Categoria primaria</translation>
+      <translation>Categoria principale</translation>
     </message>
   </context>
   <context>

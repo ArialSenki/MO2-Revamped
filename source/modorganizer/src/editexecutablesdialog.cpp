@@ -1455,9 +1455,9 @@ QWidget* EditExecutablesDialog::createFluentDetails()
   head->addWidget(m_fluentIcon, 0, Qt::AlignVCenter);
   auto* names = new QVBoxLayout;
   names->setSpacing(2);
-  m_fluentName = new QLabel(card);
+  m_fluentName = new FluentPanels::ElidedLabel(card);
   m_fluentName->setObjectName(QStringLiteral("instanceDetailName"));
-  m_fluentCaption = new QLabel(card);
+  m_fluentCaption = new FluentPanels::ElidedLabel(card);
   m_fluentCaption->setObjectName(QStringLiteral("instanceDetailCaption"));
   names->addWidget(m_fluentName);
   names->addWidget(m_fluentCaption);
@@ -1666,18 +1666,19 @@ void EditExecutablesDialog::refreshFluent()
       saved ? (hasShortcut ? tr("Delete the shortcut on the desktop")
                            : tr("Start this program with Mod Organizer from the desktop"))
             : tr("Choose OK or Apply first, so the shortcut finds the program"));
+  auto* nameLabel = static_cast<FluentPanels::ElidedLabel*>(m_fluentName);
+  auto* pathLabel = static_cast<FluentPanels::ElidedLabel*>(m_fluentCaption);
   if (exe == nullptr) {
-    m_fluentName->setText(tr("No program selected"));
-    m_fluentCaption->setText(tr("Add one, or pick one in the list"));
+    nameLabel->setFullText(tr("No program selected"));
+    pathLabel->setFullText(tr("Add one, or pick one in the list"));
     m_fluentIcon->clear();
     return;
   }
 
-  m_fluentName->setText(exe->title());
+  nameLabel->setFullText(exe->title());
   const QString file = exe->binaryInfo().filePath();
-  m_fluentCaption->setText(file.isEmpty()
-                               ? tr("Choose the file it starts")
-                               : QDir::toNativeSeparators(file));
+  pathLabel->setFullText(file.isEmpty() ? tr("Choose the file it starts")
+                                        : QDir::toNativeSeparators(file));
   const QIcon icon = file.isEmpty() ? FluentIcons::glyph(0xE756, FluentIcons::Tone::Muted)
                                     : iconForExecutable(file);
   m_fluentIcon->setPixmap(icon.pixmap(32, 32));

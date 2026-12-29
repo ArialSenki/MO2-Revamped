@@ -828,6 +828,50 @@ void testCallbacks()
   pump(100);
   CHECK(kit::logHas("was removed or resumed while it finished"));
 
+  // Hiding in the same event as a cancel or pause must not orphan the
+  // reply. A refresh must see only the paused download and its partial.
+  for (const bool cancel : {true, false}) {
+    const QString name = cancel ? "cancel-stalled.7z" : "pause-stalled.7z";
+    const QString partial = f.path(name + ".unfinished");
+    const QByteArray chunk = blob(128, 27);
+    auto* stalled = new ManualReply("http://127.0.0.1:1/files/" + name);
+    stalled->head(200, {{"Content-Length", "1000"}});
+    QPointer<ManualReply> alive(stalled);
+    bool aborted = false;
+    QObject observer;
+    QObject::connect(stalled, &QNetworkReply::finished, &observer,
+                     [stalled, &aborted] { aborted = stalled->wasAborted; });
+    CHECK(addManual(f, stalled, name));
+    const int row = f.find(name);
+    CHECK(row >= 0);
+    if (row >= 0 && alive) {
+      stalled->push(chunk);
+      if (cancel) {
+        f.dm->cancelDownload(row);
+      } else {
+        f.dm->pauseDownload(row);
+      }
+      CHECK(f.is(name, cancel ? S::STATE_CANCELING : S::STATE_PAUSING));
+      f.dm->removeDownload(row, false);
+      pump(100);
+      CHECK(aborted);
+      CHECK(alive.isNull());
+      f.dm->refreshList();
+      if (cancel) {
+        CHECK(f.find(name) < 0);
+        CHECK(!QFile::exists(partial));
+        CHECK(!QFile::exists(partial + ".meta"));
+      } else {
+        CHECK(f.is(name, S::STATE_PAUSED));
+        CHECK(kit::read(partial) == chunk);
+        CHECK(DownloadLogic::readMeta(partial).paused);
+      }
+    }
+    if (alive) {
+      alive->deleteLater();
+    }
+  }
+
   // what is left in the reply can't be written: the download pauses and says so
   auto* r3 = new ManualReply("http://127.0.0.1:1/files/c3.7z");
   r3->head(200, {{"Content-Length", "1000"}});
@@ -1013,9 +1057,31 @@ void testAgain()
   pump(900);
   CHECK(!QFile::exists(f.path("again.7z.unfinished")) && f.find("again.7z") >= 0);
 
-  // yes: it gets another name and goes on
+  // Refresh while the duplicate question is open. An unrelated archive
+  // appears on cancellation and disappears when we accept the next download.
+  const auto unrelated = f.path("unrelated.7z");
+  int refreshed = 0;
+  const auto connection = QObject::connect(
+      f.dm.get(), &S::stateChanged, [&](int, S::DownloadState state) {
+        if (state == S::STATE_PAUSING && refreshed < 2) {
+          if (++refreshed == 1) {
+            write(unrelated, "unrelated");
+          } else {
+            CHECK(QFile::remove(unrelated));
+          }
+          f.dm->refreshList();
+        }
+      });
+  g_closer->answers = {QMessageBox::No};
+  CHECK(f.dm->startDownloadURLs({url}) == -1);
+  CHECK(f.find("unrelated.7z") >= 0);
   g_closer->answers = {QMessageBox::Yes};
-  f.dm->startDownloadURLs({url});
+  const int second = f.dm->startDownloadURLs({url});
+  QObject::disconnect(connection);
+  CHECK(refreshed == 2);
+  CHECK(second >= 0 && second == f.find("1_again.7z"));
+  CHECK(f.find("again.7z") >= 0);
+  CHECK(kit::read(f.path("again.7z")) == "an earlier file");
   CHECK(waitFor([&] { return f.stateOf("1_again.7z") == S::STATE_READY; }));
   CHECK(kit::read(f.path("1_again.7z")) == body);
 

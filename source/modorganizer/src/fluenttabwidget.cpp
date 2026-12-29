@@ -115,7 +115,12 @@ public:
 protected:
   bool eventFilter(QObject*, QEvent* e) override
   {
-    if (canChangeTab(e)) {
+    // A key that doesn't move the selection must not leave an old page
+    // behind for a later programmatic change.
+    if (e->type() == QEvent::KeyRelease) {
+      *m_target = QPixmap();
+    }
+    if (FluentMotion::enabled() && canChangeTab(e)) {
       if (auto* pages = m_tabs->findChild<QStackedWidget*>(); pages && pages->isVisible()) {
         *m_target = pages->grab();
       }
@@ -134,14 +139,24 @@ private:
       const auto* mouse = static_cast<QMouseEvent*>(e);
       const int tab     = m_tabs->tabBar()->tabAt(mouse->position().toPoint());
       return mouse->button() == Qt::LeftButton && tab >= 0 &&
-             tab != m_tabs->currentIndex();
+             tab != m_tabs->currentIndex() && m_tabs->isTabEnabled(tab);
     }
 
     if (e->type() == QEvent::KeyPress) {
-      // the arrows on the bar, and the tab widget's Ctrl shortcuts
+      // Ctrl by itself (or e.g. Ctrl+C) never selects a page.
       const auto* key = static_cast<QKeyEvent*>(e);
-      return key->key() == Qt::Key_Left || key->key() == Qt::Key_Right ||
-             key->modifiers().testFlag(Qt::ControlModifier);
+      const int code  = key->key();
+      const bool cycle = key->modifiers().testFlag(Qt::ControlModifier) &&
+                         (code == Qt::Key_Tab || code == Qt::Key_Backtab);
+      if (code != Qt::Key_Left && code != Qt::Key_Right && !cycle) {
+        return false;
+      }
+      for (int i = 0; i < m_tabs->count(); ++i) {
+        if (i != m_tabs->currentIndex() && m_tabs->isTabVisible(i) &&
+            m_tabs->isTabEnabled(i)) {
+          return true;
+        }
+      }
     }
 
     return false;

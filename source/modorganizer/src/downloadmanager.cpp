@@ -422,7 +422,11 @@ void DownloadManager::refreshList()
     Context cx = {*this, seen, nameFilters, {}};
 
     for (auto&& d : m_ActiveDownloads) {
-      cx.seen.insert(d->m_FileName.toLower().toStdWString());
+      // During "Download again?" the old archive still belongs to its own
+      // row. The proposed download owns only the unfinished file.
+      if (!d->m_AwaitingDuplicateChoice) {
+        cx.seen.insert(d->m_FileName.toLower().toStdWString());
+      }
       cx.seen.insert(
           QFileInfo(d->m_Output.fileName()).fileName().toLower().toStdWString());
     }
@@ -641,7 +645,8 @@ void DownloadManager::addReadOnlySources(std::set<std::wstring>& seen,
 }
 
 bool DownloadManager::addDownload(const QStringList& URLs, QString gameName, int modID,
-                                  int fileID, const ModRepositoryFileInfo* fileInfo)
+                                  int fileID, const ModRepositoryFileInfo* fileInfo,
+                                  unsigned int* createdID)
 {
   // MO2 Revamped: first() of an empty list (a plugin's empty list, or an nxm
   // answer whose links were all dropped as not https) read past the end
@@ -658,17 +663,28 @@ bool DownloadManager::addDownload(const QStringList& URLs, QString gameName, int
   log::debug("selected download url: {}", Revamped::safeLog(preferredUrl.toString()));
   QNetworkRequest request = DownloadLogic::downloadRequest(
       preferredUrl, m_Host->userAgent());
-  return addDownload(m_Host->get(request), URLs, fileName,
-                     gameName, modID, fileID, fileInfo);
+  return addDownloadReply(m_Host->get(request), URLs, fileName,
+                          gameName, modID, fileID, fileInfo, createdID);
 }
 
 bool DownloadManager::addDownload(QNetworkReply* reply, const QStringList& URLs,
                                   const QString& fileName, QString gameName, int modID,
                                   int fileID, const ModRepositoryFileInfo* fileInfo)
 {
+  return addDownloadReply(reply, URLs, fileName, gameName, modID, fileID, fileInfo, nullptr);
+}
+
+bool DownloadManager::addDownloadReply(QNetworkReply* reply, const QStringList& URLs,
+                                       const QString& fileName, QString gameName, int modID,
+                                       int fileID, const ModRepositoryFileInfo* fileInfo,
+                                       unsigned int* createdID)
+{
   // download invoked from an already open network reply (i.e. download link in the
   // browser)
   DownloadInfo* newDownload = DownloadInfo::createNew(fileInfo, URLs);
+  if (createdID) {
+    *createdID = newDownload->m_DownloadID;
+  }
 
   QString baseName = fileName;
   if (!fileInfo->fileName.isEmpty()) {
@@ -820,22 +836,36 @@ bool DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownl
     m_ActiveDownloads.append(newDownload);
     m_StartingNames.remove(newDownload->m_FileName.toLower());
 
+    // Callbacks and the modal question can change the list or remove this row.
+    const unsigned int downloadID = newDownload->m_DownloadID;
     emit update(-1);
     emit downloadAdded();
 
-    // the question below and the events run here can finish and remove it
-    const unsigned int downloadID = newDownload->m_DownloadID;
-
+    newDownload = downloadInfoByID(downloadID);
+    if (!newDownload) {
+      return true;
+    }
     if (QFile::exists(m_OutputDirectory + "/" + newDownload->m_FileName)) {
+      newDownload->m_AwaitingDuplicateChoice = true;
       setState(newDownload, STATE_PAUSING);
       QCoreApplication::processEvents();
-      if (QMessageBox::question(
+      newDownload = downloadInfoByID(downloadID);
+      if (!newDownload) {
+        return true;
+      }
+      const auto answer = QMessageBox::question(
               m_ParentWidget, tr("Download again?"),
               tr("A file with the same name \"%1\" has already been downloaded. "
                  "Do you want to download it again? The new file will receive a "
                  "different name.")
                   .arg(newDownload->m_FileName),
-              QMessageBox::Yes | QMessageBox::No) == QMessageBox::No) {
+              QMessageBox::Yes | QMessageBox::No);
+      newDownload = downloadInfoByID(downloadID);
+      if (!newDownload) {
+        return true;
+      }
+      newDownload->m_AwaitingDuplicateChoice = false;
+      if (answer == QMessageBox::No) {
         // MO2 Revamped: canceled right away, which aborts a running reply; as
         // "canceling" it went on until its next progress, or forever when the
         // server stalled. Finished below (the row, .unfinished and .meta go)
@@ -1018,6 +1048,13 @@ bool DownloadManager::removeFile(int index, bool deleteFile)
   }
 
   DownloadInfo* download = m_ActiveDownloads.at(index);
+  if (download->m_State == STATE_CANCELING ||
+      (download->m_State == STATE_PAUSING && download->m_Reply != nullptr &&
+       download->m_Reply->isRunning())) {
+    // Let the queued stop finish with the row attached. Removing it now
+    // targets the final path and strands the unfinished file and metadata.
+    return false;
+  }
   const auto verdict = DownloadLogic::removeVerdict(download->m_ReadOnly, download->m_State);
   if (verdict == DownloadLogic::RemoveVerdict::ReadOnly) {
     // MO2 Revamped: a read-only source's archive is neither hidden nor deleted
@@ -1242,13 +1279,25 @@ void DownloadManager::stopReplySoon(DownloadInfo* info)
   // the download stayed "pausing" or "canceling". The reply is stopped once the
   // caller is done (finishing removes a canceled row), unless progress did it.
   const unsigned int downloadID = info->m_DownloadID;
+  const quint32 taskID          = info->m_TaskProgressId;
   QPointer<QNetworkReply> reply(info->m_Reply);
   QMetaObject::invokeMethod(
       this,
-      [this, downloadID, reply] {
+      [this, downloadID, taskID, reply] {
         DownloadInfo* current = downloadInfoByID(downloadID);
-        if (reply.isNull() || current == nullptr || current->m_Reply != reply ||
-            !reply->isRunning()) {
+        if (current == nullptr) {
+          // A callback removed the row before the queued stop. replyFinished()
+          // cannot find it now, so release the original reply and its progress.
+          TaskProgressManager::instance().forgetMe(taskID);
+          if (reply && reply->isRunning()) {
+            reply->abort();
+          }
+          if (reply) {
+            reply->deleteLater();
+          }
+          return;
+        }
+        if (reply.isNull() || current->m_Reply != reply || !reply->isRunning()) {
           return;
         }
         if (current->m_State == STATE_PAUSING || current->m_State == STATE_CANCELING) {
@@ -2337,14 +2386,16 @@ int DownloadManager::startDownloadURLs(const QStringList& urls)
     return -1;
   }
   ModRepositoryFileInfo info;
-  const int before = static_cast<int>(m_ActiveDownloads.size());
-  // MO2 Revamped: none when its file couldn't be opened, or when the user said
-  // No to downloading a file that is already there (the download is gone)
-  if (!addDownload(urls, "", -1, -1, &info) ||
-      static_cast<int>(m_ActiveDownloads.size()) <= before) {
+  // A refresh can add or remove unrelated rows while the dialog is open.
+  unsigned int createdID = 0;
+  if (!addDownload(urls, "", -1, -1, &info, &createdID)) {
     return -1;
   }
-  return static_cast<int>(m_ActiveDownloads.size()) - 1;
+  const auto* added = downloadInfoByID(createdID);
+  if (!added || added->m_State == STATE_CANCELED || added->m_State == STATE_CANCELING) {
+    return -1;
+  }
+  return indexByInfo(added);
 }
 
 int DownloadManager::startDownloadNexusFile(int modID, int fileID)

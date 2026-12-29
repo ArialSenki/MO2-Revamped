@@ -8838,7 +8838,7 @@ Toch starten?</translation>
       <translation>Dit bestand zit in een archief of heeft geen voorbeeldprogramma gekoppeld</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Alles &amp;uitvouwen</translation>
     </message>
     <message>
@@ -8847,7 +8847,7 @@ Toch starten?</translation>
     </message>
     <message>
       <source>&amp;Refresh</source>
-      <translation>&amp;Verversen</translation>
+      <translation>Ve&amp;rversen</translation>
     </message>
     <message>
       <source>&amp;Save tree as text…</source>
@@ -8937,7 +8937,7 @@ Toch starten?</translation>
     </message>
     <message>
       <source>&amp;Delete…</source>
-      <translation>&amp;Verwijderen…</translation>
+      <translation>Verwij&amp;deren…</translation>
     </message>
     <message>
       <source>Move &quot;%1&quot; to the Recycle Bin?</source>
@@ -8992,7 +8992,7 @@ Toch starten?</translation>
     </message>
     <message>
       <source>Any</source>
-      <translation>Elk</translation>
+      <translation>Minstens één</translation>
     </message>
     <message>
       <source>Show mods that match at least one active filter.</source>
@@ -12167,7 +12167,7 @@ Als je ze verwijdert, verdwijnen ook de bestanden van die instanties. Toch verwi
     </message>
     <message>
       <source>Any</source>
-      <translation>Elk</translation>
+      <translation>Minstens één</translation>
     </message>
     <message>
       <source>Show mods that match at least one active filter.</source>
@@ -12752,8 +12752,8 @@ Fout: %1</translation>
       <translation>De issue tracker van MO2 Revamped op GitHub openen.</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Een voorbeeld van een rapport met de logs en versies, zonder je privégegevens, bekijken en het dan opslaan of kopiëren.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Bekijk de logs en versies, sla het ZIP-bestand op of kopieer de samenvatting. Controleer elk bestand op privégegevens voordat je het rapport deelt.</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -16201,6 +16201,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Een opgeslagen pluginlaadvolgorde kiezen en naar de Prullenbak sturen.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Sorteer op prioriteit en selecteer één mod of scheidingsregel.</translation>
+    </message>
   </context>
   <context>
     <name>ModListPrimaryCategoryMenu</name>
@@ -16257,6 +16261,10 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>De modlijst is gewijzigd. Selecteer de bestemming opnieuw.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Herstel ongedaan maken</translation>
@@ -21073,6 +21081,10 @@ Je kunt Mod Organizer opnieuw starten als administrator en het programma nogmaal
       <source>Start Steam</source>
       <translation>Steam starten</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Menu&apos;s op de werkbalk</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -22453,8 +22465,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. Als er iets misgaat</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>De bel op de opdrachtbalk toont de problemen die MO2 heeft gevonden. Maak een bugrapport om de logs te delen zonder je privégegevens.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>De bel op de opdrachtbalk toont de problemen die MO2 heeft gevonden. Maak een bugrapport. Controleer elk bestand op privégegevens voordat je het rapport deelt.</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -22933,8 +22945,8 @@ p, li { white-space: pre-wrap; }
       <translation>Als er iets misgaat.</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Bugrapport maken&lt;/b&gt; toont een rapport met de logs en versies, zonder je gebruikersnaam, pc-naam, e-mailadres of Nexus-sleutels. Sla het op als ZIP of kopieer de samenvatting ervan.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Bugrapport maken&lt;/b&gt;&lt;br&gt;Bekijk de logs en versies, sla het ZIP-bestand op of kopieer de samenvatting. Controleer elk bestand op privégegevens voordat je het rapport deelt.</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -23265,8 +23277,8 @@ p, li { white-space: pre-wrap; }
       <translation>Plugins, archieven, de bestanden van het spel zoals het spel ze ziet (Data), saves en downloads. Spellen zonder plugins of archieven tonen die tabbladen niet.</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>Het log van MO2. Fouten en waarschuwingen hier helpen bij het vinden van een probleem; Bugrapport maken in het menu … slaat ze zonder je privégegevens op.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Fouten en waarschuwingen in het MO2-log helpen je de oorzaak te vinden. Kies in het menu … voor ‘Bugrapport maken’. Controleer elk bestand op privégegevens voordat je het rapport deelt.</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -25049,16 +25061,16 @@ Als MO2 Revamped in een beschermde map zoals Program Files is geïnstalleerd, vo
       <translation>Profielsaves</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Personages die voor het actieve MO2-profiel zijn opgeslagen.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Personages die voor het geselecteerde MO2-profiel zijn opgeslagen.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Personages met savebestanden in het actieve MO2-profiel. Selecteer er een om zijn bestanden te zien.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Personages met savebestanden in het geselecteerde MO2-profiel. Selecteer er een om zijn bestanden te zien.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Bestanden die horen bij het geselecteerde personage in het actieve MO2-profiel.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Bestanden die horen bij het geselecteerde personage in het geselecteerde MO2-profiel.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

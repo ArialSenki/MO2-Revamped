@@ -127,7 +127,7 @@ public:
   void restoreState(const Settings& s) override;
   bool canHandleUnmanaged() const override;
 
-  void activateItems(QTreeView* tree);
+  void activateItem(QTreeView* tree, const QModelIndex& index);
   void openItems(QTreeView* tree, bool hooked);
   void previewItems(QTreeView* tree);
   void exploreItems(QTreeView* tree);

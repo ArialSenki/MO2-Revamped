@@ -8696,7 +8696,7 @@ Start it anyway?</source>
       <translation>이 파일은 압축 파일 안에 있거나 연결된 미리 보기 처리자가 없습니다.</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>모두 펼치기(&amp;P)</translation>
     </message>
     <message>
@@ -12017,7 +12017,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Refresh</source>
-      <translation>새로 고침</translation>
+      <translation>새로 고침(&amp;R)</translation>
     </message>
     <message>
       <source>Clear filters</source>
@@ -12331,11 +12331,11 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Help</source>
-      <translation>도움말</translation>
+      <translation>도움말(&amp;H)</translation>
     </message>
     <message>
       <source>&amp;Toolbars</source>
-      <translation>도구 모음</translation>
+      <translation>도구 모음(&amp;T)</translation>
     </message>
     <message>
       <source>Log</source>
@@ -12347,7 +12347,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Executables...</source>
-      <translation>실행 파일...</translation>
+      <translation>실행 파일(&amp;E)...</translation>
     </message>
     <message>
       <source>Configure the executables that can be started through Mod Organizer</source>
@@ -12355,7 +12355,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Settings...</source>
-      <translation>설정...</translation>
+      <translation>설정(&amp;S)...</translation>
     </message>
     <message>
       <source>Configure settings and workarounds</source>
@@ -12363,7 +12363,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>Visit &amp;Nexus</source>
-      <translation>Nexus 페이지 방문</translation>
+      <translation>Nexus 페이지 방문(&amp;N)</translation>
     </message>
     <message>
       <source>Visit the Nexus website in your browser for more mods</source>
@@ -12371,7 +12371,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>MO2 Revamped on &amp;GitHub</source>
-      <translation>GitHub의 MO2 Revamped</translation>
+      <translation>GitHub의 MO2 Revamped(&amp;G)</translation>
     </message>
     <message>
       <source>GitHub</source>
@@ -12387,7 +12387,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Notifications...</source>
-      <translation>알림...</translation>
+      <translation>알림(&amp;N)...</translation>
     </message>
     <message>
       <source>Open the notifications dialog</source>
@@ -12407,7 +12407,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Endorse MO2 Revamped</source>
-      <translation>MO2 Revamped 추천</translation>
+      <translation>MO2 Revamped 추천(&amp;E)</translation>
     </message>
     <message>
       <source>Endorse</source>
@@ -12419,7 +12419,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>Manage Instan&amp;ces...</source>
-      <translation>인스턴스 관리...</translation>
+      <translation>인스턴스 관리(&amp;C)...</translation>
     </message>
     <message>
       <source>Manage instances…</source>
@@ -12431,31 +12431,31 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Small icons</source>
-      <translation>작은 아이콘</translation>
+      <translation>작은 아이콘(&amp;S)</translation>
     </message>
     <message>
       <source>Lar&amp;ge icons</source>
-      <translation>큰 아이콘</translation>
+      <translation>큰 아이콘(&amp;G)</translation>
     </message>
     <message>
       <source>&amp;Icons only</source>
-      <translation>아이콘만</translation>
+      <translation>아이콘만(&amp;I)</translation>
     </message>
     <message>
       <source>&amp;Text only</source>
-      <translation>텍스트만</translation>
+      <translation>텍스트만(&amp;T)</translation>
     </message>
     <message>
       <source>I&amp;cons and text</source>
-      <translation>아이콘과 텍스트</translation>
+      <translation>아이콘과 텍스트(&amp;C)</translation>
     </message>
     <message>
       <source>M&amp;edium icons</source>
-      <translation>중간 아이콘</translation>
+      <translation>중간 아이콘(&amp;E)</translation>
     </message>
     <message>
       <source>Status &amp;bar</source>
-      <translation>상태 표시줄</translation>
+      <translation>상태 표시줄(&amp;B)</translation>
     </message>
     <message>
       <source>Mod list actions, backups, and folders</source>
@@ -12551,7 +12551,7 @@ Error: %1</source>
     </message>
     <message>
       <source>&amp;Borderless window</source>
-      <translation>테두리 없는 창</translation>
+      <translation>테두리 없는 창(&amp;B)</translation>
     </message>
     <message>
       <source>The game starts in a window without a border that covers the screen, at its resolution. Turned off, the game gets back its display settings.</source>
@@ -12658,8 +12658,8 @@ Error: %1</source>
       <translation>GitHub의 MO2 Revamped 이슈 트래커를 엽니다.</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>개인 데이터 없이 로그와 버전이 담긴 보고서를 미리 보고 저장하거나 복사합니다.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>로그와 버전을 확인하고 ZIP 파일을 저장하거나 요약을 복사하세요. 공유하기 전에 각 파일에 개인 정보가 있는지 확인하세요.</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -13235,7 +13235,7 @@ The guide is always in the … menu.</source>
     </message>
     <message>
       <source>Support MO2 Revamped</source>
-      <translation>MO2 Revamped 후원</translation>
+      <translation>MO2 Revamped 추천</translation>
     </message>
     <message>
       <source>This will submit your endorsement to the MO2 Revamped listing on Nexus Mods.</source>
@@ -13355,7 +13355,7 @@ The guide is always in the … menu.</source>
     </message>
     <message>
       <source>&amp;Import Nexus categories</source>
-      <translation>Nexus 카테고리 가져오기</translation>
+      <translation>Nexus 카테고리 가져오기(&amp;I)</translation>
     </message>
     <message>
       <source>Map this game&apos;s Nexus categories to yours automatically.</source>
@@ -13363,7 +13363,7 @@ The guide is always in the … menu.</source>
     </message>
     <message>
       <source>Use &amp;old category defaults</source>
-      <translation>이전 기본 카테고리 사용</translation>
+      <translation>이전 기본 카테고리 사용(&amp;O)</translation>
     </message>
     <message>
       <source>Start with the categories Mod Organizer has always come with.</source>
@@ -13371,7 +13371,7 @@ The guide is always in the … menu.</source>
     </message>
     <message>
       <source>Do &amp;nothing</source>
-      <translation>아무것도 안 함</translation>
+      <translation>아무것도 안 함(&amp;N)</translation>
     </message>
     <message>
       <source>Start without categories and set them up yourself.</source>
@@ -13379,7 +13379,7 @@ The guide is always in the … menu.</source>
     </message>
     <message>
       <source>&amp;Close</source>
-      <translation>닫기</translation>
+      <translation>닫기(&amp;C)</translation>
     </message>
     <message>
       <source>Set up category mappings</source>
@@ -13391,7 +13391,7 @@ The guide is always in the … menu.</source>
     </message>
     <message>
       <source>&amp;Open categories dialog</source>
-      <translation>카테고리 대화 상자 열기</translation>
+      <translation>카테고리 대화 상자 열기(&amp;O)</translation>
     </message>
     <message>
       <source>Set up the mappings yourself in the category editor.</source>
@@ -13399,7 +13399,7 @@ The guide is always in the … menu.</source>
     </message>
     <message>
       <source>&amp;Disable Nexus mappings</source>
-      <translation>Nexus 매핑 비활성화</translation>
+      <translation>Nexus 매핑 비활성화(&amp;D)</translation>
     </message>
     <message>
       <source>Keep categories as they are. You can turn mappings back on in Settings.</source>
@@ -13407,7 +13407,7 @@ The guide is always in the … menu.</source>
     </message>
     <message>
       <source>&amp;Don&apos;t show this again</source>
-      <translation>다시 표시 안 함</translation>
+      <translation>다시 표시 안 함(&amp;D)</translation>
     </message>
     <message>
       <source>Finish merging mods</source>
@@ -13941,7 +13941,7 @@ MO2가 다음 파일을 완전히 복구할 수 없었습니다: %1
     </message>
     <message>
       <source>M&amp;ain toolbar</source>
-      <translation>주 도구 모음</translation>
+      <translation>주 도구 모음(&amp;A)</translation>
     </message>
     <message>
       <source>A game support wiki is available for this game. Open it now? You can also open it later from the &quot;...&quot; menu.</source>
@@ -13973,91 +13973,91 @@ If it happens again, create a bug report and attach it, with this file, when you
     </message>
     <message>
       <source>&amp;Run</source>
-      <translation>실행</translation>
+      <translation>실행(&amp;R)</translation>
     </message>
     <message>
       <source>&amp;File</source>
-      <translation>파일</translation>
+      <translation>파일(&amp;F)</translation>
     </message>
     <message>
       <source>&amp;Menu</source>
-      <translation>메뉴</translation>
+      <translation>메뉴(&amp;M)</translation>
     </message>
     <message>
       <source>&amp;View</source>
-      <translation>보기</translation>
+      <translation>보기(&amp;V)</translation>
     </message>
     <message>
       <source>E&amp;xit</source>
-      <translation>나가기</translation>
+      <translation>나가기(&amp;X)</translation>
     </message>
     <message>
       <source>M&amp;edium Icons</source>
-      <translation>중간 아이콘</translation>
+      <translation>중간 아이콘(&amp;E)</translation>
     </message>
     <message>
       <source>Install &amp;Mod...</source>
-      <translation>모드 설치...</translation>
+      <translation>모드 설치(&amp;M)...</translation>
     </message>
     <message>
       <source>Lar&amp;ge Icons</source>
-      <translation>큰 아이콘</translation>
+      <translation>큰 아이콘(&amp;G)</translation>
     </message>
     <message>
       <source>&amp;Tools</source>
-      <translation>도구</translation>
+      <translation>도구(&amp;T)</translation>
     </message>
     <message>
       <source>&amp;Icons Only</source>
-      <translation>아이콘만 보기</translation>
+      <translation>아이콘만 보기(&amp;I)</translation>
     </message>
     <message>
       <source>M&amp;ain Toolbar</source>
-      <translation>메인 툴바</translation>
+      <translation>메인 툴바(&amp;A)</translation>
     </message>
     <message>
       <source>Install &amp;Mod</source>
-      <translation>모드 설치</translation>
+      <translation>모드 설치(&amp;M)</translation>
     </message>
     <message>
       <source>&amp;Profiles</source>
-      <translation>프로필</translation>
+      <translation>프로필(&amp;P)</translation>
     </message>
     <message>
       <source>&amp;Update Mod Organizer</source>
-      <translation>모드 오거나이저 업데이트</translation>
+      <translation>모드 오거나이저 업데이트(&amp;U)</translation>
     </message>
     <message>
       <source>&amp;Settings</source>
-      <translation>설정</translation>
+      <translation>설정(&amp;S)</translation>
     </message>
     <message>
       <source>&amp;Small Icons</source>
-      <translation>작은 아이콘</translation>
+      <translation>작은 아이콘(&amp;S)</translation>
     </message>
     <message>
       <source>&amp;Endorse ModOrganizer</source>
-      <translation>ModOrganizer 추천하기</translation>
+      <translation>ModOrganizer 추천하기(&amp;E)</translation>
     </message>
     <message>
       <source>I&amp;cons and Text</source>
-      <translation>아이콘과 텍스트 보기</translation>
+      <translation>아이콘과 텍스트 보기(&amp;C)</translation>
     </message>
     <message>
       <source>&amp;Executables</source>
-      <translation>실행 프로그램</translation>
+      <translation>실행 프로그램(&amp;E)</translation>
     </message>
     <message>
       <source>&amp;Tool Plugins</source>
-      <translation>도구 플러그인</translation>
+      <translation>도구 플러그인(&amp;T)</translation>
     </message>
     <message>
       <source>&amp;Profiles...</source>
-      <translation>프로필...</translation>
+      <translation>프로필(&amp;P)...</translation>
     </message>
     <message>
       <source>&amp;Text Only</source>
-      <translation>텍스트만 보기</translation>
+      <translation>텍스트만 보기(&amp;T)</translation>
     </message>
     <message>
       <source>Data</source>
@@ -16248,6 +16248,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>저장된 플러그인 로드 순서를 선택하여 휴지통으로 보냅니다.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>우선순위순으로 정렬한 다음 모드나 구분선을 하나만 선택하세요.</translation>
+    </message>
   </context>
   <context>
     <name>ModListPrimaryCategoryMenu</name>
@@ -16304,6 +16308,10 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>모드 목록이 변경되었습니다. 삽입할 위치를 다시 선택하세요.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>초기화 취소</translation>
@@ -21184,6 +21192,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Mod Organizer를 관리자 권한으로 다시 시작한 후 프로그램을 다시 실행해 보십시오.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>도구 모음 메뉴</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -22572,8 +22584,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. 문제가 생겼을 때</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>명령 모음의 벨은 MO2가 발견한 문제를 나열합니다. 버그 보고서를 만들면 개인 데이터 없이 로그를 공유할 수 있습니다.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>명령 모음의 종 아이콘을 누르면 MO2가 감지한 문제가 표시됩니다. 버그 보고서를 만드세요. 공유하기 전에 각 파일에 개인 정보가 있는지 확인하세요.</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -23052,8 +23064,8 @@ p, li { white-space: pre-wrap; }
       <translation>문제가 생겼을 때.</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;버그 보고서 만들기&lt;/b&gt;는 사용자 이름, PC 이름, 이메일, Nexus 키 없이 로그와 버전이 담긴 보고서를 표시합니다. ZIP으로 저장하거나 요약을 복사하세요.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;버그 보고서 만들기&lt;/b&gt;&lt;br&gt;로그와 버전을 확인하고 ZIP 파일을 저장하거나 요약을 복사하세요. 공유하기 전에 각 파일에 개인 정보가 있는지 확인하세요.</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -23384,8 +23396,8 @@ p, li { white-space: pre-wrap; }
       <translation>플러그인, 압축 파일, 게임이 보는 게임 파일(Data), 세이브, 다운로드. 플러그인이나 압축 파일이 없는 게임에는 해당 탭이 표시되지 않습니다.</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>MO2의 로그입니다. 여기의 오류와 경고는 문제를 찾는 데 도움이 되며, … 메뉴의 버그 보고서 만들기는 개인 데이터 없이 이를 저장합니다.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>MO2 로그의 오류와 경고는 원인을 찾는 데 도움이 됩니다. … 메뉴에서 ‘버그 보고서 만들기’를 선택하세요. 공유하기 전에 각 파일에 개인 정보가 있는지 확인하세요.</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -25211,16 +25223,16 @@ MO2 Revamped가 Program Files 같은 보호된 폴더에 설치되어 있다면 
       <translation>프로필 세이브</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>활성 MO2 프로필에 저장된 캐릭터입니다.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>선택한 MO2 프로필에 저장된 캐릭터입니다.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>활성 MO2 프로필에 세이브 파일이 있는 캐릭터입니다. 하나를 선택하면 파일을 볼 수 있습니다.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>선택한 MO2 프로필에 세이브 파일이 있는 캐릭터입니다. 하나를 선택하면 파일을 볼 수 있습니다.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>활성 MO2 프로필에서 선택한 캐릭터와 연결된 파일입니다.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>선택한 MO2 프로필에서 선택한 캐릭터와 연결된 파일입니다.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

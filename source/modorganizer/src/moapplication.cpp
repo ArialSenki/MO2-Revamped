@@ -1791,8 +1791,22 @@ void squarePopupSurface(QWidget* popup)
   }
 
   const auto mark = [](QWidget* w) {
-    if (!w->property(NativeCornersProperty).toBool()) {
+    bool refresh = !w->property(NativeCornersProperty).toBool();
+    if (refresh) {
       w->setProperty(NativeCornersProperty, true);
+    }
+    if (qobject_cast<QMenu*>(w)) {
+      // Re-evaluate each time a menu opens, including on another monitor.
+      // Other scales keep the theme's full, solid separator.
+      const qreal quarters = w->devicePixelRatioF() * 4;
+      const bool fine = quarters >= 5 && quarters <= 8 &&
+                        qFuzzyCompare(quarters, qreal(qRound(quarters)));
+      if (w->property("fluentFineSeparators").toBool() != fine) {
+        w->setProperty("fluentFineSeparators", fine);
+        refresh = true;
+      }
+    }
+    if (refresh) {
       // a list added after the rule was set reads its style again
       if (w->testAttribute(Qt::WA_WState_Polished)) {
         w->style()->unpolish(w);
@@ -2135,7 +2149,7 @@ bool MOApplication::dispatch(QObject* receiver, QEvent* event)
     }
 
     // Fluent v4: menu and button icons in the theme's ink
-        if (auto* menu = qobject_cast<QMenu*>(receiver)) {
+    if (auto* menu = qobject_cast<QMenu*>(receiver)) {
       FluentIcons::apply(menu);
     } else if (auto* window = qobject_cast<QWidget*>(receiver);
                window != nullptr && window->isWindow() &&
@@ -2198,9 +2212,19 @@ bool MOApplication::dispatch(QObject* receiver, QEvent* event)
         int lift = isToolTip ? 0 : 6;
         // Qt can anchor a menu to the full screen instead of the work area.
         // Set the destination before the animation captures it.
-        if (mo2r::wine::nativeWine() && popup->screen()) {
-          const QRect area = popup->screen()->availableGeometry();
+        // Native Windows can place a tall menu over the taskbar as well.
+        // Leave the platform placement of other native popups unchanged.
+        const bool menu = qobject_cast<QMenu*>(popup) != nullptr;
+        if (menu || mo2r::wine::nativeWine()) {
           const QRect frame = popup->frameGeometry();
+          // On first show the native window can still report the primary
+          // screen. Qt has already positioned the menu in global coordinates.
+          QScreen* screen = menu ? QGuiApplication::screenAt(frame.center()) : nullptr;
+          if (!screen && menu)
+            screen = QGuiApplication::screenAt(frame.topLeft());
+          if (!screen)
+            screen = popup->screen();
+          const QRect area = screen ? screen->availableGeometry() : QRect();
           if (area.isValid() && !area.contains(frame)) {
             const int x = qBound(area.left(), frame.left(),
                                  qMax(area.left(), area.right() - frame.width() + 1));
@@ -2208,7 +2232,8 @@ bool MOApplication::dispatch(QObject* receiver, QEvent* event)
                                  qMax(area.top(), area.bottom() - frame.height() + 1));
             popup->move(x, y);
           }
-          lift = qBound(0, popup->y() - area.top(), lift);
+          if (area.isValid())
+            lift = qBound(0, popup->y() - area.top(), lift);
         }
         FluentMotion::popIn(popup, lift);
       }

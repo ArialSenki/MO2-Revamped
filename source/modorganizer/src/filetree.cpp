@@ -916,7 +916,7 @@ void FileTree::addCommonMenus(QMenu& menu)
 {
   menu.addSeparator();
 
-  MenuItem(tr("Ex&pand all"))
+  MenuItem(tr("E&xpand all"))
       .icon(":/MO/gui/contextmenu/expand.svg")
       .callback([&] {
         expandAll();

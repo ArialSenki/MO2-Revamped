@@ -28,7 +28,17 @@
 WizardChoiceButton::WizardChoiceButton(const QString& text, const QString& description,
                                        QWidget* parent)
     : QCommandLinkButton(text, description, parent)
-{}
+{
+  // GamePage names each row before filling it. A long game name must not
+  // widen the list beyond its viewport, which has no horizontal scrollbar.
+  connect(this, &QObject::objectNameChanged, this, [this](const QString& name) {
+    if (name == QStringLiteral("gameChoice")) {
+      auto policy = sizePolicy();
+      policy.setHorizontalPolicy(QSizePolicy::Ignored);
+      setSizePolicy(policy);
+    }
+  });
+}
 
 void WizardChoiceButton::paintEvent(QPaintEvent*)
 {
@@ -81,19 +91,34 @@ void WizardChoiceButton::paintEvent(QPaintEvent*)
           ? rect().adjusted(textLeft, 0, -RightMargin, 0)
           : rect().adjusted(textLeft, TopMargin, -RightMargin, 0);
   p.setFont(titleFont);
+  const bool gameRow = objectName() == QStringLiteral("gameChoice");
+  QString title = text();
+  if (gameRow) {
+    // Measure the literal name and keep any edition suffix visible.
+    title.replace(QStringLiteral("&&"), QStringLiteral("&"));
+    title = p.fontMetrics().elidedText(title, Qt::ElideMiddle, titleRect.width());
+    flags = 0;
+  }
   p.drawItemText(titleRect.translated(hOffset, vOffset),
                  flags | (description().isEmpty() ? Qt::AlignVCenter : Qt::AlignTop),
-                 option.palette, isEnabled(), text(), QPalette::ButtonText);
+                 option.palette, isEnabled(), title, QPalette::ButtonText);
   if (!description().isEmpty()) {
     p.setFont(descriptionFont);
     p.setPen(isEnabled() && m_descriptionColor.isValid()
                  ? m_descriptionColor
                  : option.palette.color(QPalette::ButtonText));
-    p.drawItemText(rect()
-                       .adjusted(textLeft, descriptionTop, -RightMargin, -BottomMargin)
-                       .translated(hOffset, vOffset),
-                   flags | Qt::TextWordWrap | Qt::ElideRight, option.palette, isEnabled(),
-                   description(), QPalette::NoRole);
+    const QRect area = rect().adjusted(textLeft, descriptionTop, -RightMargin, -BottomMargin)
+                           .translated(hOffset, vOffset);
+    const int detailFlags = flags | Qt::TextWordWrap | Qt::AlignLeft;
+    QString detail = description();
+    if (gameRow) {
+      const auto metrics = p.fontMetrics();
+      const auto needed = metrics.boundingRect(area, detailFlags, detail);
+      if (needed.width() > area.width() || needed.height() > area.height()) {
+        detail = metrics.elidedText(detail, Qt::ElideMiddle, area.width());
+      }
+    }
+    p.drawItemText(area, detailFlags, option.palette, isEnabled(), detail, QPalette::NoRole);
   }
   p.restore();
 }
@@ -275,7 +300,8 @@ QVBoxLayout* addPage(QStackedWidget* stack, QWidget*& page, const char* name,
   auto* scroll = named(new QScrollArea(stack), "wizardPageScroll");
   scroll->setWidgetResizable(true);
   scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  // Allow horizontal scrolling if a fixed-width field no longer fits.
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   page = named(new QWidget(scroll), name);
   auto* layout = new QVBoxLayout(page);
   layout->setContentsMargins(0, 0, 0, 0);
@@ -903,10 +929,10 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
   cancel->setAutoDefault(false);
   back->setMinimumWidth(102);  // the width of the other windows' footers
   cancel->setMinimumWidth(102);
-  // one width on every step, "Create instance" included (the theme trims its
-  // padding), so Back doesn't move on the last step
-  next->setFixedWidth(qMax(102, next->fontMetrics().horizontalAdvance(
-                                    QCoreApplication::translate("CreateInstanceDialog", "Create instance")) + 16));
+  // Reserve the final caption on earlier pages, but let the style and
+  // translated button text request more room when needed.
+  const QString create = QCoreApplication::translate("CreateInstanceDialog", "Create instance");
+  next->setMinimumWidth(qMax(102, next->fontMetrics().horizontalAdvance(create) + 16));
   footer->addWidget(title, 1);
   footer->addWidget(back);
   footer->addWidget(next);

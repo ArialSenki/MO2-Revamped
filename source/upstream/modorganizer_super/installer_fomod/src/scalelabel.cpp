@@ -8,7 +8,7 @@ static bool isResourceMovie(const QString& path)
 {
   for (QByteArray format : QMovie::supportedFormats()) {
     QString fileExtension = "." + QString::fromUtf8(format);
-    if (path.endsWith(fileExtension)) {
+    if (path.endsWith(fileExtension, Qt::CaseInsensitive)) {
       return true;
     }
   }

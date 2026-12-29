@@ -1316,6 +1316,30 @@ void nexusAccount()
   CHECK(lines(r.w<QListWidget>("nexusLog")).join("").startsWith("Offline mode is on"));
 }
 
+// The manual key stays masked even before a Nexus account has been set up.
+void nexusMaskedKey()
+{
+  NexusManualKeyDialog dialog(nullptr);
+  auto* key = dialog.findChild<QLineEdit*>("key");
+  CHECK(key != nullptr);
+  if (!key) {
+    return;
+  }
+  auto* ok = dialog.findChild<QDialogButtonBox*>("buttonBox")
+                 ->button(QDialogButtonBox::Ok);
+  CHECK(key->echoMode() == QLineEdit::Password);
+  CHECK(!key->accessibleName().isEmpty());
+  auto* label = dialog.findChild<QLabel*>("label_2");
+  CHECK(label && label->buddy() == key);
+  key->setText(" \r\n\t ");
+  CHECK(!ok->isEnabled());
+  key->setText("  fake \r\n key\t42 ");
+  CHECK(ok->isEnabled());
+  CHECK(!key->displayText().contains("fake"));
+  ok->click();
+  CHECK(dialog.result() == QDialog::Accepted && dialog.key() == "fakekey42");
+}
+
 void nexusManualKey()
 {
   Rig r;
@@ -1346,13 +1370,14 @@ void nexusManualKey()
   };
   // pasted with the line break and spaces a selection brings along
   enter([](QDialog* d) {
-    auto* key = d->findChild<QPlainTextEdit*>("key");
+    auto* key = d->findChild<QLineEdit*>("key");
     d->findChild<QPushButton*>("openBrowser")->click();
     QApplication::clipboard()->setText("something");
     d->findChild<QPushButton*>("paste")->click();
-    CHECK(key->toPlainText() == "something");
+    CHECK(key->text() == "something");
+    CHECK(!key->displayText().contains("something"));
     d->findChild<QPushButton*>("clear")->click();
-    CHECK(key->toPlainText().isEmpty());
+    CHECK(key->text().isEmpty());
     QApplication::clipboard()->setText(" abc def\n");
     d->findChild<QPushButton*>("paste")->click();
     QApplication::clipboard()->clear();
@@ -1375,19 +1400,19 @@ void nexusManualKey()
 
   // refused
   enter([](QDialog* d) {
-    d->findChild<QPlainTextEdit*>("key")->setPlainText("bad");
+    d->findChild<QLineEdit*>("key")->setText("bad");
   });
   v->answer(ValidationAttempt::HardError, "Nexus refused the key", {});
   CHECK(lines(log).last() == "Nexus refused the key");
   enter([](QDialog* d) {
-    d->findChild<QPlainTextEdit*>("key")->setPlainText("bad");
+    d->findChild<QLineEdit*>("key")->setText("bad");
   });
   v->answer(ValidationAttempt::SoftError, "", {});
   CHECK(lines(log).last() == "Unknown error" && !GlobalSettings::hasNexusApiKey());
 
   // accepted: stored and applied at once
   enter([](QDialog* d) {
-    d->findChild<QPlainTextEdit*>("key")->setPlainText("test-key");
+    d->findChild<QLineEdit*>("key")->setText("test-key");
   });
   r.nexus.account = account("Someone");
   v->answer(ValidationAttempt::Success, "", account("Someone"));
@@ -1401,7 +1426,7 @@ void nexusManualKey()
   // Windows can't keep it: said
   r.button("nexusDisconnect")->click();
   enter([](QDialog* d) {
-    d->findChild<QPlainTextEdit*>("key")->setPlainText("test-key");
+    d->findChild<QLineEdit*>("key")->setText("test-key");
   });
   g_credentialFails = true;
   v->answer(ValidationAttempt::Success, "", account("Someone"));
@@ -1456,7 +1481,7 @@ void nexusSignIn()
       o.session = false;
       emit o.sessionChanged();
       onModal("NexusManualKeyDialog", [&](QDialog* d) {
-        d->findChild<QPlainTextEdit*>("key")->setPlainText("test-key");
+        d->findChild<QLineEdit*>("key")->setText("test-key");
         d->findChild<QDialogButtonBox*>("buttonBox")
             ->button(QDialogButtonBox::Ok)
             ->click();
@@ -2140,6 +2165,7 @@ int main(int argc, char** argv)
       {"ownthemes", ownThemes},
       {"display", displayAndToolbar},
       {"account", nexusAccount},
+      {"maskedkey", nexusMaskedKey},
       {"key", nexusManualKey},
       {"signin", nexusSignIn},
       {"sso", nexusSingleSignOn},

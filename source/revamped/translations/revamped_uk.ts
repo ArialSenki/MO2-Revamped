@@ -8678,7 +8678,7 @@ Start it anyway?</source>
       <translation>Цей файл міститься в архіві або з ним не пов’язано обробник попереднього перегляду</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Ро&amp;згорнути все</translation>
     </message>
     <message>
@@ -12285,11 +12285,11 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Icons only</source>
-      <translation>&amp;Лише значки</translation>
+      <translation>Лише &amp;значки</translation>
     </message>
     <message>
       <source>&amp;Text only</source>
-      <translation>&amp;Лише текст</translation>
+      <translation>Лише &amp;текст</translation>
     </message>
     <message>
       <source>I&amp;cons and text</source>
@@ -12500,8 +12500,8 @@ Error: %1</source>
       <translation>Відкрити відстежувач проблем MO2 Revamped на GitHub.</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Переглянути звіт із журналами та версіями без ваших приватних даних, а потім зберегти чи скопіювати його.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Перегляньте журнали та версії, збережіть ZIP-архів або скопіюйте зведення. Перш ніж ділитися звітом, перевірте кожен файл на наявність приватних даних.</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -13201,7 +13201,7 @@ The guide is always in the … menu.</source>
     </message>
     <message>
       <source>&amp;Disable Nexus mappings</source>
-      <translation>&amp;Вимкнути прив’язки Nexus</translation>
+      <translation>Ви&amp;мкнути прив’язки Nexus</translation>
     </message>
     <message>
       <source>Keep categories as they are. You can turn mappings back on in Settings.</source>
@@ -15645,11 +15645,11 @@ p, li { white-space: pre-wrap; }
     </message>
     <message>
       <source>Enable its mods</source>
-      <translation>Увімкнути її модифікації</translation>
+      <translation>Увімкнути модифікації всередині</translation>
     </message>
     <message>
       <source>Disable its mods</source>
-      <translation>Вимкнути її модифікації</translation>
+      <translation>Вимкнути модифікації всередині</translation>
     </message>
     <message>
       <source>Remove separators…</source>
@@ -15822,6 +15822,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Вибрати збережений порядок завантаження плаґінів і перемістити його в Кошик.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Відсортуйте список за пріоритетом і виберіть одну модифікацію або один роздільник.</translation>
+    </message>
   </context>
   <context>
     <name>ModListSortProxy</name>
@@ -15867,6 +15871,10 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>Список модів змінився. Виберіть місце вставлення ще раз.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Скасувати скидання</translation>
@@ -20518,6 +20526,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Ви можете перезапустити Mod Organizer з правами адміністратора й спробувати запустити програму знову.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Меню панелі інструментів</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -21898,8 +21910,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. Якщо щось пішло не так</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>Дзвіночок на панелі команд перелічує проблеми, які знайшов MO2. Створіть звіт про помилку, щоб поділитися журналами без ваших приватних даних.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>Дзвіночок на панелі команд показує проблеми, які виявив MO2. Створіть звіт про помилку. Перш ніж ділитися звітом, перевірте кожен файл на наявність приватних даних.</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -22378,8 +22390,8 @@ p, li { white-space: pre-wrap; }
       <translation>Коли щось іде не так.</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Створити звіт про помилку&lt;/b&gt; показує звіт із журналами та версіями, без вашого імені користувача, назви ПК, e-mail чи ключів Nexus. Збережіть його як ZIP або скопіюйте його підсумок.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Створити звіт про помилку&lt;/b&gt;&lt;br&gt;Перегляньте журнали та версії, збережіть ZIP-архів або скопіюйте зведення. Перш ніж ділитися звітом, перевірте кожен файл на наявність приватних даних.</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -22710,8 +22722,8 @@ p, li { white-space: pre-wrap; }
       <translation>Плаґіни, архіви, файли гри такими, якими їх бачить гра (Дані), збереження та завантаження. Ігри без плаґінів чи архівів не показують цих вкладок.</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>Журнал MO2. Помилки й попередження тут допомагають знайти проблему; «Створити звіт про помилку» в меню … зберігає їх без ваших приватних даних.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Помилки й попередження в журналі MO2 допоможуть знайти причину. У меню … виберіть «Створити звіт про помилку». Перш ніж ділитися звітом, перевірте кожен файл на наявність приватних даних.</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -24500,16 +24512,16 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
       <translation>Збереження профілю</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Персонажі, збережені для активного профілю MO2.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Персонажі, збережені для вибраного профілю MO2.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Персонажі з файлами збережень в активному профілі MO2. Виберіть одного, щоб побачити його файли.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Персонажі з файлами збережень у вибраному профілі MO2. Виберіть одного, щоб побачити його файли.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Файли, пов’язані з вибраним персонажем в активному профілі MO2.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Файли, пов’язані з вибраним персонажем у вибраному профілі MO2.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

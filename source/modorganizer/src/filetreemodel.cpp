@@ -406,7 +406,19 @@ QVariant FileTreeModel::data(const QModelIndex& index, int role) const
 
   case Qt::ToolTipRole: {
     if (auto* item = itemFromIndex(index)) {
-      return makeTooltip(*item);
+      // Name and origin are in the path and provider details already.
+      QString tip = makeTooltip(*item);
+      const int column = index.column();
+      if (column == FileType || column == FileSize || column == LastModified) {
+        const QString value = displayData(item, column).toString();
+        if (!value.isEmpty()) {
+          const QString label =
+              headerData(column, Qt::Horizontal, Qt::DisplayRole).toString();
+          tip.prepend(QStringLiteral("<p style=\"margin: 0\"><b>%1:</b> %2</p>")
+                          .arg(label.toHtmlEscaped(), value.toHtmlEscaped()));
+        }
+      }
+      return tip;
     }
 
     return {};

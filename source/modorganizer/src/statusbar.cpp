@@ -263,7 +263,8 @@ StatusBarAction::StatusBarAction(QAction* action)
     : m_action(action), m_icon(new QLabel), m_text(new QLabel)
 {
   setLayout(new QHBoxLayout);
-  layout()->setContentsMargins(0, 0, 0, 0);
+  // Keep the icon and text inside the focus ring, even on a fractional scale.
+  layout()->setContentsMargins(3, 3, 3, 3);
   layout()->addWidget(m_icon);
   layout()->addWidget(m_text);
   setCursor(Qt::PointingHandCursor);
@@ -344,7 +345,7 @@ void StatusBarAction::paintEvent(QPaintEvent* e)
     pen.setWidthF(2.0);
     painter.setPen(pen);
     painter.setBrush(Qt::NoBrush);
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), 4, 4);
+    painter.drawRoundedRect(QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5), 4, 4);
   }
 }
 

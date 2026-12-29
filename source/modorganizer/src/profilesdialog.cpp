@@ -390,7 +390,7 @@ QWidget* ProfilesDialog::createDetails()
   head->setSpacing(10);
   auto* names = new QVBoxLayout;
   names->setSpacing(2);
-  m_name = new QLabel(card);
+  m_name = new FluentPanels::ElidedLabel(card);
   m_name->setObjectName(QStringLiteral("instanceDetailName"));
   m_caption = new QLabel(card);
   m_caption->setObjectName(QStringLiteral("instanceDetailCaption"));
@@ -578,6 +578,7 @@ void ProfilesDialog::updateItem(QListWidgetItem* item)
       caption = tr("In use") + QStringLiteral(" · ") + caption;
     }
   }
+  item->setToolTip(item->text());
   item->setData(FluentPanels::CaptionRole, caption);
   m_count->setText(QString::number(m_list->count()));
 }
@@ -645,7 +646,7 @@ void ProfilesDialog::fillDetails()
 
   m_details->setCurrentIndex(1);
   const bool active = item->text().compare(m_ActiveProfileName, Qt::CaseInsensitive) == 0;
-  m_name->setText(item->text());
+  static_cast<FluentPanels::ElidedLabel*>(m_name)->setFullText(item->text());
   m_caption->setText(active ? tr("In use by the main window")
                             : tr("Not in use"));
 

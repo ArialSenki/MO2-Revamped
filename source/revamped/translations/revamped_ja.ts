@@ -8662,7 +8662,7 @@ Start it anyway?</source>
       <translation>このファイルを MO2 でプレビューします</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>すべて展開(&amp;P)</translation>
     </message>
     <message>
@@ -12123,7 +12123,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>Install &amp;Mod...</source>
-      <translation>Mod をインストール...</translation>
+      <translation>&amp;Mod をインストール...</translation>
     </message>
     <message>
       <source>Install a new mod from an archive</source>
@@ -12139,7 +12139,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>Visit &amp;Nexus</source>
-      <translation>Nexus にアクセス</translation>
+      <translation>&amp;Nexus にアクセス</translation>
     </message>
     <message>
       <source>Visit the Nexus website in your browser for more mods</source>
@@ -12402,8 +12402,8 @@ Error: %1</source>
       <translation>GitHub の MO2 Revamped の Issue トラッカーを開きます。</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>ログとバージョンを含み、個人データを含まないレポートをプレビューして、保存またはコピーできます。</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>ログとバージョンを確認し、ZIP を保存するか、概要をコピーできます。共有する前に、各ファイルに個人情報が含まれていないか確認してください。</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -13681,15 +13681,15 @@ If it happens again, create a bug report and attach it, with this file, when you
     </message>
     <message>
       <source>&amp;Run</source>
-      <translation>実行</translation>
+      <translation>実行(&amp;R)</translation>
     </message>
     <message>
       <source>&amp;File</source>
-      <translation>ファイル</translation>
+      <translation>ファイル(&amp;F)</translation>
     </message>
     <message>
       <source>&amp;Help</source>
-      <translation>ヘルプ</translation>
+      <translation>ヘルプ(&amp;H)</translation>
     </message>
     <message>
       <source>&amp;Menu</source>
@@ -13697,7 +13697,7 @@ If it happens again, create a bug report and attach it, with this file, when you
     </message>
     <message>
       <source>&amp;View</source>
-      <translation>表示</translation>
+      <translation>表示(&amp;V)</translation>
     </message>
     <message>
       <source>E&amp;xit</source>
@@ -13721,7 +13721,7 @@ If it happens again, create a bug report and attach it, with this file, when you
     </message>
     <message>
       <source>&amp;Tools</source>
-      <translation>ツール</translation>
+      <translation>ツール(&amp;T)</translation>
     </message>
     <message>
       <source>&amp;Don&apos;t show this again</source>
@@ -13733,7 +13733,7 @@ If it happens again, create a bug report and attach it, with this file, when you
     </message>
     <message>
       <source>Manage Instan&amp;ces...</source>
-      <translation>インスタンスの管理...</translation>
+      <translation>インスタンスの管理(&amp;C)...</translation>
     </message>
     <message>
       <source>Do &amp;Nothing</source>
@@ -13745,7 +13745,7 @@ If it happens again, create a bug report and attach it, with this file, when you
     </message>
     <message>
       <source>&amp;Toolbars</source>
-      <translation>ツールバー</translation>
+      <translation>ツールバー(&amp;T)</translation>
     </message>
     <message>
       <source>M&amp;ain Toolbar</source>
@@ -13757,7 +13757,7 @@ If it happens again, create a bug report and attach it, with this file, when you
     </message>
     <message>
       <source>Install &amp;Mod</source>
-      <translation>Modとインストール</translation>
+      <translation>&amp;Mod をインストール</translation>
     </message>
     <message>
       <source>Use &amp;Old Category Defaults</source>
@@ -15952,6 +15952,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>保存済みのプラグイン読み込み順序を選んで、ごみ箱に移動します。</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>優先度順に並べ替え、Mod またはセパレーターを 1 つ選択してください。</translation>
+    </message>
   </context>
   <context>
     <name>ModListSortProxy</name>
@@ -16007,6 +16011,10 @@ Please enter the name:</source>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>MODリストが変更されました。挿入先をもう一度選択してください。</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>リセットを元に戻す</translation>
@@ -20758,6 +20766,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Mod Organizer を管理者として再起動してから、もう一度プログラムを起動してみてください。</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>ツールバーのメニュー</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -22138,8 +22150,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. 問題が起きたら</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>コマンドバーのベルに、MO2 が見つけた問題が一覧表示されます。バグレポートを作成すると、個人データを含まないログを共有できます。</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>コマンドバーのベルで MO2 が検出した問題を確認できます。バグレポートを作成してください。共有する前に、各ファイルに個人情報が含まれていないか確認してください。</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -22618,8 +22630,8 @@ p, li { white-space: pre-wrap; }
       <translation>問題が起きたとき。</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;バグレポートを作成&lt;/b&gt; では、ユーザー名、PC 名、メールアドレス、Nexus のキーを含まない、ログとバージョンのレポートが表示されます。ZIP として保存するか、概要をコピーしてください。</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;バグレポートを作成&lt;/b&gt;&lt;br&gt;ログとバージョンを確認し、ZIP を保存するか、概要をコピーできます。共有する前に、各ファイルに個人情報が含まれていないか確認してください。</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -22950,8 +22962,8 @@ p, li { white-space: pre-wrap; }
       <translation>プラグイン、アーカイブ、ゲームから見たゲームのファイル (Data)、セーブ、ダウンロード。プラグインやアーカイブのないゲームでは、これらのタブは表示されません。</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>MO2 のログです。ここにあるエラーと警告は、問題の発見に役立ちます。… メニューの「バグレポートを作成」で、個人データを含まない形で保存できます。</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>MO2 のログにあるエラーや警告が原因の特定に役立ちます。「…」メニューから「バグレポートを作成」を選びます。共有する前に、各ファイルに個人情報が含まれていないか確認してください。</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -24741,16 +24753,16 @@ MO2 Revamped が Program Files などの保護されたフォルダにインス�
       <translation>プロファイルのセーブ</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>アクティブな MO2 プロファイルに保存されているキャラクター。</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>選択した MO2 プロファイルに保存されているキャラクター。</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>アクティブな MO2 プロファイルにセーブファイルがあるキャラクターです。1 つ選ぶと、そのファイルが表示されます。</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>選択した MO2 プロファイルにセーブファイルがあるキャラクターです。1 つ選ぶと、そのファイルが表示されます。</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>アクティブな MO2 プロファイルにある、選択したキャラクターに関連付けられたファイル。</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>選択した MO2 プロファイルにある、選択したキャラクターに関連付けられたファイル。</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

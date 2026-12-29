@@ -485,6 +485,8 @@ void MainWindow::applyFluentActionIcons()
   const std::pair<QAction*, char16_t> glyphs[] = {
       {ui->actionChange_Game, 0xE8AB},         // Switch
       {ui->actionInstallMod, 0xE896},          // Download
+      {ui->toolBar->findChild<QAction*>(QStringLiteral("actionAllModsMenu")), 0xEA37},
+      {ui->toolBar->findChild<QAction*>(QStringLiteral("actionAddToListMenu")), 0xE710},
       {ui->actionNexus, 0xE774},               // Globe
       {ui->actionModPage, 0xE774},             // Globe
       {ui->actionAdd_Profile, 0xE716},         // People

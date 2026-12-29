@@ -191,10 +191,9 @@ LogList::LogList(QWidget* parent)
   setModel(&LogModel::instance());
 
   header()->setMinimumSectionSize(0);
-  // The refined theme adds 6 px of horizontal padding on both sides of each
-  // item. Keep enough room for the style-sized icon plus a small safety gap.
+  // The dock-specific Fluent rule pads each side by 8 px. Leave 2 px spare.
   const int logIconSize = style()->pixelMetric(QStyle::PM_SmallIconSize);
-  header()->resizeSection(1, logIconSize + 14);
+  header()->resizeSection(1, logIconSize + 18);
   header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
 
   setAutoScroll(true);

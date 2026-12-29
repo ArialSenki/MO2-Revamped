@@ -61,12 +61,16 @@ internal static partial class UninstallTest
         Run("long inventory", LongInventory);
         Run("long backup saves", LongBackupSaves);
         Run("restore without registry entry", RestoreWithoutEntry);
+        Run("restore a copy without version metadata", RestoreCopiedVersion);
+        Run("restore a completed record despite a stale entry", RestoreCompletedVersion);
         Run("update failures", UpdateFailures);
         Run("changed program files", ChangedProgramFiles);
         Run("replaced edits across updates", ReplacedEditsAcrossUpdates);
         Run("file changed while closing", ChangedWhileClosing);
         Run("local file at a new package path", ReplacedUntrackedFile);
         Run("local file at a retired package path", ReintroducedPlugin);
+        Run("local PyQt type stub", LocalPyQtStub);
+        Run("local obsolete binaries", ObsoleteLocalBinaries);
         Run("uninstall with a replaced edit", UninstallReplacedEdits);
         Run("cleanup with a replaced edit", GoneReplacedEdits);
         Run("stale Windows entry without a readable inventory", RegisteredGoneInventory);
@@ -309,6 +313,7 @@ internal static partial class UninstallTest
         result = Execute(UpdateOf(fourth));
         folderOverride.Remove(Environment.SpecialFolder.ProgramFiles);
         Expect((bool)Get(result, "Success") && (string)Get(result, "Message") == "La instalación terminó, pero no se pudo crear la entrada de desinstalación." &&
+            Contains((string)Get(result, "Details"), "restaurar esta operación") &&
             Contains((string)Get(result, "Details"), "copia protegida") && EntryValue(fourth, "UninstallString") == null && !Directory.Exists(Path.Combine(open, "MO2 Revamped Setup")),
             "Program Files the user can change: updated, the entry that ran the folder's uninstaller removed, said: " + Get(result, "Details"));
         Package(false, "2.0.2", Release2);
@@ -2218,11 +2223,11 @@ internal static partial class UninstallTest
     }
 
     // ---- 9. updates
-    private static string Earlier(string name, string version)
+    private static string Earlier(string name, string version, params string[] extraFiles)
     {
         Directory.CreateDirectory(P("u"));
         string target = P("u", name);
-        Package(false, version, Release1);
+        Package(false, version, Release1.Concat(extraFiles).ToArray());
         object request = Fresh(target, "Portable");
         Set(request, "DesktopShortcut", true);
         Expect((bool)Get(Execute(request), "Success"), "the earlier release installed: " + name);
@@ -2244,6 +2249,96 @@ internal static partial class UninstallTest
         Write(Path.Combine(target, @"plugins\mine.py"), "the user's plugin");
         Write(Path.Combine(target, @"plugins\changed.dll"), "the user changed it");
         Write(Path.Combine(target, @"overwrite\x.ini"), "generated");
+    }
+
+    // A non-elevated fixture can have no trusted Program Files owner.
+    // In that case simulate the successful registration step in the same
+    // private test key. The restore must keep that command and its target.
+    private static string UpdatedEntryForRestore(string target)
+    {
+        if (!Registered(target))
+            Call("RegisterUninstallEntry", target, "2.0.0", 0L, false, Protected(target));
+        string command = EntryValue(target, "UninstallString");
+        Expect(DisplayVersion(target) == "2.0.0" && EntryValue(target, "InstallLocation") == target &&
+            !String.IsNullOrEmpty(command) && EntryValue(target, "QuietUninstallString") == command + " /S",
+            "the update registered its own version and uninstall commands");
+        return command;
+    }
+
+    private static void RestoreCopiedVersion()
+    {
+        string source = P("v", "original-rc7");
+        string target = P("v", "copied-rc7");
+        Package(false, "2.0.0-rc.7", Release1);
+        Expect((bool)Get(Execute(Fresh(source, "Portable")), "Success"), "install the original RC.7");
+        Write(Path.Combine(source, @"mods\Local\sample.esp"), "local mod");
+        var original = Snapshot(source);
+        foreach (string relative in original.Keys)
+        {
+            string copy = Path.Combine(target, relative);
+            if (!Inside(copy)) Abort("copy outside test folder");
+            Directory.CreateDirectory(Path.GetDirectoryName(copy));
+            File.Copy(Path.Combine(source, relative), copy);
+        }
+        Expect(Record(target) == null && !Registered(target) && (string)Call("InstalledReleaseVersion", target) == "" &&
+            Differs(original, Snapshot(target)) == "", "the copy has the files but no inventory or Windows entry");
+        Package(false, "2.0.0", Release2);
+        object result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && (string)Get(Record(target), "Version") == "2.0.0" &&
+            String.IsNullOrEmpty((string)Get(Record(target), "PreviousDisplayVersion")) &&
+            Text(Path.Combine(target, "ModOrganizer.exe")) == Content("2.0.0", "ModOrganizer.exe"),
+            "the updated copy has no reliable prior release number");
+        string command = UpdatedEntryForRestore(target);
+        result = Execute(Req(target, "Restore"));
+        object restored = Record(target);
+        Expect((bool)Get(result, "Success") && Differs(original, Snapshot(target)) == "" &&
+            Text(Path.Combine(target, "ModOrganizer.exe")) == Content("2.0.0-rc.7", "ModOrganizer.exe") &&
+            Differs(original, Snapshot(source)) == "", "restore returns the RC.7 bytes without touching the source");
+        Expect(restored != null && (string)Get(restored, "Status") == "Completed" &&
+            String.IsNullOrEmpty((string)Get(restored, "Version")) && (string)Call("InstalledReleaseVersion", target) == "",
+            "an unknown restored version does not inherit the update's version");
+        using (RegistryKey machine = Machine())
+        using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target)))
+            Expect(entry != null && entry.GetValue("DisplayVersion") == null && entry.GetValue("VersionMajor") == null &&
+                entry.GetValue("VersionMinor") == null, "remove all three versions of the update from the copied installation's entry");
+        Expect(EntryValue(target, "InstallLocation") == target && EntryValue(target, "UninstallString") == command &&
+            EntryValue(target, "QuietUninstallString") == command + " /S", "keep the copied installation's uninstall commands");
+    }
+
+    private static void RestoreCompletedVersion()
+    {
+        const string previous = "1.1.0-beta.21";
+        string target = P("v", "valid-completed");
+        Package(false, previous, Release1);
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install a known previous version");
+        var original = Snapshot(target);
+        Call("RegisterUninstallEntry", target, "2.0.0", 0L, false, Protected(target));
+        object valid = Record(target);
+        Expect((string)Get(valid, "Status") == "Completed" && (string)Get(valid, "Version") == previous &&
+            DisplayVersion(target) == "2.0.0" && (string)Call("InstalledReleaseVersion", target) == previous,
+            "a stale matching entry disagrees with a completed inventory");
+        Package(false, "2.0.0", Release2);
+        object result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && (string)Get(Record(target), "PreviousDisplayVersion") == previous,
+            "the update records the verified prior version rather than the stale entry");
+        string command = UpdatedEntryForRestore(target);
+        result = Execute(Req(target, "Restore"));
+        Expect((bool)Get(result, "Success") && Differs(original, Snapshot(target)) == "" &&
+            (string)Get(Record(target), "Version") == previous && (string)Call("InstalledReleaseVersion", target) == previous,
+            "the restored files and version agree with the completed inventory");
+        using (RegistryKey machine = Machine())
+        using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target)))
+            Expect(entry != null && (string)entry.GetValue("DisplayVersion") == previous &&
+                Object.Equals(entry.GetValue("VersionMajor"), 1) && Object.Equals(entry.GetValue("VersionMinor"), 1) &&
+                (string)entry.GetValue("UninstallString") == command, "Windows shows the restored version and keeps the uninstall command");
+
+        // A legacy record never restored with an unknown version may still
+        // use the matching Windows entry when it has no version of its own.
+        object legacy = Record(target);
+        Set(legacy, "Version", "");
+        Call("SaveState", legacy);
+        Expect((string)Call("InstalledReleaseVersion", target) == DisplayVersion(target) &&
+            !String.IsNullOrEmpty(DisplayVersion(target)), "a versionless legacy inventory can still use its own entry");
     }
 
     private static void RestoreWithoutEntry()
@@ -2705,6 +2800,86 @@ internal static partial class UninstallTest
             "later updates do not try to save stock files over the local plugin");
     }
 
+    private static void LocalPyQtStub()
+    {
+        const string relative = @"plugins\plugin_python\libs\PyQt6\LocalTypes.pyi";
+        foreach (bool restore in new[] { false, true })
+        {
+            string target = P("u", restore ? "stub-restore" : "stub-keep");
+            string file = Path.Combine(target, relative);
+            Package(false, "2.0.0-rc.7", Release1);
+            Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install before adding a local type stub");
+            Write(file, "class LocalTool: ...");
+            string original = Hash(file);
+            Package(false, "2.0.0", Release2);
+            object result = Execute(UpdateOf(target));
+            Expect((bool)Get(result, "Success") && File.Exists(file) && Hash(file) == original &&
+                FileOf(Call("LoadState", target), relative) == null, "a local stub never belonged to either package");
+            if (restore)
+                Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && File.Exists(file) &&
+                    Hash(file) == original, "restore keeps the local type stub");
+            result = Execute(UninstallOf(target, false));
+            Expect((bool)Get(result, "Success") && !File.Exists(Path.Combine(target, "ModOrganizer.exe")) &&
+                File.Exists(file) && Hash(file) == original, "keep-data uninstall preserves the local stub, restore=" + restore);
+        }
+    }
+
+    private static void ObsoleteLocalBinaries()
+    {
+        const string edited = @"plugins\plugin_python\libs\PyQt6\QtPdf.pyd";
+        const string stock = @"plugins\plugin_python\libs\PyQt6\QtSensors.pyd";
+        const string tls = @"dlls\tls\qopensslbackend.dll";
+        const string omod = @"plugins\installer_omod\RtfPipe.dll";
+        const string cache = @"plugins\__pycache__\x.cpython-312.pyc";
+        string[] local = { edited, tls, omod };
+        string[] retired = { edited, tls, omod, stock, cache };
+        foreach (string action in new[] { "keep", "rotate", "restore" })
+        {
+            string target = P("u", "obsolete-" + action);
+            Package(false, "1.1.0-beta.18", Release1.Concat(new[] { edited, stock }).ToArray());
+            Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "install obsolete binaries");
+            foreach (string path in local) Write(Path.Combine(target, path), "local " + path);
+            Write(Path.Combine(target, cache), "regenerated");
+            var before = Snapshot(target);
+            Package(false, "2.0.0", Release2);
+            object result = Execute(UpdateOf(target));
+            object state = Call("LoadState", target);
+            string backup = ExtendedPath((string)Get(state, "BackupDirectory"));
+            Expect((bool)Get(result, "Success") && retired.All(path => !File.Exists(Path.Combine(target, path)) &&
+                Hash(Path.Combine(backup, path)) == before[path]), "all obsolete files retired and backed up " + action);
+            Expect(retired.All(path => ((IList)Get(state, "Files")).Cast<object>().Count(file =>
+                String.Equals((string)Get(file, "Path"), path, StringComparison.OrdinalIgnoreCase)) == 1),
+                "one record per obsolete file " + action);
+            Expect((bool)Get(result, "HasWarnings") && Contains((string)Get(result, "Details"), "habías modificado o añadido"),
+                "obsolete local files named as replacements " + action);
+            if (action == "restore")
+            {
+                Expect((bool)Get(Execute(Req(target, "Restore")), "Success") && Differs(before, Snapshot(target)) == "",
+                    "restore gives all obsolete files back in place");
+                state = Call("LoadState", target);
+                Expect(FileOf(state, tls) == null && FileOf(state, omod) == null &&
+                    (string)Get(FileOf(state, edited), "InstalledSha256") == Hash64(Content("1.1.0-beta.18", edited)),
+                    "restored local binaries do not become factory files");
+                result = Execute(UninstallOf(target, false));
+                Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 1 &&
+                    local.All(path => Text(Path.Combine(target, path)) == "local " + path) &&
+                    !File.Exists(Path.Combine(target, stock)) && !File.Exists(Path.Combine(target, cache)),
+                    "keep-data uninstall after restore protects all three obsolete local files");
+                continue;
+            }
+            if (action == "rotate")
+                Expect((bool)Get(Execute(UpdateOf(target)), "Success") && !Directory.Exists(backup),
+                    "a repair retires the earlier restore point");
+            result = Execute(UninstallOf(target, false));
+            string saved = ExtendedPath(Path.Combine(Local(), @"MO2 Revamped Installer\preserved-edits", (string)Call("TargetKey", target)));
+            Expect((bool)Get(result, "Success") && !Directory.Exists(backup) &&
+                retired.All(path => !File.Exists(Path.Combine(target, path))), "retired binaries stay out of the installation " + action);
+            Expect(local.All(path => Text(Path.Combine(saved, path)) == "local " + path) &&
+                !File.Exists(Path.Combine(saved, stock)) && !File.Exists(Path.Combine(saved, cache)),
+                "only obsolete local binaries exported " + action);
+        }
+    }
+
     private static void ReintroducedPlugin()
     {
         const string relative = @"plugins\old.dll";
@@ -2897,10 +3072,10 @@ internal static partial class UninstallTest
 
     private static void Update()
     {
-        string target = Earlier("beta18", "1.1.0-beta.18");
+        // A shipped stub must still be removed and restorable.
+        string target = Earlier("beta18", "1.1.0-beta.18", @"plugins\plugin_python\libs\PyQt6\QtCore.pyi");
         UserData(target);
         // what releases before 1.1.0-beta.20 left that none ships any more
-        Write(Path.Combine(target, @"plugins\plugin_python\libs\PyQt6\QtCore.pyi"), "stub");
         Write(Path.Combine(target, @"dlls\tls\qopensslbackend.dll"), "openssl");
         Write(Path.Combine(target, @"plugins\installer_omod\RtfPipe.dll"), "omod");
         Write(Path.Combine(target, @"plugins\__pycache__\x.cpython-312.pyc"), "cache");
@@ -3373,6 +3548,7 @@ internal static partial class UninstallTest
         string details = (string)Get(result, "Details");
         Expect((bool)Get(result, "Success") && (bool)Get(result, "HasWarnings") && (string)Get(result, "Message") == "La instalación terminó, pero no se pudo crear la entrada de desinstalación.",
             "installed, with warnings: " + details);
+        Expect(!Contains(details, "restaurar esta operación"), "a fresh install has no previous version to restore");
         Expect(Contains(details, "Acceso en menú Inicio, Acceso en escritorio") && Contains(details, "Falta Visual C++") && Contains(details, "someone-else") &&
             Contains(details, "No se pudieron asociar") && Get(result, "LaunchPath") == null, "each one said; MO2 isn't started without Visual C++: " + details);
         Call("ReverseInstall", Request(target, "Uninstall", false, false, false), null);
@@ -3392,8 +3568,20 @@ internal static partial class UninstallTest
         Expect((string)Get(result, "Message") == "La instalación terminó, pero sin acceso directo.", "no shortcut");
         vcRestart = true;
         target = P("w", "restart");
-        result = Execute(Fresh(target, "Portable"));
+        request = Fresh(target, "Portable");
+        Set(request, "LaunchWhenDone", true);
+        result = Execute(request);
         Expect((bool)Get(result, "HasWarnings") && Contains((string)Get(result, "Details"), "reiniciar"), "Windows asks for a restart");
+        Expect(Get(result, "LaunchPath") == null && !(bool)Get(result, "MissingVcRuntime"), "defer launch until the requested restart");
+        vcAnswer = "Falta Visual C++ (test).";
+        request = Fresh(P("w", "restart-and-missing"), "Portable");
+        Set(request, "LaunchWhenDone", true);
+        result = Execute(request);
+        details = (string)Get(result, "Details");
+        Expect(Contains(details, "reiniciar") && Contains(details, "Falta Visual C++") &&
+            (bool)Get(result, "MissingVcRuntime") && Get(result, "LaunchPath") == null,
+            "report both a restart and an incomplete prerequisite");
+        vcAnswer = null;
         vcRestart = false;
 
         // Nexus links of another program

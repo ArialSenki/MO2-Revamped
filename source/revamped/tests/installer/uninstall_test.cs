@@ -1818,11 +1818,11 @@ internal static partial class UninstallTest
 
     private static void RestoreEntryMessages()
     {
-        foreach (string scenario in new[] { "missing", "foreign", "unreadable", "neither", "no-version" })
+        foreach (string scenario in new[] { "missing", "foreign", "unreadable", "neither", "no-version", "unknown-unreadable" })
         {
             string target = Installed("entry-" + scenario, true, false);
             object state = RestoreReady(target, "uibase.dll");
-            if (scenario != "no-version") Set(state, "PreviousDisplayVersion", "1.0.9");
+            if (scenario != "no-version" && scenario != "unknown-unreadable") Set(state, "PreviousDisplayVersion", "1.0.9");
             if (scenario == "neither")
             {
                 object uninstaller = ((IList)Get(state, "Files")).Cast<object>().Single(f => (string)Get(f, "Path") == "unins000.exe");
@@ -1835,7 +1835,7 @@ internal static partial class UninstallTest
                     machine.DeleteSubKeyTree(UninstallKey(target));
             if (scenario == "foreign") Register(target, "MO2 Revamped", P("v", "other-folder"));
             object result;
-            registryThrows = scenario == "unreadable";
+            registryThrows = scenario == "unreadable" || scenario == "unknown-unreadable";
             try { result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null); }
             finally { registryThrows = false; }
             string details = (string)Get(result, "Details");
@@ -1844,6 +1844,16 @@ internal static partial class UninstallTest
                 (scenario == "no-version" ? Contains(details, "entrada de desinstalación se mantienen") :
                     !Contains(details, "entrada de desinstalación") && Contains(details, target)),
                 "restore only reports a verified uninstall entry (" + scenario + "): " + details);
+            if (scenario == "no-version" || scenario == "unknown-unreadable" || scenario == "foreign")
+            {
+                using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target)))
+                    Expect(entry != null && (string)entry.GetValue("DisplayVersion") == (scenario == "no-version" ? null : "1.1.0"),
+                        "only clear the version of a writable matching entry: " + scenario);
+                if (scenario != "foreign")
+                    Expect((string)Call("InstalledReleaseVersion", target) == "",
+                        "an unknown restored version stays unknown when the entry is readable again: " + scenario);
+            }
         }
     }
 

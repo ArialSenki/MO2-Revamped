@@ -7012,7 +7012,7 @@ Ocultar siempre: nunca muestra los separadores</translation>
     </message>
     <message>
       <source>Search mods...</source>
-      <translation>Buscar mods…</translation>
+      <translation>Buscar mods</translation>
     </message>
     <message>
       <source>Filter plugins by name. Separate alternatives with a semicolon, |, or OR surrounded by spaces.</source>
@@ -7845,6 +7845,10 @@ Las instantáneas de recuperación se conservaron en: %2</translation>
                                 </translation>
     </message>
     <message>
+      <source>Install &amp;Mod...</source>
+      <translation>Instalar &amp;mod…</translation>
+    </message>
+    <message>
       <source>Install</source>
       <translation>Instalar</translation>
     </message>
@@ -8333,8 +8337,8 @@ Si vuelve a pasar, adjunta este archivo (y el mo_interface.log de la carpeta log
       <translation>Abrir la carpeta</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Muestra un informe con los registros y las versiones, sin tus datos privados, y luego guárdalo o cópialo.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Consulta los registros y las versiones, guarda el ZIP o copia el resumen. Antes de compartir el informe, revisa si hay datos privados en cada archivo.</translation>
     </message>
     <message>
       <source>MO2 Revamped guide</source>
@@ -10044,6 +10048,10 @@ p, li { white-space: pre-wrap; }
       <translation>Borrar copia del orden de plugins…</translation>
     </message>
     <message>
+      <source>Install mod...</source>
+      <translation>Instalar mod…</translation>
+    </message>
+    <message>
       <source>Install mod above…</source>
       <translation>Instalar mod encima…</translation>
     </message>
@@ -10076,6 +10084,10 @@ p, li { white-space: pre-wrap; }
       <translation>Crear mod vacío dentro</translation>
     </message>
     <message>
+      <source>Create separator above</source>
+      <translation>Crear separador encima</translation>
+    </message>
+    <message>
       <source>Refresh</source>
       <translation>Actualizar</translation>
     </message>
@@ -10099,9 +10111,17 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Elige un orden de carga de plugins guardado y envíalo a la Papelera de reciclaje.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Ordena por prioridad y selecciona un mod o separador.</translation>
+    </message>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>La lista de mods ha cambiado. Vuelve a seleccionar el destino.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Deshacer restablecimiento</translation>
@@ -13850,6 +13870,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Puedes reiniciar Mod Organizer como administrador e intentar iniciar el programa de nuevo.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Menús de la barra de herramientas</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -14564,7 +14588,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Información es lo recome
     </message>
     <message>
       <source>Search plugins...</source>
-      <translation>Buscar plugins…</translation>
+      <translation>Buscar plugins</translation>
     </message>
     <message>
       <source>Plugin details and options</source>
@@ -15176,16 +15200,16 @@ las descargas, la búsqueda de actualizaciones y la información de los mods las
       <translation>Partidas del perfil</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Personajes guardados para el perfil activo de MO2.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Personajes guardados para el perfil de MO2 seleccionado.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Personajes con archivos de guardado en el perfil activo de MO2. Selecciona uno para ver sus archivos.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Personajes con archivos de guardado en el perfil de MO2 seleccionado. Selecciona uno para ver sus archivos.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Archivos asociados al personaje seleccionado en el perfil activo de MO2.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Archivos asociados al personaje seleccionado en el perfil de MO2 seleccionado.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>
@@ -15427,14 +15451,14 @@ Start it anyway?</source>
     </message>
     <message>
       <source>&amp;Add as executable</source>
-      <translation>&amp;Añadir como ejecutable</translation>
+      <translation>Añadi&amp;r como ejecutable</translation>
     </message>
     <message>
       <source>&amp;Un-hide</source>
       <translation>&amp;Mostrar</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Ex&amp;pandir todo</translation>
     </message>
     <message>
@@ -15443,11 +15467,11 @@ Start it anyway?</source>
     </message>
     <message>
       <source>Open with &amp;VFS</source>
-      <translation>Abrir con &amp;VFS</translation>
+      <translation>Abrir con V&amp;FS</translation>
     </message>
     <message>
       <source>Execute with &amp;VFS</source>
-      <translation>Ejecutar con &amp;VFS</translation>
+      <translation>Ejecutar con V&amp;FS</translation>
     </message>
     <message>
       <source>Enter name</source>
@@ -15491,7 +15515,7 @@ Start it anyway?</source>
     </message>
     <message>
       <source>&amp;Refresh</source>
-      <translation>&amp;Actualizar</translation>
+      <translation>Act&amp;ualizar</translation>
     </message>
     <message>
       <source>Refreshes the list</source>
@@ -21775,8 +21799,8 @@ Si MO2 Revamped está instalado en una carpeta protegida como Program Files, áb
       <translation>Crear informe de errores</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Crear informe de errores&lt;/b&gt; muestra un informe con los registros y las versiones, sin tu nombre de usuario, el nombre del PC, tu correo ni tus claves de Nexus. Guárdalo como ZIP o copia su resumen.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Crear informe de errores&lt;/b&gt;&lt;br&gt;Consulta los registros y las versiones, guarda el ZIP o copia el resumen. Antes de compartir el informe, revisa si hay datos privados en cada archivo.</translation>
     </message>
     <message>
       <source>Report a problem</source>
@@ -21851,8 +21875,8 @@ Si MO2 Revamped está instalado en una carpeta protegida como Program Files, áb
       <translation>Plugins, archivos BSA, los archivos del juego tal como los ve el juego (Datos), partidas y descargas. Los juegos sin plugins ni archivos no muestran esas pestañas.</translation>
     </message>
     <message>
-      <source>MO2's log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>El registro de MO2. Sus errores y advertencias ayudan a encontrar un problema; Crear informe de errores, en el menú …, los guarda sin tus datos privados.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Los errores y avisos del registro de MO2 te ayudan a encontrar la causa. En el menú …, elige «Crear informe de errores». Antes de compartir el informe, revisa si hay datos privados en cada archivo.</translation>
     </message>
     <message>
       <source>Open this page</source>
@@ -21943,8 +21967,8 @@ Si MO2 Revamped está instalado en una carpeta protegida como Program Files, áb
       <translation>6. Si algo va mal</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>La campana de la barra de comandos lista los problemas que MO2 ha encontrado. Crea un informe de errores para compartir los registros sin tus datos privados.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>La campana de la barra de comandos muestra los problemas que detectó MO2. Crea un informe de errores. Antes de compartir el informe, revisa si hay datos privados en cada archivo.</translation>
     </message>
     <message>
       <source>Wabbajack lists</source>

@@ -42,6 +42,16 @@ void commandBar()
   }
   auto* tool = qobject_cast<QToolButton*>(bar->widgetForAction(act(win, "actionTool")));
   CHECK(tool->popupMode() == QToolButton::InstantPopup);
+  for (const char* name : {"actionAllModsMenu", "actionAddToListMenu"}) {
+    auto* action = act(win, name);
+    CHECK(!action->isVisible());
+    CHECK(action->property("modToolbarSetting").toString().startsWith("Settings/toolbar_"));
+    CHECK(action->menu() != nullptr);
+    auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+    CHECK(button && button->popupMode() == QToolButton::InstantPopup);
+    action->menu()->aboutToShow();
+  }
+  CHECK(mw::called("all mods menu") && mw::called("add to list menu"));
   bool spacer = false;
   for (QAction* a : bar->actions()) {
     QWidget* widget = bar->widgetForAction(a);
@@ -719,6 +729,11 @@ void helpMenu()
   QObject::connect(tester, &QAction::triggered, [&] { ++tests; });
   aboutToShow(help);
   CHECK(item("revampedBugReportAction")->isVisible());
+  const QString reportTip = item("revampedBugReportAction")->toolTip();
+  CHECK(help->toolTipsVisible());
+  CHECK(reportTip.contains("ZIP") && reportTip.contains("copy the summary"));
+  CHECK(reportTip.contains("Check each file for private information before sharing."));
+  CHECK(!reportTip.contains("without your private data"));
   CHECK(item("revampedTesterModeAction")->isVisible());
   item("revampedBugReportAction")->trigger();
   item("revampedTesterModeAction")->trigger();

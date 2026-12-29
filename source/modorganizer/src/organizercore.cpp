@@ -1710,12 +1710,22 @@ void OrganizerCore::runInstallQueue(const QStringList& files, bool downloads,
   for (int i = 0; i < total; ++i) {
     const QString& file = files[i];
     log::info("install queue: {} of {}, '{}'", i + 1, total, file);
+    // A merge or replacement can return the mod already at the insertion
+    // point. Remember its name, since rebuilding the list renumbers indexes.
+    QString previous;
+    if (at != -1 && m_CurrentProfile != nullptr) {
+      const auto& byPriority = m_CurrentProfile->getAllIndexesByPriority();
+      const auto old         = byPriority.find(at);
+      if (old != byPriority.end() && old->second < ModInfo::getNumMods()) {
+        previous = ModInfo::getByIndex(old->second)->name();
+      }
+    }
     const ModInfo::Ptr mod = installOne(file, at);
     if (mod != nullptr) {
       ++installed;
       // the next one goes right after it, so they keep their order (not when
       // it went into a mod that was there, which kept its place)
-      if (at != -1) {
+      if (at != -1 && previous.compare(mod->name(), Qt::CaseInsensitive) != 0) {
         const unsigned int index = ModInfo::getIndex(mod->name());
         if (index != UINT_MAX && m_CurrentProfile != nullptr &&
             m_CurrentProfile->getModPriority(index) == at) {

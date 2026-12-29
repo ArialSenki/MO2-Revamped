@@ -197,9 +197,14 @@ protected:
              std::vector<std::shared_ptr<FileTreeEntry>>& entries) const override
   {
 
-    // Sort by name:
-    std::sort(std::begin(m_Files), std::end(m_Files), [](const auto& a, const auto& b) {
-      return std::get<0>(a)[0].compare(std::get<0>(b)[0], Qt::CaseInsensitive) < 0;
+    // Group folders as IFileTree looks them up. A leaf must never interrupt a
+    // folder group, even if a ZIP also names a file like that folder.
+    const auto isLeaf = [](const File& f) {
+      return std::get<0>(f).size() == 1 && !std::get<1>(f);
+    };
+    std::sort(m_Files.begin(), m_Files.end(), [&](const File& a, const File& b) {
+      if (isLeaf(a) != isLeaf(b)) return isLeaf(a);
+      return FileNameComparator::compare(std::get<0>(a)[0], std::get<0>(b)[0]) < 0;
     });
 
     // We know that the files are sorted:
@@ -215,7 +220,7 @@ protected:
 
       // If the name is different, we need to create a directory from what we have
       // accumulated:
-      if (currentName != std::get<0>(p)[0]) {
+      if (FileNameComparator::compare(currentName, std::get<0>(p)[0]) != 0) {
 
         // We may or may not have an index here, it depends on the type of archive (some
         // archives list intermediate non-empty folders, some don't):

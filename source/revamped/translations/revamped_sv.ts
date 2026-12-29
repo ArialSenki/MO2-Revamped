@@ -9330,7 +9330,7 @@ Vill du starta det ändå?</translation>
       <translation>Den här filen finns i ett arkiv eller har ingen förhandsgranskare kopplad till sig</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>E&amp;xpandera allt</translation>
     </message>
     <message>
@@ -13558,7 +13558,7 @@ Om du tar bort dem försvinner även de instansernas filer. Vill du ta bort änd
     </message>
     <message>
       <source>Status &amp;bar</source>
-      <translation>&amp;Statusfält</translation>
+      <translation>Stat&amp;usfält</translation>
     </message>
     <message>
       <source>F5</source>
@@ -13785,8 +13785,8 @@ Fel: %1</translation>
       <translation>Öppna ärendehanteraren för MO2 Revamped på GitHub.</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Förhandsgranska en rapport med loggarna och versionerna, utan dina privata data, och spara eller kopiera den sedan.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Granska loggarna och versionerna, spara ZIP-filen eller kopiera sammanfattningen. Kontrollera om det finns privata uppgifter i varje fil innan du delar rapporten.</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -14490,7 +14490,7 @@ Guiden finns alltid i menyn ….</translation>
     </message>
     <message>
       <source>&amp;Import Nexus categories</source>
-      <translation>&amp;Importera Nexus-kategorier</translation>
+      <translation>Importera &amp;Nexus-kategorier</translation>
     </message>
     <message>
       <source>Map this game&apos;s Nexus categories to yours automatically.</source>
@@ -17590,6 +17590,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Välj en sparad laddningsordning för plugins och flytta den till Papperskorgen.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Sortera efter prioritet och välj en enda modd eller avgränsare.</translation>
+    </message>
   </context>
   <context>
     <name>ModListPrimaryCategoryMenu</name>
@@ -17656,6 +17660,10 @@ Ange namnet:</translation>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>Moddlistan har ändrats. Välj målet igen.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Ångra återställning</translation>
@@ -23371,6 +23379,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Du kan starta om Mod Organizer som administratör och försöka starta programmet igen.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Menyer i verktygsfältet</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -24767,8 +24779,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. Om något går fel</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>Klockan i kommandofältet listar problemen som MO2 hittade. Skapa en felrapport för att dela loggarna utan dina privata data.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>Klockan i kommandofältet visar de problem som MO2 hittat. Skapa en felrapport. Kontrollera om det finns privata uppgifter i varje fil innan du delar rapporten.</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -25247,8 +25259,8 @@ p, li { white-space: pre-wrap; }
       <translation>När något går fel.</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Skapa felrapport&lt;/b&gt; visar en rapport med loggarna och versionerna, utan ditt användarnamn, datornamn, e-postadress eller Nexus-nycklar. Spara den som en ZIP-fil eller kopiera dess sammanfattning.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Skapa felrapport&lt;/b&gt;&lt;br&gt;Granska loggarna och versionerna, spara ZIP-filen eller kopiera sammanfattningen. Kontrollera om det finns privata uppgifter i varje fil innan du delar rapporten.</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -25579,8 +25591,8 @@ p, li { white-space: pre-wrap; }
       <translation>Plugins, arkiv, spelets filer så som spelet ser dem (Data), sparfiler och nedladdningar. Spel utan plugins eller arkiv visar inte de flikarna.</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>MO2:s logg. Fel och varningar här hjälper till att hitta ett problem; Skapa felrapport i menyn … sparar dem utan dina privata data.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Fel och varningar i MO2:s logg hjälper dig att hitta orsaken. Välj ”Skapa felrapport” i menyn med tre punkter. Kontrollera om det finns privata uppgifter i varje fil innan du delar rapporten.</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -27542,16 +27554,16 @@ Om MO2 Revamped är installerat i en skyddad mapp som Program Files, kör det so
       <translation>Profilens sparfiler</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Karaktärer som sparats för den aktiva MO2-profilen.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Karaktärer som sparats för den valda MO2-profilen.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Karaktärer med sparfiler i den aktiva MO2-profilen. Välj en för att se dess filer.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Karaktärer med sparfiler i den valda MO2-profilen. Välj en för att se dess filer.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Filer som hör till den valda karaktären i den aktiva MO2-profilen.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Filer som hör till den valda karaktären i den valda MO2-profilen.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

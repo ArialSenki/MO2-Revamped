@@ -6,6 +6,7 @@
 #include <QCloseEvent>
 #include <QDir>
 #include <QEasingCurve>
+#include <QElapsedTimer>
 #include <QEnterEvent>
 #include <QFile>
 #include <QFileDialog>
@@ -281,7 +282,20 @@ QString languageName(const QString &code) {
     return {};
 }
 
-void fadeIn(QWidget *widget, int duration = 190) {
+// Read the user's current preference at each transition. A settings change
+// while setup is open applies to the next transition without a restart.
+bool clientAnimationsEnabled() {
+#ifdef Q_OS_WIN
+    BOOL enabled = TRUE;
+    if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
+        return enabled != FALSE;
+#endif
+    return true;
+}
+
+constexpr int PageFadeMs = 190;
+void fadeIn(QWidget *widget, int duration = PageFadeMs) {
+    if (!clientAnimationsEnabled()) return;
     auto *effect = new QGraphicsOpacityEffect(widget);
     effect->setOpacity(0.0);
     widget->setGraphicsEffect(effect);
@@ -441,8 +455,13 @@ private:
         connect(animation, &QVariantAnimation::valueChanged, this, [this, target](const QVariant &value) { *target = value.toReal(); update(); });
         return animation;
     }
-    static void animateTo(QVariantAnimation *animation, qreal current, qreal target) {
+    void animateTo(QVariantAnimation *animation, qreal &current, qreal target) {
         animation->stop();
+        if (!clientAnimationsEnabled()) {
+            current = target;
+            update();
+            return;
+        }
         animation->setStartValue(current);
         animation->setEndValue(target);
         animation->start();
@@ -627,7 +646,11 @@ public:
             if (process->state() == QProcess::NotRunning) continue;
             // the request that opens MO2 after a task finishes its job even
             // when the window closes first; it is left running on its own
-            if (process->property("keepOnClose").toBool()) { process->setParent(nullptr); continue; }
+            if (process->property("keepOnClose").toBool()) {
+                process->setParent(nullptr);
+                connect(process, &QProcess::finished, process, &QObject::deleteLater);
+                continue;
+            }
             process->kill();
             process->waitForFinished(1000);
         }
@@ -658,10 +681,14 @@ public:
             sidebar_->setVisible(!narrow && fixedMode_ < 0);
             brandTitle_->setVisible(!narrow || fixedMode_ >= 0);
             brandSub_->setVisible(!narrow);
-            centralWidget()->layout()->setContentsMargins(narrow ? 10 : 20, narrow ? 6 : 14,
-                                                         narrow ? 10 : 20, narrow ? 6 : 14);
-            centralWidget()->layout()->setSpacing(narrow ? 5 : 14);
+            const bool tight = narrow || height() < ShortWindowHeight;
+            const int marginX = narrow ? 10 : 20;
+            const int marginY = tight ? 6 : 14;
+            centralWidget()->layout()->setContentsMargins(marginX, marginY, marginX, marginY);
+            centralWidget()->layout()->setSpacing(tight ? 5 : 14);
         }
+        if (locationCard_ && reducedSpacing_ != (height() < ShortWindowHeight))
+            updatePageSpacing();
         if (sideHint_) sideHint_->setVisible(!compact);
         if (sideTitle_) sideTitle_->setVisible(!compact);
         if (sideTitle_) {
@@ -788,8 +815,18 @@ private:
                     if (error.error == QJsonParseError::NoError && document.isObject()) result = document.object();
                 }
             }
-            if (!output.isEmpty()) QFile::remove(output);
-            process->deleteLater();
+            if (process->state() == QProcess::NotRunning) {
+                if (!output.isEmpty()) QFile::remove(output);
+                process->deleteLater();
+            } else {
+                // A timeout must unblock the UI now, but killing the helper
+                // is asynchronous. Let Windows close its output handle first.
+                QObject::connect(process, &QProcess::finished, process, [process, output] {
+                    if (!output.isEmpty()) QFile::remove(output);
+                    process->deleteLater();
+                });
+                process->kill();
+            }
             done(ran && exitOk, result);
         };
         connect(process, &QProcess::finished, this, [finish](int exitCode, QProcess::ExitStatus exitStatus) {
@@ -800,8 +837,8 @@ private:
         });
         // the same limit as the blocking version: 3 s to start plus `timeout`
         QTimer::singleShot(timeout + 3000, process, [process, finish] {
-            if (process->state() == QProcess::NotRunning) return;
-            process->kill();
+            // A launch detached by ~SetupWindow must never call back into it.
+            if (!process->parent() || process->state() == QProcess::NotRunning) return;
             finish(false, false);
         });
         startHost(process, arguments);
@@ -870,8 +907,7 @@ private:
 
         auto *header = new QFrame;
         header->setObjectName(QStringLiteral("header"));
-        auto *headerLayout = new QHBoxLayout(header);
-        headerLayout->setContentsMargins(0, 0, 0, 14);
+        auto *headerLayout = headerLayout_ = new QHBoxLayout(header);
         headerLayout->setSpacing(13);
         headerLayout->addWidget(new BrandMark, 0, Qt::AlignVCenter);
         auto *brandText = new QVBoxLayout;
@@ -911,14 +947,19 @@ private:
         languageMenu_->setWindowFlags(languageMenu_->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
         languageMenu_->setAttribute(Qt::WA_TranslucentBackground);
         languageMenu_->setMinimumWidth(206);
-        connect(languageMenu_, &QMenu::aboutToShow, this, [this] {
+        auto *menuFade = new QPropertyAnimation(languageMenu_, "windowOpacity", languageMenu_);
+        menuFade->setDuration(140);
+        menuFade->setStartValue(0.0);
+        menuFade->setEndValue(1.0);
+        menuFade->setEasingCurve(QEasingCurve::OutCubic);
+        connect(languageMenu_, &QMenu::aboutToShow, this, [this, menuFade] {
+            if (!clientAnimationsEnabled() || menuFade->state() != QAbstractAnimation::Stopped) {
+                menuFade->stop();
+                languageMenu_->setWindowOpacity(1.0);
+                return;
+            }
             languageMenu_->setWindowOpacity(0.0);
-            auto *animation = new QPropertyAnimation(languageMenu_, "windowOpacity", languageMenu_);
-            animation->setDuration(140);
-            animation->setStartValue(0.0);
-            animation->setEndValue(1.0);
-            animation->setEasingCurve(QEasingCurve::OutCubic);
-            animation->start(QAbstractAnimation::DeleteWhenStopped);
+            menuFade->start();
         });
         for (const Language &language : languages()) {
             QAction *action = languageMenu_->addAction(language.name);
@@ -1009,8 +1050,7 @@ private:
 
         auto *footer = new QFrame;
         footer->setObjectName(QStringLiteral("footer"));
-        auto *footerLayout = new QHBoxLayout(footer);
-        footerLayout->setContentsMargins(0, 12, 0, 0);
+        auto *footerLayout = footerLayout_ = new QHBoxLayout(footer);
         footerLayout->setSpacing(10);
         statusLabel_ = new QLabel(tr(QStringLiteral("Listo. Revisa la carpeta seleccionada antes de continuar.")));
         statusLabel_->setObjectName(QStringLiteral("statusLabel"));
@@ -1080,6 +1120,8 @@ private:
         if (sideTitle_) sideTitle_->setText(tr(QStringLiteral("¿Qué quieres hacer?")));
         if (sideHint_) sideHint_->setText(tr(QStringLiteral("Selecciona una tarea para ver sus opciones y la ubicación afectada.")));
         if (closeButton_) closeButton_->setText(tr(QStringLiteral("Cerrar")));
+        if (languageButton_) languageButton_->setAccessibleName(tr(QStringLiteral("Idioma")));
+        if (whatsNewButton_) whatsNewButton_->setText(tr(QStringLiteral("Novedades de esta versión")));
         for (TaskCard *tile : taskTiles_) {
             for (const ModeInfo &info : modes()) if (info.id == tile->mode()) {
                 tile->setText(tr(info.title));
@@ -1110,8 +1152,7 @@ private:
     QFrame *heroCard(const ModeInfo &info, const QString &title) {
         auto *frame = new QFrame;
         frame->setObjectName(QStringLiteral("heroCard"));
-        auto *layout = new QHBoxLayout(frame);
-        layout->setContentsMargins(18, 16, 18, 16);
+        auto *layout = heroLayout_ = new QHBoxLayout(frame);
         layout->setSpacing(15);
         layout->addWidget(new GlyphTile(info.glyph, 46, theme_), 0, Qt::AlignVCenter);
         auto *copy = new QVBoxLayout;
@@ -1282,7 +1323,21 @@ private:
         actionButton_->setText(tr(action));
         actionButton_->setObjectName(mode_ == 5 ? QStringLiteral("dangerButton") : QStringLiteral("primaryButton"));
         repolish(actionButton_);
-        setStatus(tr(QStringLiteral("Listo. Revisa la carpeta seleccionada antes de continuar.")), QString());
+        setStatus(readyText(), QString());
+    }
+
+    QString readyText() const {
+        // The uninstall card already says it is checking the installation.
+        if (mode_ == 5 && (inspection_.isEmpty() || inspectProcess_ ||
+                           (inspectTimer_ && inspectTimer_->isActive()))) return {};
+        return tr(QStringLiteral("Listo. Revisa la carpeta seleccionada antes de continuar."));
+    }
+
+    void refreshInspectionFooter() {
+        // A preview must not replace a validation wait, a failure or a task result.
+        if (mode_ == 5 && !waiting_ && !busy_ && !hasCompleted_ &&
+            statusLabel_->property("state").toString().isEmpty())
+            statusLabel_->setText(readyText());
     }
 
     static void repolish(QWidget *widget) {
@@ -1376,6 +1431,21 @@ private:
         layout->addWidget(nxmNote_);
     }
 
+    // At 640 x 296 keep the whole destination row above the footer.
+    // Leave the text, controls and scrolling intact, including after a resize.
+    static constexpr int ShortWindowHeight = 400;
+    void updatePageSpacing() {
+        const bool tight = height() < ShortWindowHeight;
+        reducedSpacing_ = tight;
+        headerLayout_->setContentsMargins(0, 0, 0, tight ? 4 : 14);
+        footerLayout_->setContentsMargins(0, tight ? 4 : 12, 0, 0);
+        pageLayout_->setSpacing(tight ? 6 : 12);
+        const int heroPadding = tight ? 6 : 16;
+        heroLayout_->setContentsMargins(18, heroPadding, 18, heroPadding);
+        locationCard_->layout()->setContentsMargins(18, tight ? 6 : 15, 18, tight ? 6 : 16);
+        locationCard_->layout()->setSpacing(tight ? 6 : 10);
+    }
+
     void buildPage(bool animate) {
         target_ = sourceInstall_ = sourceData_ = nullptr;
         appDataCheck_ = nullptr;
@@ -1388,9 +1458,8 @@ private:
         auto *page = new QWidget;
         page->setObjectName(QStringLiteral("setupPage"));
         page->setAttribute(Qt::WA_StyledBackground, true);
-        auto *pageLayout = new QVBoxLayout(page);
+        auto *pageLayout = pageLayout_ = new QVBoxLayout(page);
         pageLayout->setContentsMargins(0, 0, 8, 6);
-        pageLayout->setSpacing(12);
 
         const ModeInfo info = currentModeInfo();
         QString title = tr(info.title);
@@ -1464,6 +1533,9 @@ private:
             ChecksLayout *data = newGrid(optionsLayout);
             appDataCheck_ = addCheck(data, QStringLiteral("removeAppData"), QStringLiteral("Quitar también mis instancias, mods, descargas y ajustes"), false);
             appDataCheck_->setProperty("danger", true);
+            connect(appDataCheck_, &QCheckBox::toggled, this, [this] {
+                if (mode_ == 5 && uninstallNote_) applyInspection();
+            });
             keptNote_ = noteLabel(QString());
             optionsLayout->addWidget(keptNote_);
             optionsLayout->addSpacing(4);
@@ -1539,11 +1611,17 @@ private:
         progressCard_->hide();
         pageLayout->addWidget(progressCard_);
         pageLayout->addStretch();
+        updatePageSpacing();
 
         QWidget *previous = scroll_->takeWidget();
         scroll_->setWidget(page);
+        // A burst of changes should not keep blanking the entire page.
+        // Count even the changes whose fade we skipped.
+        const bool rapid = (previous && previous->graphicsEffect()) ||
+                           (lastPageChange_.isValid() && lastPageChange_.elapsed() < PageFadeMs);
+        lastPageChange_.start();
         if (previous) previous->deleteLater();
-        if (animate) fadeIn(page);
+        if (animate && !rapid) fadeIn(page);
         updateModeLabels();
     }
 
@@ -1566,6 +1644,7 @@ private:
             "QLabel#statusLabel[state='error'] { color:%15; font-weight:600; }"
             "QLabel#statusLabel[state='busy'] { color:%1; }"
             "QLineEdit,QPlainTextEdit { background:%10; border:1px solid %3; border-bottom:1px solid %18; border-radius:4px; padding:7px 10px; selection-background-color:%11; selection-color:%17; }"
+            "QLineEdit { min-height:22px; }"
             "QLineEdit:hover { background:%7; }"
             "QLineEdit:focus,QPlainTextEdit:focus { background:%10; border-bottom:2px solid %11; padding-bottom:6px; }"
             "QLineEdit:read-only { background:%2; color:%5; }"
@@ -1637,18 +1716,28 @@ private:
         setPalette(p);
     }
 
+    bool retryingChangedFiles() const {
+        return mode_ == 5 && changedFiles_ > 0 && target_ &&
+            QDir::cleanPath(target_->text().trimmed()) == changedTarget_;
+    }
+
     void scheduleInspect() {
+        // A retry only belongs to the folder for which it was offered.
+        if (mode_ == 5 && changedFiles_ > 0 && !retryingChangedFiles()) {
+            changedFiles_ = 0;
+            if (dataChoice_) dataChoice_->setEnabled(true);
+            actionButton_->setText(tr(QStringLiteral("Desinstalar")));
+        }
         if (!inspectTimer_) {
             inspectTimer_ = new QTimer(this);
             inspectTimer_->setSingleShot(true);
             connect(inspectTimer_, &QTimer::timeout, this, [this] { refreshInspection(); });
         }
         inspectTimer_->start(300);
+        refreshInspectionFooter();
     }
 
-    // Asynchronous so typing a path never freezes the window.
-    void refreshInspection() {
-        if (!target_ || busy_) return;
+    void cancelInspection() {
         if (inspectTimer_) inspectTimer_->stop();
         if (inspectProcess_) {
             QProcess *stale = inspectProcess_;
@@ -1659,10 +1748,18 @@ private:
             else stale->kill();
         }
         if (!inspectFolder_.isEmpty()) QDir(inspectFolder_).removeRecursively();
+        inspectFolder_.clear();
+    }
+
+    // Asynchronous so typing a path never freezes the window.
+    void refreshInspection() {
+        if (!target_ || busy_) return;
+        cancelInspection();
         inspectFolder_ = QFileInfo(tempFile(QStringLiteral("inspect-%1/result.json"))).absolutePath();
         const QString output = QDir(inspectFolder_).filePath(QStringLiteral("result.json"));
         const QString inspected = target_->text().trimmed();
         inspectProcess_ = new QProcess(this);
+        refreshInspectionFooter();
         connect(inspectProcess_, &QProcess::finished, this, [this, output, inspected] {
             QJsonObject result;
             QFile file(output);
@@ -1718,6 +1815,7 @@ private:
             return;
         }
         if (!uninstallNote_) return;
+        refreshInspectionFooter();
         const QString kind = inspectionKind();
         const bool recognized = inspection_.value(QStringLiteral("recognized")).toBool();
         const bool standard = kind == QStringLiteral("standard");
@@ -1736,7 +1834,12 @@ private:
                 : QStringLiteral("Instalación portable: sus perfiles, mods, descargas y ajustes están dentro de su carpeta. Se quitan siempre el programa y lo que MO2 crea al usarse (registros, cachés, volcados).")));
         }
         if (dataGroupLabel_) dataGroupLabel_->setVisible(known);
-        if (dataChoice_) dataChoice_->setVisible(known && !standard);
+        const bool retry = retryingChangedFiles();
+        if (dataChoice_) {
+            if (retry && keepDataRadio_) keepDataRadio_->setChecked(true);
+            dataChoice_->setEnabled(!retry);
+            dataChoice_->setVisible(known && !standard);
+        }
         if (removeAllRadio_)
             removeAllRadio_->setText(tr(inspection_.value(QStringLiteral("hasBackupDirectory")).toBool()
                 ? QStringLiteral("Quitar todo, también mis mods, datos, la carpeta y la copia previa")
@@ -1746,11 +1849,17 @@ private:
         // offered when this is the last one and that account is the user's
         const QStringList others = stringList(inspection_.value(QStringLiteral("otherStandardInstalls")));
         const bool otherAccount = inspection_.value(QStringLiteral("globalDataOtherAccount")).toBool();
-        const bool dataRemovable = standard && others.isEmpty() && !otherAccount;
+        const bool dataRemovable = standard && others.isEmpty() && !otherAccount && !retry;
         if (appDataCheck_) {
             appDataCheck_->setVisible(known && standard);
             if (!dataRemovable) appDataCheck_->setChecked(false);
             appDataCheck_->setEnabled(dataRemovable && !busy_ && !waiting_ && !hasCompleted_);
+            if (known && dataRemovable && appDataCheck_->isChecked()) {
+                uninstallNote_->setText(tr(QStringLiteral("Se desinstalará esta instalación de MO2 Revamped:")) +
+                    QStringLiteral("\n") + target + QStringLiteral("\n") +
+                    appDataCheck_->text() + QStringLiteral("\n") +
+                    QDir::toNativeSeparators(inspection_.value(QStringLiteral("globalDataPath")).toString()));
+            }
         }
         if (keptNote_) {
             QStringList lines;
@@ -2105,8 +2214,10 @@ private:
                    installSummary() + otherAccountNote() + tr(QStringLiteral("\n\n¿Continuar?"));
         } else if (mode_ == 4) {
             title = tr(QStringLiteral("Restaurar copia anterior"));
-            body = tr(QStringLiteral("Se recuperarán los archivos originales guardados para:")) + QStringLiteral("\n\n") + target +
-                   tr(QStringLiteral("\n\nSe quitarán los accesos directos que añadió la actualización. Los perfiles, mods, descargas y archivos modificados se conservarán. ¿Continuar?"));
+            body = tr(QStringLiteral("Se recuperarán los archivos originales guardados para:")) + QStringLiteral("\n\n") + target;
+            if (isChecked(QStringLiteral("forceClose")))
+                body += tr(QStringLiteral("\n\nSi MO2 sigue abierto, se intentará cerrarlo y se forzará el cierre de esta instalación si no responde; podrías perder cambios sin guardar."));
+            body += tr(QStringLiteral("\n\nSe quitarán los accesos directos que añadió la actualización. Los perfiles, mods, descargas y archivos modificados se conservarán. ¿Continuar?"));
         } else {
             title = tr(isolated_ ? QStringLiteral("Desinstalar instalación aislada") : QStringLiteral("Desinstalar MO2 Revamped"));
             body = tr(QStringLiteral("Se desinstalará esta instalación de MO2 Revamped:")) + QStringLiteral("\n\n") + target;
@@ -2120,6 +2231,8 @@ private:
                     QString dataWarning = tr(QStringLiteral("\n\nSe borrará la carpeta global de MO2 Revamped:\n{0}\nIncluye todas las instancias globales y sus perfiles, mods, descargas y ajustes, y las partidas de Elden Ring y Nightreign guardadas en cada perfil. Las carpetas de partidas compartidas de Elden Ring y Nightreign y sus copias de seguridad se conservan en ella. Se comparte entre instalaciones no portables de Revamped. Las partidas de Steam no se tocan."));
                     dataWarning.replace(QStringLiteral("{0}"), QDir::toNativeSeparators(inspection_.value(QStringLiteral("globalDataPath")).toString()));
                     body += dataWarning;
+                    const QStringList inside = stringList(inspection_.value(QStringLiteral("instanceFoldersInside")));
+                    if (!inside.isEmpty()) body += QStringLiteral("\n\n") + inside.join(QStringLiteral("\n"));
                 } else {
                     QString kept = tr(QStringLiteral("\n\nSe quitarán el programa y lo que MO2 creó en su carpeta (registros, cachés, ajustes de plugins); la carpeta se quita si no queda nada más en ella. Se conservan tus instancias, mods, descargas y ajustes de:\n{0}"));
                     kept.replace(QStringLiteral("{0}"), QDir::toNativeSeparators(inspection_.value(QStringLiteral("globalDataPath")).toString()));
@@ -2162,11 +2275,13 @@ private:
         // background search must not swap the folder (or a theme change
         // rebuild the page) under them, or the backend would get another
         // folder than the one confirmed
+        // Validation obtains its own inspection. A pending preview could
+        // otherwise change the options inside the confirmation event loop.
+        cancelInspection();
         asking_ = true;
         // after an uninstall that kept changed program files, the button offers
         // to remove them too: asked on its own, with how many
-        const bool changed = mode_ == 5 && changedFiles_ > 0 &&
-            QDir::cleanPath(target_->text().trimmed()) == changedTarget_;
+        const bool changed = retryingChangedFiles();
         validate([this, changed](bool valid) {
             const bool confirmed = valid && (changed ? confirmChangedFiles() : confirm());
             asking_ = false;
@@ -2176,13 +2291,17 @@ private:
     }
 
     bool confirmChangedFiles() {
+        QString context = QDir::toNativeSeparators(changedTarget_);
+        if (isChecked(QStringLiteral("forceClose")))
+            context += tr(QStringLiteral("\n\nSi MO2 sigue abierto, se intentará cerrarlo y se forzará el cierre de esta instalación si no responde; podrías perder cambios sin guardar."));
+        context += QStringLiteral("\n\n");
         if (changedFiles_ == 1)
             return contentDialog(tr(QStringLiteral("Archivos del programa modificados")),
-                                 tr(QStringLiteral("1 archivo del programa de esta instalación cambió después de instalarse (por ejemplo, porque se copió encima otra compilación), así que se conservó. Si continúas, también se quitará; antes se guarda una copia en %LOCALAPPDATA%\\MO2 Revamped Installer\\removed-files.\n\nTus perfiles, mods, descargas, overwrite, ajustes y partidas no se tocan, ni ningún archivo que no instalara el instalador.\n\n¿Quitarlo?")),
+                                 context + tr(QStringLiteral("1 archivo del programa de esta instalación cambió después de instalarse (por ejemplo, porque se copió encima otra compilación), así que se conservó. Si continúas, también se quitará; antes se guarda una copia en %LOCALAPPDATA%\\MO2 Revamped Installer\\removed-files.\n\nTus perfiles, mods, descargas, overwrite, ajustes y partidas no se tocan, ni ningún archivo que no instalara el instalador.\n\n¿Quitarlo?")),
                                  tr(QStringLiteral("Quitarlo")), tr(QStringLiteral("No")), true);
         QString body = tr(QStringLiteral("{0} archivos del programa de esta instalación cambiaron después de instalarse (por ejemplo, porque se copiaron encima otras compilaciones), así que se conservaron. Si continúas, también se quitarán; antes se guarda una copia de cada uno en %LOCALAPPDATA%\\MO2 Revamped Installer\\removed-files.\n\nTus perfiles, mods, descargas, overwrite, ajustes y partidas no se tocan, ni ningún archivo que no instalara el instalador.\n\n¿Quitarlos?"));
         body.replace(QStringLiteral("{0}"), QString::number(changedFiles_));
-        return contentDialog(tr(QStringLiteral("Archivos del programa modificados")), body,
+        return contentDialog(tr(QStringLiteral("Archivos del programa modificados")), context + body,
                              tr(QStringLiteral("Quitarlos")), tr(QStringLiteral("No")), true);
     }
 
@@ -2228,7 +2347,9 @@ private:
         // takes the instance folders MO2 created inside the installation);
         // a portable or isolated copy's data is in its folder
         bool removeAll = false, removeAppData = false;
-        if (mode_ == 5) {
+        // The modified-files confirmation expressly preserves user data.
+        // Never carry over a deletion choice from the initial uninstall.
+        if (mode_ == 5 && !removeChanged_) {
             if (inspectionKind() == QStringLiteral("standard")) removeAppData = checked(QStringLiteral("removeAppData"));
             else removeAll = removeAllRadio_ && removeAllRadio_->isChecked();
         }
@@ -2245,6 +2366,8 @@ private:
 
         busy_ = true;
         setInputsEnabled(false);
+        // The progress card should never be faded inside a fading page.
+        scroll_->widget()->setGraphicsEffect(nullptr);
         progressCard_->show();
         fadeIn(progressCard_, 220);
         if (failureActions_) failureActions_->hide();
@@ -2311,6 +2434,10 @@ private:
         progressTarget_ = target;
         setTaskbarProgress(1, target);
         progressAnimation_->stop();
+        if (!clientAnimationsEnabled()) {
+            progress_->setValue(target);
+            return;
+        }
         progressAnimation_->setStartValue(progress_->value());
         progressAnimation_->setEndValue(target);
         progressAnimation_->start();
@@ -2379,12 +2506,12 @@ private:
         closeButton_->setEnabled(true);
         actionButton_->setEnabled(true);
 
+        progressCard_->setGraphicsEffect(nullptr);
         setTaskbarProgress(success ? 0 : 2, success ? 0 : 1000);
         if (success) {
             progressAnimation_->stop();
-            progressTarget_ = 0;
-            animateProgress(100);
-            setTaskbarProgress(0);
+            progressTarget_ = progress_->maximum();
+            progress_->setValue(progressTarget_);
             // what this version brings, after installing or updating it
             if (whatsNewButton_ && (mode_ == 0 || mode_ == 1 || mode_ == 2 || mode_ == 3)) whatsNewButton_->show();
             hasCompleted_ = true;
@@ -2395,7 +2522,15 @@ private:
             closeButton_->setObjectName(QStringLiteral("primaryButton"));
             repolish(closeButton_);
             closeButton_->setFocus();
-            if (!details.isEmpty() && !detailsButton_->isChecked()) progressStatus_->setText(message + QStringLiteral("\n") + details);
+            if (!details.isEmpty()) {
+                // Keep the summary available when a user collapses the log
+                // after the operation has already finished.
+                auto summary = [status = progressStatus_, message, details](bool expanded) {
+                    status->setText(expanded ? message : message + QStringLiteral("\n") + details);
+                };
+                connect(detailsButton_, &QToolButton::toggled, progressStatus_, summary);
+                summary(detailsButton_->isChecked());
+            }
             if (!launchPath.isEmpty() && QFileInfo(launchPath).isFile()) {
                 launchMo2(launchPath, [this, launchPath, warnings](bool launched) {
                     if (launched) {
@@ -2426,6 +2561,7 @@ private:
             // uninstall again can't change them, removing them too can
             changedFiles_ = mode_ == 5 ? result.value(QStringLiteral("modifiedProgramFiles")).toInt() : 0;
             changedTarget_ = QDir::cleanPath(target_->text().trimmed());
+            if (mode_ == 5) applyInspection();
             actionButton_->setText(changedFiles_ > 0 ? tr(QStringLiteral("Quitar también los archivos modificados…"))
                                                      : tr(QStringLiteral("Reintentar")));
             detailsButton_->setChecked(true);
@@ -2442,6 +2578,7 @@ private:
     bool asking_ = false;
     bool hasCompleted_ = false;
     bool pageBuilt_ = false;
+    QElapsedTimer lastPageChange_;
     bool registeredLoaded_ = false;
     bool prefetchDone_ = false;
     bool reinstall_ = false;
@@ -2503,6 +2640,11 @@ private:
     QProgressBar *progress_ = nullptr;
     QPropertyAnimation *progressAnimation_ = nullptr;
     QPlainTextEdit *log_ = nullptr;
+    QHBoxLayout *headerLayout_ = nullptr;
+    QHBoxLayout *footerLayout_ = nullptr;
+    QVBoxLayout *pageLayout_ = nullptr;
+    QHBoxLayout *heroLayout_ = nullptr;
+    bool reducedSpacing_ = false;
     QFrame *locationCard_ = nullptr;
     QFrame *optionsCard_ = nullptr;
     QFrame *progressCard_ = nullptr;

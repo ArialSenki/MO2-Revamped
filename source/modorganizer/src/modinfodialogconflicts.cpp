@@ -6,6 +6,10 @@
 #include "modinfodialogconflictsmodels.h"
 #include "organizercore.h"
 #include <QHeaderView>
+#include <QHelpEvent>
+#include <QStyledItemDelegate>
+#include <QTextDocument>
+#include <QToolTip>
 #include <QTimer>
 #include "settings.h"
 #include "shared/directoryentry.h"
@@ -22,6 +26,41 @@ using namespace MOBase;
 
 namespace
 {
+
+// Only show extra help when the cell is too narrow. Use the same delegate for
+// measurement and painting so the archive font and the current style count.
+template <class Base>
+class ConflictTipDelegate final : public Base
+{
+public:
+  using Base::Base;
+
+  bool helpEvent(QHelpEvent* event, QAbstractItemView* view,
+                 const QStyleOptionViewItem& option, const QModelIndex& index) override
+  {
+    if (!event || !view) {
+      return false;
+    }
+    if (event->type() != QEvent::ToolTip || !index.isValid() ||
+        index.data(Qt::ToolTipRole).isValid()) {
+      return Base::helpEvent(event, view, option, index);
+    }
+    const QRect cell = view->visualRect(index).intersected(view->viewport()->rect());
+    if (!cell.isEmpty() && this->sizeHint(option, index).width() > cell.width()) {
+      QString text = index.data(Qt::DisplayRole).toString();
+      if (!text.isEmpty()) {
+        if (!view->toolTip().isEmpty()) {
+          text += QLatin1Char('\n') + view->toolTip();
+        }
+        QToolTip::showText(event->globalPos(),
+                           Qt::convertFromPlainText(text, Qt::WhiteSpacePre),
+                           view->viewport(), cell);
+        return true;
+      }
+    }
+    return Base::helpEvent(event, view, option, index);
+  }
+};
 
 // from MO2 a823d2a (#2148): conflicts between hidden files are ignored
 bool isHiddenName(const std::wstring& name)
@@ -281,37 +320,72 @@ void ConflictsTab::changeItemsVisibility(QTreeView* tree, bool visible)
   }
 }
 
-void ConflictsTab::activateItems(QTreeView* tree)
+namespace
 {
-  const auto tryPreview = core().settings().interface().doubleClicksOpenPreviews();
 
-  // the menu item is only shown for a single selection, but handle all of them
-  // in case this changes
+// An explicit Open or Preview from the menu requires a single selected file.
+// Check again when triggered, since the menu runs a nested event loop.
+const ConflictItem* singleSelectedFile(QTreeView* tree)
+{
+  if (!tree || !tree->selectionModel() || smallSelectionSize(tree) != 1) {
+    return nullptr;
+  }
+  const ConflictItem* selected = nullptr;
   forEachInSelection(tree, [&](const ConflictItem* item) {
-    const auto path = item->fileName();
-
-    if (tryPreview && canPreviewFile(plugin(), item->isArchive(), path)) {
-      previewItem(item);
-    } else {
-      openItem(item, false);
-    }
-
-    return true;
+    selected = item;
+    return false;
   });
+  return selected;
+}
+
+}  // namespace
+
+void ConflictsTab::activateItem(QTreeView* tree, const QModelIndex& index)
+{
+  // Qt supplies the activated row, even when other rows remain selected.
+  if (!tree || !index.isValid() || index.model() != tree->model()) {
+    return;
+  }
+
+  const auto* proxy = dynamic_cast<const QAbstractProxyModel*>(tree->model());
+  if (!proxy || index.row() >= proxy->rowCount() ||
+      index.column() >= proxy->columnCount()) {
+    return;
+  }
+
+  const auto* model = dynamic_cast<const ConflictListModel*>(proxy->sourceModel());
+  if (!model) {
+    return;
+  }
+
+  const auto source = proxy->mapToSource(index);
+  if (!source.isValid() || source.model() != model) {
+    return;
+  }
+  const auto* item = model->getItem(static_cast<std::size_t>(source.row()));
+  if (!item) {
+    return;
+  }
+
+  if (core().settings().interface().doubleClicksOpenPreviews() &&
+      item->canPreview(plugin())) {
+    previewItem(item);
+  } else {
+    openItem(item, false);
+  }
 }
 
 void ConflictsTab::openItems(QTreeView* tree, bool hooked)
 {
-  // the menu item is only shown for a single selection, but handle all of them
-  // in case this changes
-  forEachInSelection(tree, [&](const ConflictItem* item) {
-    openItem(item, hooked);
-    return true;
-  });
+  openItem(singleSelectedFile(tree), hooked);
 }
 
 void ConflictsTab::openItem(const ConflictItem* item, bool hooked)
 {
+  // An archive member's displayed path may even match a different loose file.
+  if (!item || item->isArchive()) {
+    return;
+  }
   core()
       .processRunner()
       .setFromFile(parentWidget(), QFileInfo(item->fileName()))
@@ -322,12 +396,10 @@ void ConflictsTab::openItem(const ConflictItem* item, bool hooked)
 
 void ConflictsTab::previewItems(QTreeView* tree)
 {
-  // the menu item is only shown for a single selection, but handle all of them
-  // in case this changes
-  forEachInSelection(tree, [&](const ConflictItem* item) {
+  const auto* item = singleSelectedFile(tree);
+  if (item && item->canPreview(plugin())) {
     previewItem(item);
-    return true;
-  });
+  }
 }
 
 void ConflictsTab::previewItem(const ConflictItem* item)
@@ -337,12 +409,10 @@ void ConflictsTab::previewItem(const ConflictItem* item)
 
 void ConflictsTab::exploreItems(QTreeView* tree)
 {
-  // the menu item is only shown for a single selection, but handle all of them
-  // in case this changes
-  forEachInSelection(tree, [&](const ConflictItem* item) {
+  const auto* item = singleSelectedFile(tree);
+  if (item && item->canExplore()) {
     shell::Explore(item->fileName());
-    return true;
-  });
+  }
 }
 
 void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
@@ -358,40 +428,38 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
 
   // open
   if (actions.open) {
-    connect(actions.open, &QAction::triggered, [&] {
+    connect(actions.open, &QAction::triggered, &menu, [this, tree] {
       openItems(tree, false);
     });
   }
 
   // preview
   if (actions.preview) {
-    connect(actions.preview, &QAction::triggered, [&] {
+    connect(actions.preview, &QAction::triggered, &menu, [this, tree] {
       previewItems(tree);
     });
   }
 
-  if ((actions.open && actions.open->isEnabled()) &&
-      (actions.preview && actions.preview->isEnabled())) {
-    if (Settings::instance().interface().doubleClicksOpenPreviews()) {
-      menu.addAction(actions.preview);
-      menu.addAction(actions.open);
-    } else {
-      menu.addAction(actions.open);
-      menu.addAction(actions.preview);
-    }
-  } else {
-    if (actions.open) {
-      menu.addAction(actions.open);
-    }
-
-    if (actions.preview) {
-      menu.addAction(actions.preview);
+  // Only highlight the action that activating this file would actually take.
+  // An archive can still offer an explicit preview when automatic previews are off.
+  const bool previewFirst = actions.preview && actions.preview->isEnabled() &&
+                            core().settings().interface().doubleClicksOpenPreviews();
+  auto* primary = previewFirst ? actions.preview : actions.open;
+  if (primary && primary->isEnabled()) {
+    auto font = primary->font();
+    font.setBold(true);
+    primary->setFont(font);
+    menu.addAction(primary);
+  }
+  for (auto* action : {actions.open, actions.preview}) {
+    if (action && action != primary) {
+      menu.addAction(action);
     }
   }
 
   // run hooked
   if (actions.runHooked) {
-    connect(actions.runHooked, &QAction::triggered, [&] {
+    connect(actions.runHooked, &QAction::triggered, &menu, [this, tree] {
       openItems(tree, true);
     });
 
@@ -413,7 +481,7 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
 
   // explore
   if (actions.explore) {
-    connect(actions.explore, &QAction::triggered, [&] {
+    connect(actions.explore, &QAction::triggered, &menu, [this, tree] {
       exploreItems(tree);
     });
 
@@ -441,14 +509,6 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
   }
 
   if (!menu.isEmpty()) {
-    if (actions.open || actions.preview || actions.runHooked) {
-      // bold the first option
-      auto* top = menu.actions()[0];
-      auto f    = top->font();
-      f.setBold(true);
-      top->setFont(f);
-    }
-
     menu.exec(tree->viewport()->mapToGlobal(pos));
   }
 }
@@ -655,6 +715,10 @@ GeneralConflictsTab::GeneralConflictsTab(ConflictsTab* tab, Ui::ModInfoDialog* p
     });
   }
 
+  for (auto* tree : {ui->overwriteTree, ui->overwrittenTree, ui->noConflictTree}) {
+    tree->setItemDelegate(new ConflictTipDelegate<QStyledItemDelegate>(tree));
+  }
+
   m_filterOverwrite.setEdit(ui->overwriteLineEdit);
   m_filterOverwrite.setList(ui->overwriteTree);
   m_filterOverwrite.setUseSourceSort(true);
@@ -667,17 +731,12 @@ GeneralConflictsTab::GeneralConflictsTab(ConflictsTab* tab, Ui::ModInfoDialog* p
   m_filterNoConflicts.setList(ui->noConflictTree);
   m_filterNoConflicts.setUseSourceSort(true);
 
-  QObject::connect(ui->overwriteTree, &QTreeView::doubleClicked, [&](auto&&) {
-    m_tab->activateItems(ui->overwriteTree);
-  });
-
-  QObject::connect(ui->overwrittenTree, &QTreeView::doubleClicked, [&](auto&& item) {
-    m_tab->activateItems(ui->overwrittenTree);
-  });
-
-  QObject::connect(ui->noConflictTree, &QTreeView::doubleClicked, [&](auto&& item) {
-    m_tab->activateItems(ui->noConflictTree);
-  });
+  for (auto* tree : {ui->overwriteTree, ui->overwrittenTree, ui->noConflictTree}) {
+    QObject::connect(tree, &QTreeView::doubleClicked, this,
+                     [this, tree](const QModelIndex& index) {
+                       m_tab->activateItem(tree, index);
+                     });
+  }
 
   QObject::connect(ui->overwriteTree, &QTreeView::customContextMenuRequested,
                    [&](const QPoint& p) {
@@ -962,13 +1021,14 @@ AdvancedConflictsTab::AdvancedConflictsTab(ConflictsTab* tab, Ui::ModInfoDialog*
   m_filter.setList(ui->conflictsAdvancedList);
   m_filter.setUseSourceSort(true);
 
+  auto* tree = ui->conflictsAdvancedList;
+  tree->setItemDelegate(new ConflictTipDelegate<QStyledItemDelegate>(tree));
+
   // left-elide the overwrites column so that the nearest are visible
-  ui->conflictsAdvancedList->setItemDelegateForColumn(
-      0, new ElideLeftDelegate(ui->conflictsAdvancedList));
+  tree->setItemDelegateForColumn(0, new ConflictTipDelegate<ElideLeftDelegate>(tree));
 
   // left-elide the file column to see filenames
-  ui->conflictsAdvancedList->setItemDelegateForColumn(
-      1, new ElideLeftDelegate(ui->conflictsAdvancedList));
+  tree->setItemDelegateForColumn(1, new ConflictTipDelegate<ElideLeftDelegate>(tree));
 
   // don't elide the overwritten by column so that the nearest are visible
 
@@ -984,9 +1044,10 @@ AdvancedConflictsTab::AdvancedConflictsTab(ConflictsTab* tab, Ui::ModInfoDialog*
     update();
   });
 
-  QObject::connect(ui->conflictsAdvancedList, &QTreeView::activated, [&] {
-    m_tab->activateItems(ui->conflictsAdvancedList);
-  });
+  QObject::connect(ui->conflictsAdvancedList, &QTreeView::activated, this,
+                   [this](const QModelIndex& index) {
+                     m_tab->activateItem(ui->conflictsAdvancedList, index);
+                   });
 
   QObject::connect(ui->conflictsAdvancedList, &QTreeView::customContextMenuRequested,
                    [&](const QPoint& p) {

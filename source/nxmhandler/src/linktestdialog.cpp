@@ -1,9 +1,8 @@
 #include "linktestdialog.h"
 
+#include "downloadlink.h"
 #include "fluentstyle.h"
 #include "installinfo.h"
-
-#include <nxmurl.h>
 
 #include <QComboBox>
 #include <QDir>
@@ -144,12 +143,7 @@ void LinkTestDialog::update()
   const QString link = QStringLiteral("nxm://%1/mods/1/files/1").arg(id);
 
   // the same parsing and lookup as a real link (main.cpp)
-  QString game;
-  try {
-    game = NXMUrl(link).game();
-  } catch (const std::exception&) {
-    game.clear();
-  }
+  const QString game = NxmHandler::gameForDownloadLink(link);
 
   m_Link->setText(tr("Test link: %1").arg(link));
   m_ResultTitle->setText(tr("This link would open in"));

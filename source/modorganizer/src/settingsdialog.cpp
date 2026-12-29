@@ -283,6 +283,13 @@ void SettingsDialog::initializeTab(int index)
     FluentSettings::restyle(ui->tabWidget->widget(index));
   FluentSettings::normalizePage(ui->tabWidget->widget(index));
   FluentSettings::scrollAtEdge(ui->tabWidget->widget(index));
+  if (ui->tabWidget->widget(index) == ui->workaroundTab) {
+    // Designer creates Maintenance before VFS. The page places it below
+    // VFS, so move just its two buttons together in the focus chain.
+    // Qt skips the BSA button when the current game hides it.
+    QWidget::setTabOrder(ui->skipDirectoriesBtn, ui->resetGeometryBtn);
+    QWidget::setTabOrder(ui->resetGeometryBtn, ui->bsaDateBtn);
+  }
   // the page's controls take their style sheet now: polished only when
   // shown, the first frame drew them in the plain style and then they
   // moved (the Paths buttons' text slid towards their icons)

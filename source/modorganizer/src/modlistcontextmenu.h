@@ -46,7 +46,10 @@ protected:
 
   // install, create an empty mod or a separator next to the given mod
   static void addInsertActions(QMenu* menu, ModListView* view, ModInfo::Ptr info,
-                               const QModelIndex& index);
+                               const QModelIndex& index,
+                               std::function<bool()> stillSelected = {});
+  static void addInstallAction(QMenu* menu, ModListView* view);
+  static void addMaintenanceActions(QMenu* menu, ModListView* view);
 
   // creates a "All mods" context menu for the given index (can be invalid).
   ModListGlobalContextMenu(OrganizerCore& core, ModListView* view,
@@ -127,6 +130,9 @@ public:
   //
   ModListContextMenu(const QModelIndex& index, OrganizerCore& core,
                      CategoryFactory* categories, ModListView* modListView);
+
+  static void populateAllModsMenu(QMenu* menu, ModListView* view);
+  static void populateAddToListMenu(QMenu* menu, ModListView* view);
 
 private:
   // adds the "Send to... " context menu

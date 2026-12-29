@@ -1222,6 +1222,9 @@ void GamePage::updateButton(Game* g)
 
   QStringList description;
   if (g->installed) {
+    // Keep the full folder available when the game row needs an ellipsis.
+    // Let an installation-specific tooltip take precedence below.
+    g->button->setToolTip(QDir::toNativeSeparators(g->dir));
     for (const auto& installation : g->installations) {
       if (normalizedInstallPath(installation.path) == normalizedInstallPath(g->dir) &&
           !installation.source.isEmpty()) {
@@ -2293,9 +2296,7 @@ void PathsPage::onAdvanced()
     ui->pathPages->setCurrentIndex(0);
   }
 
-  checkPaths();
-  fitStackedWidgetToCurrentPage(ui->pathPages);
-  ui->widget_13->updateGeometry();
+  onChanged();
 }
 
 void PathsPage::setPaths(const QString& name, bool force)
@@ -2467,7 +2468,9 @@ void ConfirmationPage::doActivated(bool)
     captionLabel->setFixedWidth(captionWidth);
     captionLabel->setWordWrap(true);
     captionLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    auto* valueLabel = new QLabel(value, row);
+    auto* valueLabel = new QLabel(row);
+    valueLabel->setTextFormat(Qt::PlainText);
+    valueLabel->setText(value);
     valueLabel->setObjectName(QStringLiteral("wizardReviewValue"));
     valueLabel->setWordWrap(true);
     valueLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);

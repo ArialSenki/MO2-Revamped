@@ -359,6 +359,8 @@ Describe 'Move-WebEngineProcessToDlls, Copy-OpenSslRuntime and Copy-PythonRuntim
         $stage = New-Stage 'openssl-stage'
         Copy-OpenSslRuntime -RuntimeSource $openssl -DestinationRoot $stage
         Get-Files $stage | Should -Be @('dlls\libcrypto-3-x64.dll', 'dlls\libssl-3-x64.dll', 'libcrypto-3-x64.dll', 'libssl-3-x64.dll')
+        New-VersionedDll (Join-Path $openssl 'bin\libssl-3-x64.dll') '3.5.90.0'
+        { Copy-OpenSslRuntime -RuntimeSource $openssl -DestinationRoot $stage } | Should -Throw "*OpenSSL 3.5.9 is required for this release; found '3.5.90.0'*"
         New-VersionedDll (Join-Path $openssl 'bin\libssl-3-x64.dll') '3.5.8.0'
         { Copy-OpenSslRuntime -RuntimeSource $openssl -DestinationRoot (New-Stage 'openssl-old') } | Should -Throw "*OpenSSL 3.5.9 is required for this release; found '3.5.8.0'*"
         Remove-Item (Join-Path $openssl 'bin\libssl-3-x64.dll')
@@ -414,5 +416,9 @@ Describe 'Move-WebEngineProcessToDlls, Copy-OpenSslRuntime and Copy-PythonRuntim
         $files['dlls/python312.dll'] = (Get-FileHash -LiteralPath (Join-Path $overlay 'dlls\python312.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
         & $write ([ordered]@{ format = 1; python_version = '3.12.15'; openssl_version = '3.5.9'; files = $files })
         { Copy-PythonRuntime -RuntimeSource $overlay -DestinationRoot $stage } | Should -Throw '*expected 3.12.15, found 3.12.14*'
+        New-VersionedDll (Join-Path $overlay 'dlls\python312.dll') '3.12.150.0'
+        $files['dlls/python312.dll'] = (Get-FileHash -LiteralPath (Join-Path $overlay 'dlls\python312.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+        & $write ([ordered]@{ format = 1; python_version = '3.12.15'; openssl_version = '3.5.9'; files = $files })
+        { Copy-PythonRuntime -RuntimeSource $overlay -DestinationRoot $stage } | Should -Throw '*expected 3.12.15, found 3.12.150.0*'
     }
 }

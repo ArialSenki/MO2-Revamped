@@ -45,6 +45,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QInputDialog>
 #include <QLibrary>
 #include <QMessageBox>
@@ -439,8 +440,20 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
         std::scoped_lock guard(mutex);
         fileName = currentFileName;
       }
-      if (fileName != installationProgress->labelText()) {
-        installationProgress->setLabelText(fileName);
+      // Keep the filename visible when a path exceeds the fixed dialog width.
+      QString display = fileName;
+      if (auto* label = installationProgress->findChild<QLabel*>(Qt::FindDirectChildrenOnly)) {
+        if (label->toolTip() != fileName) {
+          label->setToolTip(fileName);
+          label->setAccessibleName(fileName);
+        }
+        const int room = label->contentsRect().width() - 2 * label->margin() - 2;
+        if (room > 0) {
+          display = label->fontMetrics().elidedText(fileName, Qt::ElideLeft, room);
+        }
+      }
+      if (display != installationProgress->labelText()) {
+        installationProgress->setLabelText(display);
       }
     }
     tick.stop();

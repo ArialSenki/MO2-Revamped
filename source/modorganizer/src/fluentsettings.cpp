@@ -623,7 +623,8 @@ void makeFormRows(QFormLayout* form)
     } else {
       layout->addWidget(title, 1);
       if (valueLabel != nullptr) {
-        // as tall as a one-line switch row, the value at the row's end
+        // Let long captions wrap while keeping the value at the row's end.
+        title->setWordWrap(true);
         valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         rowFrame->setMinimumHeight(37);
       } else if (qobject_cast<QAbstractSpinBox*>(control) != nullptr) {

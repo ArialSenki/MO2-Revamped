@@ -9388,7 +9388,7 @@ Přesto jej spustit?</translation>
       <translation>Tento soubor je v archivu nebo pro něj není přiřazen modul náhledu</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>Roz&amp;balit vše</translation>
     </message>
     <message>
@@ -13511,7 +13511,7 @@ Jejich smazáním se odstraní i soubory těchto instancí. Přesto smazat?</tra
     </message>
     <message>
       <source>&amp;Help</source>
-      <translation>&amp;Nápověda</translation>
+      <translation>Nápo&amp;věda</translation>
     </message>
     <message>
       <source>&amp;View</source>
@@ -13555,7 +13555,7 @@ Jejich smazáním se odstraní i soubory těchto instancí. Přesto smazat?</tra
     </message>
     <message>
       <source>&amp;Executables...</source>
-      <translation>&amp;Programy...</translation>
+      <translation>P&amp;rogramy...</translation>
     </message>
     <message>
       <source>Configure the executables that can be started through Mod Organizer</source>
@@ -13567,7 +13567,7 @@ Jejich smazáním se odstraní i soubory těchto instancí. Přesto smazat?</tra
     </message>
     <message>
       <source>&amp;Tool Plugins</source>
-      <translation>&amp;Pluginy nástrojů</translation>
+      <translation>Pl&amp;uginy nástrojů</translation>
     </message>
     <message>
       <source>Tools</source>
@@ -13623,7 +13623,7 @@ Jejich smazáním se odstraní i soubory těchto instancí. Přesto smazat?</tra
     </message>
     <message>
       <source>&amp;Notifications...</source>
-      <translation>&amp;Oznámení...</translation>
+      <translation>Ozná&amp;mení...</translation>
     </message>
     <message>
       <source>Open the notifications dialog</source>
@@ -13922,8 +13922,8 @@ Chyba: %1</translation>
       <translation>Otevřít sledování problémů MO2 Revamped na GitHubu.</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Zobrazí náhled hlášení s protokoly a verzemi, bez vašich soukromých údajů, které pak můžete uložit nebo zkopírovat.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Prohlédněte si protokoly a verze, uložte soubor ZIP nebo zkopírujte souhrn. Před sdílením zkontrolujte, zda některý ze souborů neobsahuje soukromé údaje.</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -17597,11 +17597,11 @@ p, li { white-space: pre-wrap; }
     </message>
     <message>
       <source>Install mod above…</source>
-      <translation>Nainstalovat mod nad…</translation>
+      <translation>Nainstalovat mod nad tento řádek…</translation>
     </message>
     <message>
       <source>Create empty mod above</source>
-      <translation>Vytvořit prázdný mod nad</translation>
+      <translation>Vytvořit prázdný mod nad tento řádek</translation>
     </message>
     <message>
       <source>Install mod inside…</source>
@@ -17613,15 +17613,15 @@ p, li { white-space: pre-wrap; }
     </message>
     <message>
       <source>Install mod below…</source>
-      <translation>Nainstalovat mod pod…</translation>
+      <translation>Nainstalovat mod pod tento řádek…</translation>
     </message>
     <message>
       <source>Create empty mod below</source>
-      <translation>Vytvořit prázdný mod pod</translation>
+      <translation>Vytvořit prázdný mod pod tento řádek</translation>
     </message>
     <message>
       <source>Create separator above</source>
-      <translation>Vytvořit oddělovač nad</translation>
+      <translation>Vytvořit oddělovač nad tento řádek</translation>
     </message>
     <message>
       <source>Install mod...</source>
@@ -17727,6 +17727,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Vyberte uložené pořadí načítání pluginů a pošlete ho do Koše.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Seřaďte seznam podle priority a vyberte jeden mod nebo oddělovač.</translation>
+    </message>
   </context>
   <context>
     <name>ModListPrimaryCategoryMenu</name>
@@ -17793,6 +17797,10 @@ Zadejte prosím název:</translation>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>Seznam modů se změnil. Vyberte cílové místo znovu.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Vrátit obnovení</translation>
@@ -23551,6 +23559,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Mod Organizer můžete restartovat jako správce a zkusit program spustit znovu.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Nabídky na panelu nástrojů</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -24947,8 +24959,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. Když se něco pokazí</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>Zvonek na příkazovém panelu uvádí problémy, které MO2 našel. Vytvořte hlášení chyby a sdílejte protokoly bez svých soukromých údajů.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>Zvonek na příkazovém panelu zobrazuje problémy, které MO2 našel. Vytvořte hlášení chyby. Před sdílením zkontrolujte, zda některý ze souborů neobsahuje soukromé údaje.</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -25427,8 +25439,8 @@ p, li { white-space: pre-wrap; }
       <translation>Když se něco pokazí.</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Vytvořit hlášení chyby&lt;/b&gt; zobrazí hlášení s protokoly a verzemi, bez vašeho uživatelského jména, názvu PC, e-mailu a klíčů Nexusu. Uložte jej jako ZIP nebo zkopírujte jeho souhrn.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Vytvořit hlášení chyby&lt;/b&gt;&lt;br&gt;Prohlédněte si protokoly a verze, uložte soubor ZIP nebo zkopírujte souhrn. Před sdílením zkontrolujte, zda některý ze souborů neobsahuje soukromé údaje.</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -25759,8 +25771,8 @@ p, li { white-space: pre-wrap; }
       <translation>Pluginy, archivy, soubory hry tak, jak je hra vidí (Data), uložení a stažené soubory. Hry bez pluginů nebo archivů tyto karty nezobrazují.</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>Protokol MO2. Chyby a varování zde pomáhají najít problém; Vytvořit hlášení chyby v nabídce … je uloží bez vašich soukromých údajů.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Chyby a varování v protokolu MO2 vám pomohou najít příčinu. V nabídce … vyberte „Vytvořit hlášení chyby“. Před sdílením zkontrolujte, zda některý ze souborů neobsahuje soukromé údaje.</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -27727,16 +27739,16 @@ Pokud je MO2 Revamped nainstalován v chráněné složce, například Program F
       <translation>Uložení profilu</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Postavy uložené pro aktivní profil MO2.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Postavy uložené pro vybraný profil MO2.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Postavy se soubory uložení v aktivním profilu MO2. Vyberte jednu a zobrazí se její soubory.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Postavy se soubory uložení ve vybraném profilu MO2. Vyberte jednu a zobrazí se její soubory.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Soubory spojené s vybranou postavou v aktivním profilu MO2.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Soubory spojené s vybranou postavou ve vybraném profilu MO2.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

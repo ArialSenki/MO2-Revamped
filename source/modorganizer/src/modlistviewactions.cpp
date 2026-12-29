@@ -16,6 +16,8 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPersistentModelIndex>
+#include <QPointer>
 #include <QPushButton>
 #include <QColorDialog>
 #include <QCoreApplication>
@@ -67,6 +69,41 @@ namespace {
 QString cancelText()
 {
   return QCoreApplication::translate("QPlatformTheme", "Cancel");
+}
+
+// A modal dialog still processes refresh requests from another MO2 process.
+// After a reset, the same row number may identify a different mod.
+auto checkInsertTarget(ModListView* view, const QModelIndex& index)
+{
+  const QPointer<ModListView> owner(view);
+  const QPersistentModelIndex target(index);
+  const auto column = view->sortColumn();
+  const auto order  = view->sortOrder();
+  const auto role   = index.data(ModList::IndexRole);
+  bool ok           = false;
+  const auto id     = role.toUInt(&ok);
+  const auto mod    = ok && id < ModInfo::getNumMods() ? ModInfo::getByIndex(id)
+                                                       : ModInfo::Ptr();
+  const auto original = mod.toWeakRef();
+  const auto name     = mod ? mod->internalName() : QString();
+  return [=] {
+    if (!owner) {
+      return false;
+    }
+    if (!index.isValid()) {
+      return true;  // A global action has no destination row.
+    }
+    const auto current = original.toStrongRef();
+    if (current && target.isValid() && target == index &&
+        owner->sortColumn() == column && owner->sortOrder() == order &&
+        id < ModInfo::getNumMods() && target.data(ModList::IndexRole) == role &&
+        ModInfo::getByIndex(id) == current && current->internalName() == name) {
+      return true;
+    }
+    reportError(ModListViewActions::tr(
+        "The mod list changed. Select the destination again."));
+    return false;
+  };
 }
 
 QString promptForModListName(QWidget* parent, const QString& windowTitle,
@@ -303,12 +340,13 @@ void ModListViewActions::installMod(const QString& archivePath,
 
     // MO2 Revamped: several archives can be chosen; they install one after
     // another, in the order shown
+    const auto canInsert = checkInsertTarget(m_view, index);
     QStringList paths = FileDialogMemory::getOpenFileNames(
         "installMod", m_parent, tr("Choose Mod"),
         QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
         tr("Mod Archive").append(QString(" (%1)").arg(extensions.join(" "))), QSize(),
         true);
-    if (paths.isEmpty()) {
+    if (paths.isEmpty() || !canInsert()) {
       return;
     }
     // the dialog gives them in the order they were clicked; by name reads
@@ -322,6 +360,7 @@ void ModListViewActions::installMod(const QString& archivePath,
 
 void ModListViewActions::createEmptyMod(const QModelIndex& index) const
 {
+  const auto canInsert = checkInsertTarget(m_view, index);
   GuessedValue<QString> name;
   name.setFilter(&fixDirectoryName);
 
@@ -334,7 +373,7 @@ void ModListViewActions::createEmptyMod(const QModelIndex& index) const
                     tr("Enter a mod name"), tr("Create mod"),
                     &ok),
                 GUESS_USER);
-    if (!ok) {
+    if (!ok || !canInsert()) {
       return;
     }
   }
@@ -365,12 +404,12 @@ void ModListViewActions::createEmptyMod(const QModelIndex& index) const
     return;
   }
 
+  // Resolve the row before creating any files. createMod can itself ask questions.
+  const int newPriority = findInstallPriority(index);
   if (m_core.createMod(name) == nullptr) {
     return;
   }
 
-  // find the priority before refresh() otherwise the index might not be valid
-  const int newPriority = findInstallPriority(index);
   m_core.refresh();
 
   const auto mIndex = ModInfo::getIndex(name);
@@ -384,6 +423,7 @@ void ModListViewActions::createEmptyMod(const QModelIndex& index) const
 
 void ModListViewActions::createSeparator(const QModelIndex& index) const
 {
+  const auto canInsert = checkInsertTarget(m_view, index);
   GuessedValue<QString> name;
   name.setFilter(&fixDirectoryName);
   while (name->isEmpty()) {
@@ -395,7 +435,7 @@ void ModListViewActions::createSeparator(const QModelIndex& index) const
                        "contain files."),
                     tr("Enter a separator name"), tr("Create separator"), &ok),
                 GUESS_USER);
-    if (!ok) {
+    if (!ok || !canInsert()) {
       return;
     }
   }
@@ -429,7 +469,7 @@ void ModListViewActions::createSeparator(const QModelIndex& index) const
     dialog.setOption(QColorDialog::ShowAlphaChannel);
     polishColorDialog(dialog);
     dialog.setCurrentColor(randomSeparatorColor());
-    if (!dialog.exec() || !dialog.currentColor().isValid()) {
+    if (!dialog.exec() || !dialog.currentColor().isValid() || !canInsert()) {
       return;
     }
     color = dialog.currentColor();

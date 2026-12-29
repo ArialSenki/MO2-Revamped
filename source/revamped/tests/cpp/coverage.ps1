@@ -84,6 +84,7 @@ if ($PayloadManifest) {
 }
 
 $here = $PSScriptRoot
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 $source = (Resolve-Path (Join-Path $here '..\..\..')).Path
 $uibaseSrc = Join-Path $source 'upstream\modorganizer_super\uibase\src'
 $bsatkSrc = Join-Path $source 'upstream\modorganizer_super\bsatk\src'
@@ -150,11 +151,11 @@ function Build-Binary([string]$name, [string[]]$sources, [string[]]$clFlags, [st
   $obj = Join-Path $objRoot $name
   New-Item -ItemType Directory -Force $obj | Out-Null
   Get-ChildItem $obj -Filter *.obj -ErrorAction SilentlyContinue | Remove-Item -Force
-  # the report doesn't count a compiled source as "never compiled" even when it has no code
-  $sources | Add-Content -Encoding utf8 $compiledList
   Invoke-Tool 'cl' $name ($covCl + $clFlags + @("/Fo$obj\", "/Fd$obj\$name.cl.pdb") + $sources)
   $objs = Get-ChildItem $obj -Filter *.obj | ForEach-Object FullName
   Invoke-Tool 'link' $name ($covLink + $linkFlags + @("/OUT:$output", "/PDB:$([IO.Path]::ChangeExtension($output, '.pdb'))") + $objs)
+  # A failed compile or link must not make an untested file look compiled.
+  $sources | Add-Content -Encoding utf8 $compiledList
   Write-Host "built $output"
 }
 
@@ -1378,6 +1379,19 @@ if ($suites -contains 'own') {
   }
 }
 
+# ---- own: concurrent NXM registrations, isolated from the Windows registry
+if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'handlerstorage_test'))) {
+  $nxmSrc = Join-Path $source 'nxmhandler\src'
+  $mocOut = Join-Path $runs 'moc_handlerstorage.cpp'
+  & "$Qt\bin\moc.exe" "$nxmSrc\handlerstorage.h" -o $mocOut "-I$Qt\include" "-I$Qt\include\QtCore" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'moc failed for handlerstorage.h' }
+  $exe = Join-Path $bin 'handlerstorage_test.exe'
+  Build-Binary 'handlerstorage_test' @("$here\own\handlerstorage_test.cpp", $mocOut) (@('/permissive-', '/DQT_NO_DEBUG',
+    '/D_CRT_SECURE_NO_WARNINGS', "/I$nxmSrc") + $qtInc) @($qtLib[0]) $exe
+  Instrument $exe
+  $tests += @{ Name = 'handlerstorage_test'; Exe = $exe; Args = @('--out', "$runs\handlerstorage_test.log"); Desk = $true }
+}
+
 # ---- own: the NXM handler's file update, with a synthetic browser state
 if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'chromeprotocol_test'))) {
   $exe = Join-Path $bin 'chromeprotocol_test.exe'
@@ -1417,11 +1431,11 @@ if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'r
   $refs = @('System.Windows.Forms', 'System.Drawing', 'System.Web.Extensions', 'System.IO.Compression',
     'System.IO.Compression.FileSystem' | ForEach-Object { "/reference:$_.dll" })
   $csTexts = @(Get-ChildItem "$cs\texts" -Filter *.json | ForEach-Object { "/resource:$($_.FullName),Mo2RevampedSetup.texts.$($_.Name)" })
-  $csSources | Add-Content -Encoding utf8 $compiledList
   Wait-Memory
   & $Csc /nologo /define:INVENTORY_FIXTURES /target:library /langversion:5 /debug:full /optimize- /platform:x64 "/out:$csDir\setupparts.dll" @refs @csTexts @csSources |
     Set-Content -Encoding utf8 (Join-Path $objRoot 'setupparts.csc.log')
   if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'setupparts.csc.log') -Tail 20 | Out-Host; throw 'setupparts: csc failed' }
+  $csSources | Add-Content -Encoding utf8 $compiledList
   & $Csc /nologo /target:exe /platform:x64 "/out:$csDir\release_versions_test.exe" (Join-Path $here '..\installer\release_versions_test.cs') |
     Set-Content -Encoding utf8 (Join-Path $objRoot 'release_versions_test.csc.log')
   if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'release_versions_test.csc.log') -Tail 20 | Out-Host; throw 'release_versions_test: csc failed' }
@@ -1620,7 +1634,17 @@ $script:coberturas += $lcovs
 $usvfsRoot = Join-Path $Out 'usvfs-root.txt'
 $reportArgs = $script:coberturas + @('--source', $source, '--compiled', $compiledList, '--json', (Join-Path $Out 'coverage-summary.json'),
   '--files', (Join-Path $Out 'uncovered-files.tsv'), '--excluded', (Join-Path $Out 'excluded-lines.tsv'))
-if ((Test-Path $usvfsRoot) -and ($suites -contains 'usvfs' -or $MergeOnly)) { $reportArgs += @('--usvfs-src', (Get-Content $usvfsRoot -Raw).Trim()) }
+if ($KeepRuns -or $MergeOnly -or $ReuseBuilt) { $reportArgs += '--retained' }
+# Retained usvfs runs still refer to the instrumented copy during a partial rerun.
+$hasUsvfs = @($files | Where-Object { [IO.Path]::GetFileName($_) -like 'usvfs_*.coverage' }).Count -gt 0
+if ($hasUsvfs) {
+  $copyRoot = (Get-Content -LiteralPath $usvfsRoot -Raw -Encoding UTF8).Trim()
+  if (-not (Test-Path -LiteralPath $copyRoot -PathType Container)) {
+    throw "Missing usvfs source copy for the retained runs: $copyRoot"
+  }
+  $reportArgs += @('--usvfs-src', $copyRoot)
+}
 & $Python -I (Join-Path $here 'coverage_report.py') @reportArgs
+if ($LASTEXITCODE -ne 0) { throw "Coverage report failed ($LASTEXITCODE). Ignore any earlier summary in $Out." }
 if ($failed) { Write-Host "tests that failed or gave no coverage: $($failed -join ', ')" }
 exit $failed.Count

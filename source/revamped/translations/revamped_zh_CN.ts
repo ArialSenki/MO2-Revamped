@@ -8434,8 +8434,8 @@ Start it anyway?</source>
       <translation>在 MO2 中预览此文件</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
-      <translation>全部展开(&amp;P)</translation>
+      <source>E&amp;xpand all</source>
+      <translation>全部展开(&amp;X)</translation>
     </message>
     <message>
       <source>&amp;Collapse all</source>
@@ -11339,7 +11339,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>C&amp;lear all</source>
-      <translation>清除全部(&amp;L)</translation>
+      <translation>清除全部(&amp;R)</translation>
     </message>
   </context>
   <context>
@@ -11818,7 +11818,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>MO2 Revamped on &amp;GitHub</source>
-      <translation>GitHub 上的 MO2 Revamped</translation>
+      <translation>&amp;GitHub 上的 MO2 Revamped</translation>
     </message>
     <message>
       <source>GitHub</source>
@@ -11846,7 +11846,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Endorse MO2 Revamped</source>
-      <translation>为 MO2 Revamped 点赞</translation>
+      <translation>为 MO2 Revamped 点赞(&amp;E)</translation>
     </message>
     <message>
       <source>Endorse MO2 Revamped</source>
@@ -11862,31 +11862,31 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Small icons</source>
-      <translation>小图标</translation>
+      <translation>小图标(&amp;S)</translation>
     </message>
     <message>
       <source>Lar&amp;ge icons</source>
-      <translation>大图标</translation>
+      <translation>大图标(&amp;G)</translation>
     </message>
     <message>
       <source>&amp;Icons only</source>
-      <translation>仅图标</translation>
+      <translation>仅图标(&amp;I)</translation>
     </message>
     <message>
       <source>&amp;Text only</source>
-      <translation>仅文本</translation>
+      <translation>仅文本(&amp;T)</translation>
     </message>
     <message>
       <source>I&amp;cons and text</source>
-      <translation>图标和文本</translation>
+      <translation>图标和文本(&amp;C)</translation>
     </message>
     <message>
       <source>M&amp;edium icons</source>
-      <translation>中图标</translation>
+      <translation>中图标(&amp;E)</translation>
     </message>
     <message>
       <source>Status &amp;bar</source>
-      <translation>状态栏</translation>
+      <translation>状态栏(&amp;B)</translation>
     </message>
     <message>
       <source>Mod list actions, backups, and folders</source>
@@ -11974,7 +11974,7 @@ Error: %1</source>
     </message>
     <message>
       <source>&amp;Borderless window</source>
-      <translation>无边框窗口</translation>
+      <translation>无边框窗口(&amp;B)</translation>
     </message>
     <message>
       <source>The game starts in a window without a border that covers the screen, at its resolution. Turned off, the game gets back its display settings.</source>
@@ -12077,8 +12077,8 @@ Error: %1</source>
       <translation>在 GitHub 上打开 MO2 Revamped 的问题跟踪页面。</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>预览包含日志和版本（不含您的私人数据）的报告，然后保存或复制。</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>预览日志和版本信息，保存 ZIP 文件或复制摘要。分享前，请逐一检查文件中是否含有隐私信息。</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -15263,6 +15263,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>选择一个已保存的插件加载顺序并送入回收站。</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>请按优先级排序，然后选择一个模组或分隔符。</translation>
+    </message>
   </context>
   <context>
     <name>ModListView</name>
@@ -15301,6 +15305,10 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>模组列表已更改。请重新选择插入位置。</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>撤销重置</translation>
@@ -19487,6 +19495,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 您可以以管理员身份重启 Mod Organizer，然后再次尝试启动该程序。</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>工具栏菜单</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -20867,8 +20879,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. 如果出了问题</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>命令栏上的铃铛会列出 MO2 发现的问题。创建错误报告即可分享日志，且不含您的私人数据。</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>命令栏上的铃铛会列出 MO2 检测到的问题。请创建错误报告。分享前，请逐一检查文件中是否含有隐私信息。</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -21347,8 +21359,8 @@ p, li { white-space: pre-wrap; }
       <translation>出现问题时。</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;创建错误报告&lt;/b&gt;会显示包含日志和版本的报告，不含您的用户名、电脑名、电子邮件或 Nexus 密钥。可将其保存为 ZIP，或复制其摘要。</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;创建错误报告&lt;/b&gt;&lt;br&gt;预览日志和版本信息，保存 ZIP 文件或复制摘要。分享前，请逐一检查文件中是否含有隐私信息。</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -21679,8 +21691,8 @@ p, li { white-space: pre-wrap; }
       <translation>插件、封装包、游戏所看到的游戏文件（数据）、存档和下载项。没有插件或封装包的游戏不显示这些标签页。</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>MO2 的日志。这里的错误和警告有助于查找问题；“…”菜单中的“创建错误报告”会在不含您私人数据的情况下保存它们。</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>MO2 日志中的错误和警告有助于查明原因。请在“…”菜单中选择“创建错误报告”。分享前，请逐一检查文件中是否含有隐私信息。</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -23408,16 +23420,16 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
       <translation>配置档案存档</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>为当前 MO2 配置档案保存的角色。</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>为所选 MO2 配置档案保存的角色。</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>当前 MO2 配置档案中有存档文件的角色。选择一个可查看其文件。</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>所选 MO2 配置档案中有存档文件的角色。选择一个可查看其文件。</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>当前 MO2 配置档案中与所选角色关联的文件。</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>所选 MO2 配置档案中与所选角色关联的文件。</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

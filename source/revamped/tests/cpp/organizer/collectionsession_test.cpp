@@ -2626,6 +2626,92 @@ void testInstallFailures()
   CHECK(until([&] { return entry(r, "Cancelled").status == Status::Installed; }, 10000));
 }
 
+// start() queues an install for the next event loop turn. Pause before it runs.
+void testPauseBeforeInstall()
+{
+  Scale scale(100);
+  for (bool skip : {false, true}) {
+    Rig r(skip ? "pause-before-skip" : "pause-before-install");
+    r.host.refreshNow = true;
+    const Named n = namedMods({"Ready"});
+    readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+    r.s->chooseFile(0, dlFile(r, "ready.zip"));
+    startCurrent(r);
+    CHECK(r.s->stage() == Stage::Running && r.host.installs.empty());
+    r.s->pause();
+    CHECK(r.s->stage() == Stage::Paused && r.host.cancels == 0);
+    if (skip) {
+      // Continue immediately, with the old callback still pending.
+      r.s->skip(0);
+    } else {
+      QCoreApplication::processEvents();
+      CHECK(r.host.installs.empty());
+      CHECK(entry(r, "Ready").status == Status::Downloaded);
+    }
+    r.s->start();
+    CHECK(runToEnd(r));
+    CHECK(r.host.installs.size() == (skip ? 0u : 1u));
+    CHECK(entry(r, "Ready").status == (skip ? Status::Skipped : Status::Installed));
+  }
+}
+
+void testInstallRecheck()
+{
+  Scale scale(100);
+  {
+    Rig r("queued-busy");
+    r.host.refreshNow = true;
+    const Named n = namedMods({"Ready"});
+    readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+    r.s->chooseFile(0, dlFile(r, "ready.zip"));
+    startCurrent(r);
+    r.host.running = true;
+    QCoreApplication::processEvents();
+    CHECK(r.host.installs.empty());
+    CHECK(entry(r, "Ready").status == Status::Downloaded);
+    r.host.running = false;
+    CHECK(runToEnd(r));
+    CHECK(r.host.installs.size() == 1);
+  }
+  {
+    Rig r("queued-phases");
+    r.host.refreshNow = true;
+    const Named n = namedMods({"First", "Last"}, [](QJsonObject m, int i) {
+      return with(m, "phase", i);
+    });
+    readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+    r.s->chooseFile(0, dlFile(r, "first.zip"));
+    r.s->chooseFile(1, dlFile(r, "last.zip"));
+    r.s->skip(0);
+    startCurrent(r);  // only Last is left
+    r.s->pause();
+    r.s->retry(0);
+    r.s->start();
+    CHECK(runToEnd(r));
+    CHECK(r.host.installs.size() == 2 && r.host.installs[0].modName == "First" &&
+          r.host.installs[1].modName == "Last");
+  }
+  {
+    Rig r("skip-while-stopping");
+    r.host.refreshNow = true;
+    const Named n = namedMods({"Big"});
+    readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
+    r.s->chooseFile(0, dlFile(r, "big.zip"));
+    r.host.installScript = [&r](const FakeHost::InstallCall&) -> QString {
+      r.s->pause();
+      r.s->skip(0);
+      return {};
+    };
+    startCurrent(r);
+    CHECK(until([&] { return r.s->stage() == Stage::Paused && !r.s->waiting(); }));
+    CHECK(r.host.cancels == 1 && entry(r, "Big").status == Status::Skipped);
+    r.host.installScript = {};
+    r.s->start();
+    CHECK(runToEnd(r));
+    CHECK(r.host.installs.size() == 1 && entry(r, "Big").status == Status::Skipped);
+  }
+}
+
 // paused while a mod's archive is being extracted: it's cut, and installed again later
 void testInstallPaused()
 {
@@ -4362,6 +4448,8 @@ int main(int argc, char** argv)
   run("testProfiles", testProfiles);
   run("testExisting", testExisting);
   run("testInstallFailures", testInstallFailures);
+  run("testPauseBeforeInstall", testPauseBeforeInstall);
+  run("testInstallRecheck", testInstallRecheck);
   run("testInstallPaused", testInstallPaused);
   run("testInstallPausedInItsWindow", testInstallPausedInItsWindow);
   run("testInstallDeletes", testInstallDeletes);

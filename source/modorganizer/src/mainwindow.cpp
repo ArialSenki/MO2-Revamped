@@ -187,6 +187,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QSignalBlocker>
 #include <QSize>
 #include <QSizePolicy>
+#include <QStyle>
+#include <QStyleOptionToolButton>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTime>
@@ -706,11 +708,14 @@ public:
   }
 
 protected:
-  void paintEvent(QPaintEvent* event) override
+  void paintEvent(QPaintEvent*) override
   {
-    QToolButton::paintEvent(event);
-
+    // Keep the theme's button background, but draw the focus ring only once.
+    QStyleOptionToolButton option;
+    initStyleOption(&option);
+    option.state.setFlag(QStyle::State_HasFocus, false);
     QPainter painter(this);
+    style()->drawComplexControl(QStyle::CC_ToolButton, &option, &painter, this);
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QColor accent = palette().color(QPalette::ButtonText);
     if (underMouse() || isDown()) {
@@ -720,7 +725,11 @@ protected:
       fill.setAlpha(isDown() ? 42 : 22);
       QColor outline = accent;
       outline.setAlpha(isDown() ? 105 : 25);
-      painter.setPen(QPen(outline, 0.9));
+      if (hasFocus()) {
+        painter.setPen(Qt::NoPen);
+      } else {
+        painter.setPen(QPen(outline, 0.9));
+      }
       painter.setBrush(fill);
       painter.drawEllipse(QRectF(rect()).adjusted(3.0, 3.0, -3.0, -3.0));
     }
@@ -751,20 +760,20 @@ protected:
       return;
     }
 
+    // Centre the combined outlines, including the arrow, in glyph coordinates
+    // before device scaling. Keep the title lines on fractional coordinates.
+    const auto windowGlyph = [&](const QRectF& bounds, qreal radius, qreal offset) {
+      painter.drawRoundedRect(bounds, radius, radius);
+      painter.drawLine(bounds.topLeft() + QPointF(1.0, offset),
+                       bounds.topRight() + QPointF(-1.0, offset));
+    };
     if (m_Floating) {
-      const QRectF backWindow(centerX - 1.0, centerY - 7.0, 8.0, 7.5);
-      const QRectF frontWindow(centerX - 7.0, centerY - 1.5, 12.0, 9.5);
-      painter.drawRoundedRect(backWindow, 1.3, 1.3);
-      painter.drawLine(backWindow.left() + 1.0, backWindow.top() + 2.4,
-                       backWindow.right() - 1.0, backWindow.top() + 2.4);
-      painter.drawRoundedRect(frontWindow, 1.5, 1.5);
-      painter.drawLine(frontWindow.left() + 1.0, frontWindow.top() + 2.8,
-                       frontWindow.right() - 1.0, frontWindow.top() + 2.8);
+      painter.translate(0.0, -0.5);  // y spans -7 .. 8
+      windowGlyph(QRectF(centerX - 1.0, centerY - 7.0, 8.0, 7.5), 1.3, 2.4);
+      windowGlyph(QRectF(centerX - 7.0, centerY - 1.5, 12.0, 9.5), 1.5, 2.8);
     } else {
-      const QRectF window(centerX - 7.0, centerY - 2.5, 12.0, 10.0);
-      painter.drawRoundedRect(window, 1.5, 1.5);
-      painter.drawLine(window.left() + 1.0, window.top() + 2.8,
-                       window.right() - 1.0, window.top() + 2.8);
+      painter.translate(0.5, -1.75);  // x spans -7 .. 6, y spans -4 .. 7.5
+      windowGlyph(QRectF(centerX - 7.0, centerY - 2.5, 12.0, 10.0), 1.5, 2.8);
       painter.drawLine(QPointF(centerX - 1.0, centerY + 3.0),
                        QPointF(centerX + 6.0, centerY - 4.0));
       painter.drawLine(QPointF(centerX + 2.5, centerY - 4.0),
@@ -2966,8 +2975,43 @@ void MainWindow::updateStyle(const QString&)
   }
 }
 
+static void translateModMenus(QToolBar* bar)
+{
+  for (auto* action : bar->actions()) {
+    if (action->objectName() == QStringLiteral("actionAllModsMenu")) {
+      action->setText(QCoreApplication::translate("ModListContextMenu", "All mods"));
+    } else if (action->objectName() == QStringLiteral("actionAddToListMenu")) {
+      action->setText(QCoreApplication::translate("ModListContextMenu", "Add to list"));
+    } else {
+      continue;
+    }
+    action->setIconText(QLatin1Char(' ') + action->text());
+  }
+}
+
 void MainWindow::setupToolbar()
 {
+  // Keep the existing Install button and its shortcut. Each additional menu
+  // can be enabled independently in the current instance's toolbar settings.
+  const QSettings saved(m_OrganizerCore.settings().filename(), QSettings::IniFormat);
+  const auto addMenu = [&](const QString& name, const QString& key,
+                           void (*populate)(QMenu*, ModListView*)) {
+    auto* action = new QAction(ui->toolBar);
+    action->setObjectName(name);
+    action->setProperty("modToolbarSetting", key);
+    ui->toolBar->insertAction(ui->actionModPage, action);
+    setupActionMenu(action);
+    action->setVisible(saved.value(key, false).toBool());
+    connect(action->menu(), &QMenu::aboutToShow, this, [this, action, populate] {
+      populate(action->menu(), ui->modList);
+    });
+  };
+  addMenu(QStringLiteral("actionAllModsMenu"), QStringLiteral("Settings/toolbar_all_mods"),
+          &ModListContextMenu::populateAllModsMenu);
+  addMenu(QStringLiteral("actionAddToListMenu"), QStringLiteral("Settings/toolbar_add_to_list"),
+          &ModListContextMenu::populateAddToListMenu);
+  translateModMenus(ui->toolBar);
+
   setupActionMenu(ui->actionModPage);
   setupActionMenu(ui->actionTool);
   setupActionMenu(ui->actionHelp);
@@ -3676,8 +3720,8 @@ void MainWindow::createHelpMenu()
   reportAction->setObjectName(QStringLiteral("revampedBugReportAction"));
   reportAction->setIcon(FluentIcons::glyph(0xEBE8));
   reportAction->setToolTip(
-      tr("Preview a report with the logs and versions, without your private data, "
-         "then save or copy it."));
+      tr("Preview the logs and versions, save the ZIP or copy the summary. "
+         "Check each file for private information before sharing."));
   const auto diagnosticsAction = [this] {
     return findChild<QAction*>(QStringLiteral("mo2RevampedDiagnosticsAction"));
   };
@@ -4376,6 +4420,7 @@ bool MainWindow::registerNexusPage(const QString& gameName)
       plugin->gameIcon(),
       QObject::tr("Visit %1 on Nexus").arg(plugin->displayGameName()),
       ui->actionModPage->menu());
+  action->setProperty("nexusPageGame", gameName);
 
   // Bind the action
   connect(
@@ -4448,11 +4493,13 @@ void MainWindow::updateModPageMenu()
   QAction* collection = new QAction(FluentIcons::glyph(0xE896),
                                     tr("Download a Nexus collection…"),
                                     ui->actionModPage->menu());
+  collection->setObjectName(QStringLiteral("nexusDownloadCollectionAction"));
   connect(collection, &QAction::triggered, this, &MainWindow::askForCollection,
           Qt::QueuedConnection);
   ui->actionModPage->menu()->addAction(collection);
   QAction* browse = new QAction(FluentIcons::glyph(0xE721), tr("Browse collections…"),
                                 ui->actionModPage->menu());
+  browse->setObjectName(QStringLiteral("nexusBrowseCollectionsAction"));
   connect(browse, &QAction::triggered, this, &MainWindow::browseCollections,
           Qt::QueuedConnection);
   ui->actionModPage->menu()->addAction(browse);
@@ -6632,7 +6679,10 @@ void MainWindow::offerFirstSteps(int ticks, int idle)
   // isn't overtaken. The first check waits for the crash notice's 3 seconds;
   // after four minutes of questions it gives up until the next start
   const auto& settings = m_OrganizerCore.settings();
+  // A user picking an action from a menu or combo box is still busy. Let
+  // the popup close and observe two quiet checks before offering the guide.
   const bool busy = ticks == 0 || QApplication::activeModalWidget() != nullptr ||
+                    QApplication::activePopupWidget() != nullptr ||
                     !isVisible() || isMinimized() || settings.firstStart() ||
                     !settings.interface().themeChoicePromptCompleted();
   const int nowIdle = busy ? 0 : idle + 1;
@@ -6827,8 +6877,19 @@ void MainWindow::openCollection(const QString& text, bool autoStart, int updateF
 
   if (m_CollectionDialog) {
     const auto& open = m_CollectionDialog->link();
+    // A bare slug and the managed game's short name refer to its Nexus domain.
+    // Recheck a corrected game even if the collection and revision are unchanged.
+    const auto* game = m_OrganizerCore.managedGame();
+    const auto domain = [game](const QString& name) {
+      if (game && (name.isEmpty() ||
+                   name.compare(game->gameShortName(), Qt::CaseInsensitive) == 0)) {
+        return game->gameNexusName();
+      }
+      return name;
+    };
     if (open.slug.compare(link->slug, Qt::CaseInsensitive) == 0 &&
-        (link->revision < 0 || open.revision < 0 || open.revision == link->revision)) {
+        domain(open.game).compare(domain(link->game), Qt::CaseInsensitive) == 0 &&
+        open.revision == link->revision) {
       m_CollectionDialog->showNormal();
       m_CollectionDialog->raise();
       m_CollectionDialog->activateWindow();
@@ -6935,6 +6996,22 @@ void MainWindow::languageChange(const QString& newLanguage)
     installTranslator(QFileInfo(fileName).baseName());
   }
   ui->retranslateUi(this);
+  // These entries are created after setupUi. Keep the menu, its current action
+  // and the toolbar button in place when the user postpones the restart.
+  if (auto* pages = ui->actionModPage->menu()) {
+    for (auto* action : pages->actions()) {
+      const auto game = action->property("nexusPageGame");
+      if (game.isValid()) {
+        if (auto* plugin = m_OrganizerCore.getGame(game.toString())) {
+          action->setText(QObject::tr("Visit %1 on Nexus").arg(plugin->displayGameName()));
+        }
+      } else if (action->objectName() == QStringLiteral("nexusDownloadCollectionAction")) {
+        action->setText(tr("Download a Nexus collection…"));
+      } else if (action->objectName() == QStringLiteral("nexusBrowseCollectionsAction")) {
+        action->setText(tr("Browse collections…"));
+      }
+    }
+  }
   // the Data tree's column titles come from its model
   ui->dataTree->header()->viewport()->update();
   // that also put back the original help on the interface
@@ -6946,6 +7023,7 @@ void MainWindow::languageChange(const QString& newLanguage)
     m_fluentOverflowAction->setToolTip(tr("Links, updates and help"));
   }
   // the command bar labels carry a leading gap; rebuild them in the new language
+  translateModMenus(ui->toolBar);
   applyFluentActionIcons();
   // a change while the window is up: the buttons were sized for the old
   // labels, and retranslateUi() put back the texts the dashboard replaces
@@ -7889,7 +7967,21 @@ void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVari
 bool MainWindow::extractProgress(QProgressDialog& progress, int percentage,
                                  std::string fileName)
 {
-  progress.setLabelText(fileName.c_str());
+  const QString path = QString::fromStdString(fileName);
+  QString display = path;
+  if (auto* label = progress.findChild<QLabel*>(Qt::FindDirectChildrenOnly)) {
+    if (label->toolTip() != path) {
+      label->setToolTip(path);
+      label->setAccessibleName(path);
+    }
+    const int room = label->contentsRect().width() - 2 * label->margin() - 2;
+    if (room > 0) {
+      display = label->fontMetrics().elidedText(path, Qt::ElideLeft, room);
+    }
+  }
+  if (display != progress.labelText()) {
+    progress.setLabelText(display);
+  }
   progress.setValue(percentage);
   QCoreApplication::processEvents();
   return !progress.wasCanceled();

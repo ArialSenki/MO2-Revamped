@@ -356,6 +356,46 @@ void modPageMenu()
                      "Visit Skyrim on Nexus", "-", "Visit Enderal on Nexus", "-",
                      "Download a Nexus collection…", "Browse collections…"}));
   CHECK(act(win, "actionModPage")->isVisible());
+  // Change language twice without restarting. The catalog belongs to the test,
+  // not the machine, and only answers for the three dynamic Nexus labels.
+  struct MenuTranslator final : QTranslator
+  {
+    bool isEmpty() const override { return false; }
+    QString translate(const char* context, const char* text, const char*, int) const override
+    {
+      if (qstrcmp(context, "QObject") == 0 && qstrcmp(text, "Visit %1 on Nexus") == 0) {
+        return QStringLiteral("Visitar %1 en Nexus");
+      }
+      if (qstrcmp(context, "MainWindow") == 0) {
+        if (qstrcmp(text, "Download a Nexus collection…") == 0) {
+          return QStringLiteral("Descargar una colección de Nexus…");
+        }
+        if (qstrcmp(text, "Browse collections…") == 0) {
+          return QStringLiteral("Explorar colecciones…");
+        }
+      }
+      return {};
+    }
+  } translator;
+  const auto english = entries(menu);
+  const auto actions = menu->actions();
+  QPointer<QAction> browse = actions.value(8);
+  auto* profile = child<QComboBox>(win, "profileBox");
+  profile->setFocus(Qt::OtherFocusReason);
+  auto* focus = win.focusWidget();
+  CHECK(QCoreApplication::installTranslator(&translator));
+  emit w.settings->languageChanged("zz_ZZ");
+  CHECK(entries(menu) ==
+        QStringList({"Alpha pages", "Zeta pages", "Visitar Skyrim Special Edition en Nexus",
+                     "Visitar Skyrim en Nexus", "-", "Visitar Enderal en Nexus", "-",
+                     "Descargar una colección de Nexus…", "Explorar colecciones…"}));
+  CHECK(act(win, "actionModPage")->menu() == menu && menu->actions() == actions);
+  CHECK(browse && win.focusWidget() == focus);
+  CHECK(QCoreApplication::removeTranslator(&translator));
+  emit w.settings->languageChanged("en_US");
+  CHECK(entries(menu) == english);
+  CHECK(act(win, "actionModPage")->menu() == menu && menu->actions() == actions);
+  CHECK(browse && win.focusWidget() == focus);
   // each opens its page, once the menu has closed
   mw::calls.clear();
   menu->actions().value(0)->trigger();
@@ -364,11 +404,12 @@ void modPageMenu()
   QTest::qWait(30);
   CHECK(mw::called("shell https://example.invalid/Alpha pages"));
   CHECK(mw::called("shell https://www.nexusmods.com/skyrim"));
+  CHECK(mw::count("shell ") == 2);
   mw::calls.clear();
   menu->actions().value(7)->trigger();
   menu->actions().value(8)->trigger();
   QTest::qWait(30);
-  CHECK(mw::called("collection asked"));
+  CHECK(mw::count("collection asked") == 1);
   CHECK(mw::count("collection browser ") == 1);
   NexusInterface::instance().withoutPage.clear();
 }

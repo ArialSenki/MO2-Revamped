@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.0 — Windows x64
+
+- If you pause a collection or skip a mod just before its installation starts, MO2 respects that choice. Refresh the list to retry missing thumbnails.
+- FOMOD now reads ZIPs that mix uppercase and lowercase in folder names and releases the page conditions when you close the installer.
+- When you cancel a download, hiding the row immediately no longer leaves a partial file behind. Pausing keeps the partial file so you can resume.
+- The installer keeps your choice for Nexus links during confirmation. Updates with a valid inventory leave your own PyQt type files in place. If an incompatible library you added or edited has to be removed, check the backup before restoring or the preserved-edits folder after a second update or a keep-data uninstall.
+- If the mod list changes while you choose a file, name or color, MO2 asks you to select the destination again when it can no longer identify the original row. Merging or replacing a mod in a batch keeps the next new mod in the requested position.
+- Collection links now distinguish a specific revision from the latest one. Invalid revision numbers are rejected. In offline mode, the collection window skips requests for page details and thumbnails.
+- Choose which mod menus appear on the toolbar in Settings > Appearance. All mods and Add to list work independently and start hidden.
+- Reopening a Nexus collection with a different game now checks that game before showing the collection.
+- Open Nexus collection links with the handler for the right game. Starting two instances at once keeps both associations and any custom launch arguments.
+- Download a file again without losing the previous entry when the list refreshes. Cancelling leaves the original download in place.
+- Refresh the list to pick up collections that were temporarily locked. Files with matching timestamps now group consistently.
+- Change setup language and the release notes button and language selector's accessible name follow your choice.
+- Packaging now checks the full version string so a release candidate cannot pass as 2.0.0.
+
+[Update and recovery notes](docs/Windows-2.0.0.md) · [Guía en español](docs/Windows-2.0.0.es.md)
+
 ## 2.0.0-rc.7 — Windows x64 release candidate
 
 - **Local edits.** Setup warns when a package replaces a modified file or a third-party plugin. Before another update or a keep-data uninstall discards the backup, setup saves identified edits it cannot restore in place under `%LOCALAPPDATA%\MO2 Revamped Installer\preserved-edits`. If another version already exists there, move the file named in the warning somewhere safe and retry.

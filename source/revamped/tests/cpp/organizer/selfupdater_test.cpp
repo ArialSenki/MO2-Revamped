@@ -357,15 +357,15 @@ void testReleases()
     answer(rig, {release(own), release("v999.0.0")});
     CHECK(tags(rig.updater) == QStringList{"v999.0.0"});
 
-    // A final release replaces its RC even if the user chose Stable.
+    // A final release replaces its RC even if the user chose Stable. Once
+    // installed, neither that RC nor the final release should be offered.
     const auto suffix = own.indexOf("-rc.");
-    if (suffix > 0) {
-      const QString finalTag = own.left(suffix);
-      answer(rig, {release(finalTag, "2026-01-01T00:00:00Z", false, true)});
-      CHECK(rig.updater.newerReleases().empty());
-      answer(rig, {release(own), release(finalTag)});
-      CHECK(tags(rig.updater) == QStringList{finalTag});
-    }
+    const QString finalTag = suffix > 0 ? own.left(suffix) : own;
+    const QString rcTag = suffix > 0 ? own : finalTag + "-rc.7";
+    answer(rig, {release(rcTag), release(finalTag, "2026-01-01T00:00:00Z", false, true)});
+    CHECK(rig.updater.newerReleases().empty());
+    answer(rig, {release(rcTag), release(finalTag)});
+    CHECK(tags(rig.updater) == (suffix > 0 ? QStringList{finalTag} : QStringList{}));
   }
 }
 #elif defined(SELFUPDATER_BETA18)
@@ -432,6 +432,15 @@ void testUpgrade()
     CHECK(tags(rig.updater) == QStringList{"v2.0.0"});
     answer(rig, {release("v2.0.0", "2026-01-01T00:00:00Z", false, true)});
     CHECK(rig.updater.newerReleases().empty());
+
+    // Keep checking their parsed order after the product header moves past RC.7.
+    // An RC tag remains a beta even when GitHub's prerelease flag is false.
+    answer(rig, {release("v2.0.0-rc.7"), release("v2.0.0")});
+    QStringList expected{"v2.0.0"};
+    if (channel != C::Stable) {
+      expected << "v2.0.0-rc.7";
+    }
+    CHECK(tags(rig.updater) == expected);
   }
   // marked as a pre-release on GitHub, the stable channel does not see it
   Settings::instance().m_channel = C::Stable;
@@ -464,6 +473,11 @@ void testReleases()
   reset();
   CHECK(SelfUpdater::buildChannel() == C::Stable);
   Rig rig;
+  for (const auto channel : {C::Stable, C::Beta, C::Dev}) {
+    Settings::instance().m_channel = channel;
+    answer(rig, {release("v2.0.0-rc.7"), release("v2.0.0")});
+    CHECK(rig.updater.newerReleases().empty() && rig.told == 0);
+  }
   Settings::instance().m_channel = C::Stable;
   answer(rig, {release("v2.0.0"), release("v1.1.0-beta.99"), release("v2.5.0-beta.1")});
   CHECK(rig.updater.newerReleases().empty());

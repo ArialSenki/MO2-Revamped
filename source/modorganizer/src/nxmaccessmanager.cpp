@@ -166,7 +166,11 @@ void ValidationProgressDialog::onCancel()
 
 void ValidationProgressDialog::onTimer()
 {
-  updateProgress();
+  // Hiding the dialog leaves validation running. Refresh its widgets only
+  // while visible, including the first tick after restoring the window.
+  if (isVisible() && !isMinimized()) {
+    updateProgress();
+  }
 }
 
 void ValidationProgressDialog::updateProgress()

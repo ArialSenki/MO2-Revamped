@@ -18,7 +18,10 @@
 #include <QApplication>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QMouseEvent>
+#include <QScopeGuard>
+#include <QSettings>
 #include <QTest>
 #include <QVBoxLayout>
 
@@ -462,6 +465,194 @@ void testSaveAndRestore()
     CHECK(p.criteria.size() == 1 && p.criteria.back().empty());
   }
 }
+
+void testSavedCategoryIds()
+{
+  const QLocale previous;
+  const auto restoreLocale = qScopeGuard([previous] { QLocale::setDefault(previous); });
+  QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+  loadCategories("1|Weapons|0\n3|Armour|0\n4|Clothing|0\n");
+  mods({{1}, {3}});
+  {
+    Pane p("ids.ini");
+    p.core.contents.contents = {{1, "plugins"}};
+    p.list->refresh();
+    CHECK(p.names().indexOf("Armour") >= 0 &&
+          p.names().indexOf("Armour") < p.names().indexOf("Weapons"));
+    p.settings.interface().setSaveFilters(true);
+    p.list->setSelection({{P::TypeSpecial, F::HasCategory, false},
+                          {P::TypeContent, 1, false}, {P::TypeCategory, 1, true}});
+    p.list->saveState(p.settings);
+  }
+  {
+    // An older version can still read its positional list.
+    Pane p("ids.ini");
+    p.core.contents.contents = {{1, "plugins"}};
+    p.list->refresh();
+    p.settings.widgets().restoreTreeCheckState(p.ui.filters, StateRole);
+    CHECK(p.state("Weapons") == Exclude && p.state("Armour") == Off);
+    CHECK(p.state("Contains plugins") == Include && p.state("Has category") == Include);
+  }
+
+  QLocale::setDefault(QLocale(QLocale::Spanish, QLocale::Spain));
+  loadCategories("1|Armas|0\n3|Blindaje|0\n4|Ropa|0\n");
+  const auto restored = [](bool managed) {
+    Pane p("ids.ini");
+    p.core.plugins.features.unmanaged = managed;
+    p.core.contents.contents = {{1, "complementos"}};
+    p.list->refresh();
+    p.list->restoreState(p.settings);
+    CHECK(p.state("Blindaje") == Off && p.state("Contains complementos") == Include);
+    if (p.item("Armas")) {
+      CHECK(p.names().indexOf("Armas") < p.names().indexOf("Blindaje"));
+      CHECK(p.state("Armas") == Exclude);
+    }
+    if (p.item("Ropa")) {
+      CHECK(p.state("Ropa") == Off);
+    }
+    CHECK(p.criteria.size() == 1);
+    return p.criteria.empty() ? std::vector<Criteria>{} : p.criteria.back();
+  };
+  // A content filter shares ID 1 with a category. The order is reversed.
+  const std::vector<Criteria> all{{P::TypeSpecial, F::HasCategory, false},
+                                  {P::TypeContent, 1, false}, {P::TypeCategory, 1, true}};
+  CHECK(restored(true) == all);
+  mods({{3}, {4}});  // the excluded category disappeared
+  CHECK(restored(true) == std::vector<Criteria>{{P::TypeSpecial, F::HasCategory, false},
+                                                {P::TypeContent, 1, false}});
+  mods({{1}, {3}, {4}});
+  CHECK(restored(true) == all);   // more rows than saved
+  CHECK(restored(false) == all);  // one fewer special filter, same total as saved
+}
+
+void testChangedCategoryId()
+{
+  // The label, position and row count are unchanged. Only the ID changed.
+  loadCategories("1|Armour|0\n3|Weapons|0\n");
+  mods({{1}, {3}});
+  QStringList before;
+  {
+    Pane p("changed-id.ini");
+    p.settings.interface().setSaveFilters(true);
+    p.list->refresh();
+    before = p.names();
+    p.list->select({{P::TypeCategory, 1, false}, {P::TypeCategory, 3, true}});
+    CHECK(p.state("Armour") == Include && p.state("Weapons") == Exclude);
+    p.list->saveState(p.settings);
+  }
+  loadCategories("1|Armour|0\n4|Weapons|0\n");
+  mods({{1}, {4}});
+  Pane p("changed-id.ini");
+  p.list->refresh();
+  CHECK(p.names() == before);
+  CHECK(p.settings.interface().saveFilters());
+  p.list->restoreState(p.settings);
+  CHECK(p.state("Armour") == Include && p.state("Weapons") == Off);
+  CHECK(p.criteria.size() == 1 &&
+        p.criteria.back() == std::vector<Criteria>{{P::TypeCategory, 1, false}});
+}
+
+void testLegacyFilterPositions()
+{
+  loadCategories("1|Armour|0\n3|Weapons|0\n");
+  mods({{1}, {3}});
+  {
+    Pane p("legacy.ini");
+    p.settings.interface().setSaveFilters(true);
+    p.list->refresh();
+    p.list->setSelection({{P::TypeCategory, 3, true}});
+    p.settings.widgets().saveTreeCheckState(p.ui.filters, StateRole);
+  }
+  {
+    Pane p("legacy.ini");
+    p.core.plugins.features.unmanaged = false;
+    p.list->refresh();
+    p.list->restoreState(p.settings);
+    CHECK(p.criteria.size() == 1 && p.criteria.back().empty());
+  }
+  {
+    Pane p("legacy.ini");
+    p.list->refresh();
+    p.list->restoreState(p.settings);
+    CHECK(p.state("Weapons") == Exclude && p.state("Armour") == Off);
+    p.list->saveState(p.settings);  // upgrade on the next save
+  }
+  loadCategories("1|Zinc|0\n3|Weapons|0\n");
+  {
+    Pane p("legacy.ini");
+    p.list->refresh();
+    p.list->restoreState(p.settings);
+    CHECK(p.state("Weapons") == Exclude && p.state("Zinc") == Off);
+  }
+}
+
+void testMismatchedFilterState()
+{
+  loadCategories("1|Armour|0\n3|Weapons|0\n");
+  mods({{1}, {3}});
+  const auto positions = QStringLiteral("Widgets/MainWindow_filters_index");
+  const auto identities = positions + QStringLiteral("_criteria_v1");
+  const auto save = [] {
+    Pane p("mismatch.ini");
+    p.settings.interface().setSaveFilters(true);
+    p.list->refresh();
+    p.list->setSelection({{P::TypeCategory, 1, false}, {P::TypeCategory, 3, true}});
+    p.list->saveState(p.settings);
+  };
+  const auto expectNone = [] {
+    Pane p("mismatch.ini");
+    p.list->refresh();
+    p.list->restoreState(p.settings);
+    CHECK(p.state("Armour") == Off && p.state("Weapons") == Off);
+    CHECK(p.criteria.size() == 1 && p.criteria.back().empty());
+  };
+  save();
+  {
+    // A previous build updates only the positions. Even the count still fits.
+    Pane p("mismatch.ini");
+    p.list->refresh();
+    p.list->setSelection({{P::TypeCategory, 1, true}, {P::TypeCategory, 3, false}});
+    p.settings.widgets().saveTreeCheckState(p.ui.filters, StateRole);
+  }
+  expectNone();
+
+  save();
+  {
+    QSettings ini(g_root + "/mismatch.ini", QSettings::IniFormat);
+    auto rows = ini.value(identities).toStringList();
+    CHECK(rows.size() == Special.size() + 2);
+    if (!rows.isEmpty()) {
+      rows.removeLast();
+      ini.setValue(identities, rows);
+    }
+  }
+  expectNone();  // truncated companion, never fall back to row numbers
+
+  save();
+  {
+    QSettings ini(g_root + "/mismatch.ini", QSettings::IniFormat);
+    auto rows = ini.value(identities).toStringList();
+    const auto index = rows.indexOf(QStringLiteral("2/category/3"));
+    CHECK(index >= 0);
+    if (index >= 0) {
+      rows[index] = QStringLiteral("2/category/1");
+      ini.setValue(identities, rows);
+    }
+  }
+  expectNone();  // the same category was both included and excluded
+
+  {
+    QSettings ini(g_root + "/mismatch.ini", QSettings::IniFormat);
+    ini.remove(identities);
+    auto states = ini.value(positions).toList();
+    CHECK(states.size() == Special.size() + 2);
+    if (!states.isEmpty()) {
+      states.last() = 3;
+      ini.setValue(positions, states);
+    }
+  }
+  expectNone();  // an invalid legacy state is not a filter
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -481,6 +672,10 @@ int main(int argc, char** argv)
   testManageCategories();
   testOptions();
   testSaveAndRestore();
+  testSavedCategoryIds();
+  testChangedCategoryId();
+  testLegacyFilterPositions();
+  testMismatchedFilterState();
 
   ModInfo::all.clear();
   QDir(g_root).removeRecursively();

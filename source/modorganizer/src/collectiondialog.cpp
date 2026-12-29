@@ -40,6 +40,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -67,6 +68,13 @@ constexpr char16_t DownloadGlyph  = 0xE896;  // Download
 
 // the header's picture, as the Wabbajack list window's
 const QSize ImageSize(256, 144);
+
+// The window asks for the page separately from the session's install requests.
+bool collectionPageOffline()
+{
+  const Settings* settings = Settings::maybeInstance();
+  return settings && settings->network().offlineMode();
+}
 
 // what the window shows of the collection's page; the session asks Nexus for
 // what the install needs
@@ -125,6 +133,29 @@ QString plainTip(const QString& text)
 {
   return text.isEmpty() ? QString() : Qt::convertFromPlainText(text, Qt::WhiteSpaceNormal);
 }
+
+// Keep the full plain text in QLabel for accessibility. Elide only at
+// paint time so a resize or font change uses the current column width.
+class CollectionStepCaption final : public QLabel
+{
+public:
+  using QLabel::QLabel;
+
+protected:
+  void paintEvent(QPaintEvent* event) override
+  {
+    const QRect area = contentsRect();
+    const QString shown = fontMetrics().elidedText(text().simplified(),
+                                                   Qt::ElideMiddle, area.width());
+    if (shown == text()) {
+      QLabel::paintEvent(event);
+      return;
+    }
+    QPainter painter(this);
+    painter.setPen(palette().color(foregroundRole()));
+    painter.drawText(area, Qt::AlignLeading | Qt::AlignVCenter, shown);
+  }
+};
 
 }  // namespace
 
@@ -546,6 +577,8 @@ QFrame* CollectionDialog::createHeader()
   m_name = new QLabel(card);
   m_name->setObjectName(QStringLiteral("instanceDetailName"));
   m_name->setTextFormat(Qt::PlainText);
+  m_name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_name->setWordWrap(true);
   m_name->setTextInteractionFlags(Qt::TextSelectableByMouse);
   m_caption = new QLabel(card);
   m_caption->setObjectName(QStringLiteral("instanceDetailCaption"));
@@ -647,7 +680,7 @@ QFrame* CollectionDialog::createSteps()
     m_stepBar[i]->setRange(0, 1);
     m_stepBar[i]->setValue(0);
     m_stepBar[i]->setAccessibleName(titles[i]);
-    m_stepText[i] = new QLabel(m_stepsCard);
+    m_stepText[i] = new CollectionStepCaption(m_stepsCard);
     m_stepText[i]->setObjectName(QStringLiteral("fluentStatCaption"));
     // plain: it names the mod being installed, as the collection's author
     // wrote it, and a rich-text guess would load an <img src> from a share
@@ -923,6 +956,7 @@ void CollectionDialog::onChanged()
   const Stage stage = m_session->stage();
 
   m_name->setText(m_session->displayName());
+  m_name->setToolTip(plainTip(m_name->text()));
   QStringList caption;
   if (!m_session->author().isEmpty()) {
     caption.append(tr("by %1").arg(m_session->author()));
@@ -1018,7 +1052,7 @@ void CollectionDialog::onChanged()
 void CollectionDialog::requestInfo()
 {
   const QString slug = m_session->link().slug;
-  if (slug.isEmpty() || m_infoRequest >= 0 || m_info.known) {
+  if (slug.isEmpty() || m_infoRequest >= 0 || m_info.known || collectionPageOffline()) {
     return;
   }
   QJsonObject vars;
@@ -1064,7 +1098,8 @@ void CollectionDialog::onInfo(QVariant, QVariant result, int id)
     m_page->show();
   }
 
-  if (!m_info.image.isEmpty()) {
+  // Offline mode may have changed while the page request was in flight.
+  if (!m_info.image.isEmpty() && !collectionPageOffline()) {
     CollectionImages::fetch(m_network, m_info.image, this, [this](const QImage& image) {
       if (image.isNull()) {
         return;
@@ -1269,6 +1304,7 @@ void CollectionDialog::updateSteps()
     }
     if (m_stepText[step]->text() != text) {
       m_stepText[step]->setText(text);
+      m_stepText[step]->setToolTip(plainTip(text));
     }
   };
 
@@ -1329,6 +1365,7 @@ void CollectionDialog::updateSteps()
       m_stepBar[2]->setRange(0, 0);
     }
     m_stepText[2]->setText(tr("Mod order, plugins and settings…"));
+    m_stepText[2]->setToolTip(plainTip(m_stepText[2]->text()));
   } else {
     show(2, 0, 1, m_session->started() ? tr("After the mods") : tr("Not started"));
   }
@@ -1613,6 +1650,7 @@ void CollectionDialog::updateButtons()
     m_start->setEnabled(false);
   }
 
+  const int failed = loaded ? m_session->count(Status::Failed) : 0;
   if (stage != Stage::Error) {
     m_status->setPalette(QPalette());
     const QDateTime nexusWait = NexusInterface::instance().pausedUntil();
@@ -1640,15 +1678,21 @@ void CollectionDialog::updateButtons()
                                      "file on its website. Mod Organizer opens each "
                                      "page for you."));
     } else if (stage == Stage::Done) {
-      m_status->setText(tr("The collection is installed."));
+      if (failed > 0) {
+        m_status->setText(tr("%n failed", "", failed));
+        QPalette p = m_status->palette();
+        p.setColor(QPalette::WindowText, RevampedTheme::cautionText());
+        m_status->setPalette(p);
+      } else {
+        m_status->setText(tr("The collection is installed."));
+      }
     } else {
       m_status->clear();
     }
   }
 
   // not while the mods are being ordered
-  m_retryFailed->setVisible(loaded && m_session->count(Status::Failed) > 0 &&
-                            !m_session->finalizing());
+  m_retryFailed->setVisible(failed > 0 && !m_session->finalizing());
 
   // an update when Nexus has a newer revision and this one was installed
   {

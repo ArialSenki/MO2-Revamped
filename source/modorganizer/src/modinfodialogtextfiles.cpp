@@ -40,7 +40,7 @@ public:
 
   QVariant data(const QModelIndex& index, int role) const override
   {
-    if (role == Qt::DisplayRole) {
+    if (role == Qt::DisplayRole || role == Qt::ToolTipRole) {
       const auto row = index.row();
       if (row < 0) {
         return {};

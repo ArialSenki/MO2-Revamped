@@ -8604,7 +8604,7 @@ Start it anyway?</source>
       <translation>此檔案位於壓縮檔中，或沒有與之關聯的預覽處理程式</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>全部展開(&amp;P)</translation>
     </message>
     <message>
@@ -11827,7 +11827,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Refresh</source>
-      <translation>重新整理</translation>
+      <translation>重新整理(&amp;R)</translation>
     </message>
     <message>
       <source>Clear filters</source>
@@ -12089,39 +12089,39 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;File</source>
-      <translation>檔案</translation>
+      <translation>檔案(&amp;F)</translation>
     </message>
     <message>
       <source>&amp;Tools</source>
-      <translation>工具</translation>
+      <translation>工具(&amp;T)</translation>
     </message>
     <message>
       <source>&amp;Help</source>
-      <translation>說明</translation>
+      <translation>說明(&amp;H)</translation>
     </message>
     <message>
       <source>&amp;View</source>
-      <translation>檢視</translation>
+      <translation>檢視(&amp;V)</translation>
     </message>
     <message>
       <source>&amp;Toolbars</source>
-      <translation>工具列</translation>
+      <translation>工具列(&amp;T)</translation>
     </message>
     <message>
       <source>&amp;Run</source>
-      <translation>執行</translation>
+      <translation>執行(&amp;R)</translation>
     </message>
     <message>
       <source>Install &amp;Mod...</source>
-      <translation>安裝模組...</translation>
+      <translation>安裝模組(&amp;M)...</translation>
     </message>
     <message>
       <source>&amp;Profiles...</source>
-      <translation>設定檔...</translation>
+      <translation>設定檔(&amp;P)...</translation>
     </message>
     <message>
       <source>&amp;Executables...</source>
-      <translation>可執行檔...</translation>
+      <translation>可執行檔(&amp;E)...</translation>
     </message>
     <message>
       <source>Configure the executables that can be started through Mod Organizer</source>
@@ -12129,11 +12129,11 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Tool Plugins</source>
-      <translation>工具附加元件</translation>
+      <translation>工具附加元件(&amp;T)</translation>
     </message>
     <message>
       <source>&amp;Settings...</source>
-      <translation>設定...</translation>
+      <translation>設定(&amp;S)...</translation>
     </message>
     <message>
       <source>Configure settings and workarounds</source>
@@ -12141,7 +12141,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>Visit &amp;Nexus</source>
-      <translation>造訪 Nexus</translation>
+      <translation>造訪 Nexus(&amp;N)</translation>
     </message>
     <message>
       <source>Visit the Nexus website in your browser for more mods</source>
@@ -12149,7 +12149,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>MO2 Revamped on &amp;GitHub</source>
-      <translation>GitHub 上的 MO2 Revamped</translation>
+      <translation>GitHub 上的 MO2 Revamped(&amp;G)</translation>
     </message>
     <message>
       <source>GitHub</source>
@@ -12185,7 +12185,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Endorse MO2 Revamped</source>
-      <translation>贊同 MO2 Revamped</translation>
+      <translation>贊同 MO2 Revamped(&amp;E)</translation>
     </message>
     <message>
       <source>Endorse MO2 Revamped</source>
@@ -12197,31 +12197,31 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
       <source>&amp;Small icons</source>
-      <translation>小型圖示</translation>
+      <translation>小型圖示(&amp;S)</translation>
     </message>
     <message>
       <source>Lar&amp;ge icons</source>
-      <translation>大型圖示</translation>
+      <translation>大型圖示(&amp;G)</translation>
     </message>
     <message>
       <source>&amp;Icons only</source>
-      <translation>只顯示圖示</translation>
+      <translation>只顯示圖示(&amp;I)</translation>
     </message>
     <message>
       <source>&amp;Text only</source>
-      <translation>只顯示文字</translation>
+      <translation>只顯示文字(&amp;T)</translation>
     </message>
     <message>
       <source>I&amp;cons and text</source>
-      <translation>同時顯示文字和圖示</translation>
+      <translation>同時顯示文字和圖示(&amp;C)</translation>
     </message>
     <message>
       <source>M&amp;edium icons</source>
-      <translation>中型圖示</translation>
+      <translation>中型圖示(&amp;E)</translation>
     </message>
     <message>
       <source>Status &amp;bar</source>
-      <translation>狀態列</translation>
+      <translation>狀態列(&amp;B)</translation>
     </message>
     <message>
       <source>Mod list actions, backups, and folders</source>
@@ -12317,7 +12317,7 @@ Error: %1</source>
     </message>
     <message>
       <source>&amp;Borderless window</source>
-      <translation>無邊框視窗</translation>
+      <translation>無邊框視窗(&amp;B)</translation>
     </message>
     <message>
       <source>The game starts in a window without a border that covers the screen, at its resolution. Turned off, the game gets back its display settings.</source>
@@ -12432,8 +12432,8 @@ Error: %1</source>
       <translation>開啟 GitHub 上 MO2 Revamped 的問題追蹤頁面。</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>預覽包含日誌與版本資訊（不含您的私人資料）的報告，然後儲存或複製。</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>預覽日誌和版本資訊，儲存 ZIP 檔或複製摘要。分享前，請逐一檢查檔案中是否含有私人資訊。</translation>
     </message>
     <message>
       <source>Help test MO2 Revamped…</source>
@@ -13647,7 +13647,7 @@ MO2 無法完全復原這些檔案：%1
     </message>
     <message>
       <source>M&amp;ain toolbar</source>
-      <translation>主要工具列</translation>
+      <translation>主要工具列(&amp;A)</translation>
     </message>
     <message>
       <source>A game support wiki is available for this game. Open it now? You can also open it later from the &quot;...&quot; menu.</source>
@@ -15750,6 +15750,10 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>選擇一份已儲存的附加元件載入順序並送到資源回收筒。</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>請依優先順序排序，然後選取一個模組或分隔線。</translation>
+    </message>
   </context>
   <context>
     <name>ModListView</name>
@@ -15798,6 +15802,10 @@ Please enter the name:</source>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>模組清單已變更。請重新選擇插入位置。</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>復原重設</translation>
@@ -20381,6 +20389,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 您可以以系統管理員身分重新啟動 Mod Organizer，再嘗試執行此程式。</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>工具列選單</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -21761,8 +21773,8 @@ p, li { white-space: pre-wrap; }
       <translation>6. 如果出了問題</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>命令列上的鈴鐺會列出 MO2 發現的問題。建立錯誤回報即可分享日誌，且不含您的私人資料。</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>命令列上的鈴鐺會列出 MO2 偵測到的問題。請建立錯誤回報。分享前，請逐一檢查檔案中是否含有私人資訊。</translation>
     </message>
     <message>
       <source>Getting around</source>
@@ -22241,8 +22253,8 @@ p, li { white-space: pre-wrap; }
       <translation>當出了問題時。</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;建立錯誤回報&lt;/b&gt;會顯示包含日誌與版本資訊的報告，其中不含您的使用者名稱、電腦名稱、電子郵件或 Nexus 金鑰。可將它儲存為 ZIP，或複製其摘要。</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;建立錯誤回報&lt;/b&gt;&lt;br&gt;預覽日誌和版本資訊，儲存 ZIP 檔或複製摘要。分享前，請逐一檢查檔案中是否含有私人資訊。</translation>
     </message>
     <message>
       <source>Opens the MO2 Revamped issue tracker on GitHub. Attach the report ZIP to your issue.</source>
@@ -22573,8 +22585,8 @@ p, li { white-space: pre-wrap; }
       <translation>附加元件、壓縮檔、遊戲眼中的遊戲檔案 (Data)、存檔與下載。沒有附加元件或壓縮檔的遊戲不會顯示這些分頁。</translation>
     </message>
     <message>
-      <source>MO2&apos;s log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>MO2 的日誌。這裡的錯誤與警告有助於找出問題；「…」選單中的「建立錯誤回報」會在不含您私人資料的情況下儲存它們。</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>MO2 日誌中的錯誤和警告有助於找出原因。請在「…」選單中選擇「建立錯誤回報」。分享前，請逐一檢查檔案中是否含有私人資訊。</translation>
     </message>
     <message>
       <source>Themes</source>
@@ -24346,16 +24358,16 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
       <translation>設定檔存檔</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>為使用中的 MO2 設定檔所儲存的角色。</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>為所選的 MO2 設定檔所儲存的角色。</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>使用中的 MO2 設定檔裡有存檔檔案的角色。選擇一個即可查看其檔案。</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>所選的 MO2 設定檔裡有存檔檔案的角色。選擇一個即可查看其檔案。</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>使用中的 MO2 設定檔裡與所選角色相關的檔案。</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>所選的 MO2 設定檔裡與所選角色相關的檔案。</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>

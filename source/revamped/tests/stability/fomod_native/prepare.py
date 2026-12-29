@@ -50,6 +50,42 @@ def snapshots(suite):
     return {f.relative_to(suite).as_posix(): sha256(f.read_bytes()).hexdigest()
             for f in sorted(suite.rglob("*")) if f.is_file()}
 
+def animated_previews(directory, config):
+    # A looping 1x1 GIF with alternating black and white frames.
+    gif = bytes.fromhex(
+        "47494638396101000100800000000000ffffff21ff0b4e45545343415045322e300301000000"
+        "21f904000a0000002c0000000001000100000202440100"
+        "21f904000a0000002c00000000010001000002024c01003b"
+    )
+    for name, ext in (("AnimatedLower", "gif"), ("AnimatedUpper", "GIF")):
+        path = "images/preview." + ext
+        with ZipFile(directory / (name + ".zip"), "x") as archive:
+            archive.writestr(path, gif)
+            archive.writestr("fomod/ModuleConfig.xml",
+                             config.format(name=name, preview=f'<image path="{path}"/>'))
+            for item in ("base", "choice", "other"):
+                archive.writestr(item + ".txt", item)
+
+def hidden_first_step(directory):
+    # SelectAll starts checked even on a hidden step. The regular navigation
+    # verifier rejects any hidden.txt that leaked into the installed files.
+    hidden = (
+        '<installStep name="Hidden"><visible operator="And">'
+        '<flagDependency flag="neverSet" value="yes"/></visible>'
+        '<optionalFileGroups><group name="Hidden" type="SelectAll"><plugins>'
+        '<plugin name="Hidden"><files><file source="Blue.txt" destination="data/hidden.txt"/>'
+        '</files><typeDescriptor><type name="Required"/></typeDescriptor></plugin>'
+        '</plugins></group></optionalFileGroups></installStep>'
+    )
+    start = b'<installSteps order="Explicit">'
+    with ZipFile(directory / "Wizard.zip") as original, ZipFile(directory / "History.zip", "x") as out:
+        for entry in original.namelist():
+            data = original.read(entry)
+            if entry.endswith("fomod/ModuleConfig.xml"):
+                assert data.count(start) == 1
+                data = data.replace(start, start + hidden.encode())
+            out.writestr(entry, data)
+
 def main(action, run):
     if not re.fullmatch("run[0-9]+", run):
         raise ValueError("use a fresh directory name of the form run123")
@@ -68,6 +104,10 @@ def main(action, run):
             for folder in ["mods", "profiles/Default", "overwrite"]:
                 (instance / folder).mkdir(parents=True)
             test["make"](instance / "downloads")
+            if suite == "smoke":
+                animated_previews(instance / "downloads", test["CONFIG"])
+            else:
+                hidden_first_step(instance / "downloads")
             for archive in (instance / "downloads").glob("*.zip"):
                 with ZipFile(archive) as z:
                     assert z.testzip() is None
@@ -78,6 +118,8 @@ def main(action, run):
             print("navigation untouched")
         else:
             test["check"](instance / "mods" if suite == "smoke" else instance)
+            if suite == "navigation":
+                test["check"](instance, finish="History Finish")
             if suite == "smoke":
                 if action == "mid":
                     with (base / "smoke.mid").open("x") as f:

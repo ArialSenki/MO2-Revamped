@@ -34,7 +34,7 @@ param(
 
 # cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $ErrorActionPreference = 'Stop'
-$version = '2.0.0-rc.7'
+$version = '2.0.0'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $runtimeRoot = [System.IO.Path]::GetFullPath($RuntimeDirectory).TrimEnd('\')
 $organizerPath = [System.IO.Path]::GetFullPath($OrganizerExecutable)
@@ -45,7 +45,17 @@ $pythonRuntimeRoot = [System.IO.Path]::GetFullPath($PythonRuntimeDirectory).Trim
 $outputRoot = [System.IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\')
 $qtSdkRoot = [System.IO.Path]::GetFullPath($QtSdkDirectory).TrimEnd('\')
 $qtRuntimeRoot = [System.IO.Path]::GetFullPath($QtRuntimeDirectory).TrimEnd('\')
+# cov-exclude-end
 
+function Test-QtVersionLiteral {
+    param([byte[]]$Bytes, [string]$ProductVersion)
+    # Both Qt executables store a separate UTF-16 literal. A substring check
+    # would let a cached 2.0.0-rc.7 executable pass a 2.0.0 release build.
+    $text = [Text.Encoding]::Unicode.GetString($Bytes)
+    return $text.Contains("$([char]0)$ProductVersion$([char]0)")
+}
+
+# cov-exclude-begin: top-level release inputs
 # the update notice compares GitHub releases with the version built into
 # ModOrganizer.exe; a release whose header or executable still names the last
 # one would tell its users to update to themselves
@@ -54,12 +64,9 @@ if ((Get-Content -LiteralPath $versionHeader -Raw) -notmatch ('(?m)^\s*#define\s
     throw "source\modorganizer\src\revampedversion.h does not name $version; update MO2R_VERSION_STRING and rebuild ModOrganizer.exe."
 }
 if (Test-Path -LiteralPath $organizerPath -PathType Leaf) {
-    # Qt keeps the string as UTF-16 in the executable
-    $organizerText = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($organizerPath))
-    if (-not $organizerText.Contains($version)) {
+    if (-not (Test-QtVersionLiteral -Bytes ([IO.File]::ReadAllBytes($organizerPath)) -ProductVersion $version)) {
         throw "$organizerPath was not built with MO2R_VERSION_STRING $version; rebuild it from this source."
     }
-    Remove-Variable organizerText
 }
 
 foreach ($path in @($runtimeRoot, $organizerPath, $nxmHandlerPath, $ZigPath, $openSslRuntimeRoot, $pythonRuntimeRoot, $qtRuntimeRoot, $CscPath, $PythonExecutable)) {
@@ -716,7 +723,7 @@ function Copy-OpenSslRuntime {
             throw "The requested OpenSSL runtime is incomplete: $source"
         }
         $version = (Get-Item -LiteralPath $source).VersionInfo.FileVersion
-        if (-not $version.StartsWith('3.5.9', [StringComparison]::Ordinal)) {
+        if ($version -notin '3.5.9', '3.5.9.0') {
             throw "OpenSSL 3.5.9 is required for this release; found '$version' in $source"
         }
     }
@@ -727,7 +734,7 @@ function Copy-OpenSslRuntime {
         New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($destination)) | Out-Null
         Copy-Item -LiteralPath $source -Destination $destination -Force
         $version = (Get-Item -LiteralPath $destination).VersionInfo.FileVersion
-        if (-not $version.StartsWith('3.5.9', [StringComparison]::Ordinal)) {
+        if ($version -notin '3.5.9', '3.5.9.0') {
             # cov-exclude: the copy of a file whose version was just checked; a check of the copy
             throw "OpenSSL staging verification failed for $destination; found '$version'."
         }
@@ -784,7 +791,7 @@ function Copy-PythonRuntime {
     }
 
     $pythonVersion = (Get-Item -LiteralPath (Join-Path $pluginRoot 'dlls\python312.dll')).VersionInfo.FileVersion
-    if (-not $pythonVersion.StartsWith('3.12.15', [StringComparison]::Ordinal)) {
+    if ($pythonVersion -notin '3.12.15', '3.12.15.0') {
         throw "Python runtime staging failed; expected 3.12.15, found $pythonVersion."
     }
 }
@@ -1212,10 +1219,7 @@ function Test-QtInstallerVersion {
         $bytes = [IO.MemoryStream]::new()
         try {
             $stream.CopyTo($bytes)
-            # QStringLiteral in SetupWindow::brandSubtitle is a separate UTF-16 literal.
-            $text = [Text.Encoding]::Unicode.GetString($bytes.ToArray())
-            $marker = "$([char]0)$ProductVersion$([char]0)"
-            if (-not $text.Contains($marker)) {
+            if (-not (Test-QtVersionLiteral -Bytes $bytes.ToArray() -ProductVersion $ProductVersion)) {
                 throw "Qt installer version does not match '$ProductVersion'. Rebuild the Qt runtime."
             }
         } finally {

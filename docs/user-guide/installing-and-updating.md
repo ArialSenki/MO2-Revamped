@@ -5,8 +5,9 @@ from the [GitHub releases](https://github.com/ArialSenki/MO2-Revamped/releases)
 or [Nexus Mods](https://www.nexusmods.com/site/mods/2612). Each GitHub release
 also has a `SHA256SUMS.txt` to check the download.
 
-The setup speaks English, Spanish, German, French, Italian and Brazilian
-Portuguese. The language you pick is also the one MO2 starts in.
+Choose from 18 languages in the top-right menu. MO2 uses your selection
+on its first start. Windows asks for administrator permission when you
+install, update or uninstall. Start MO2 normally to manage your mods.
 
 ## What the setup can do
 
@@ -20,10 +21,12 @@ Run the same setup again for any of these:
 | **Restore previous backup** | Brings back the version saved by the last update. |
 | **Uninstall MO2 Revamped** | Removes an installation. |
 
-There is also **Install isolated Elden Ring and Nightreign**, a separate copy
-of MO2 Revamped for those two games only, by default in
-`C:\MO2 Revamped\Isolated\Elden Ring`. It keeps its profiles, mods, downloads
-and settings in its own folder. See [Instances](instances.md#isolated-instances).
+For a separate copy of **Elden Ring** or **Nightreign**, install MO2 first.
+In MO2, open **Manage instances…**, create an instance and choose
+**Isolated copy**. Pick the game and its installed folder. See
+[Isolated instances](instances.md#isolated-instances) for where your data goes.
+For unattended setup, use `/S /isolated` with `/dir` pointing to a dedicated
+folder.
 
 ### Where to install
 

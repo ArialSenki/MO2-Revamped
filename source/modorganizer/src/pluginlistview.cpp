@@ -532,18 +532,19 @@ bool PluginListView::event(QEvent* event)
 
     if ((keyEvent->modifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier &&
         (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
-      if (selectionModel()->hasSelection() &&
-          selectionModel()->selectedRows().count() == 1) {
-        QModelIndex idx =
-            selectionModel()->currentIndex().siblingAtColumn(PluginList::COL_NAME);
-        QString fileName = idx.data().toString();
-
-        if (ModInfo::getIndex(m_core->pluginList()->origin(fileName)) == UINT_MAX) {
+      // Ctrl+click can leave the current cell outside the selected row.
+      const auto rows = selectionModel()->selectedRows(PluginList::COL_NAME);
+      if (rows.size() == 1) {
+        const QString fileName = rows.front().data().toString();
+        const auto modIndex = ModInfo::getIndex(m_core->pluginList()->origin(fileName));
+        if (modIndex == UINT_MAX) {
           return false;
         }
 
-        auto modIndex = ModInfo::getIndex(m_core->pluginList()->origin(fileName));
-        m_modActions->openExplorer({m_core->modList()->index(modIndex, 0)});
+        const auto mod = m_core->modList()->index(modIndex, 0);
+        if (mod.isValid()) {
+          m_modActions->openExplorer({mod});
+        }
         return true;
       }
     } else if (keyEvent->modifiers() == Qt::ControlModifier &&

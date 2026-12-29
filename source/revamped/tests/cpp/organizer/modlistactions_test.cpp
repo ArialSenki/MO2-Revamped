@@ -240,6 +240,15 @@ public:
 
   bool done() const { return steps.empty() && unexpected == 0; }
 
+  void beforeLastAnswer(const std::function<void()>& change)
+  {
+    auto answer  = std::move(steps.back());
+    steps.back() = [change, answer](QWidget* w) {
+      change();
+      answer(w);
+    };
+  }
+
 private:
   QTimer m_timer;
   QPointer<QWidget> m_last;
@@ -271,6 +280,7 @@ struct Rig
     SaveTextAsDialog::text.clear();
     SaveTextAsDialog::throws = false;
     FileDialogMemory::next.clear();
+    FileDialogMemory::whilePicking = {};
     GlobalSettings::credentials  = false;
     GlobalSettings::hideQuestion = false;
     NexusInterface::instance().manager.signedIn = false;
@@ -402,6 +412,95 @@ void testInstall()
   r.actions->installMod("x.zip");
   CHECK(script.done());
   CHECK(!script.texts.isEmpty() && script.texts.last() == "install broke");
+}
+
+void testInsertDuringRefresh()
+{
+  const auto stopped = [](const Script& script) {
+    CHECK(script.done());
+    CHECK(script.texts == N{"The mod list changed. Select the destination again."});
+    CHECK(calls.isEmpty());
+  };
+  // An IPC refresh resets the model while the archive picker is open.
+  // Both the old and new rows have a valid priority.
+  {
+    Rig r;
+    r.add("A");
+    r.add("B");
+    Script script;
+    FileDialogMemory::next = {"pick.zip"};
+    FileDialogMemory::whilePicking = [&] {
+      std::swap(ModInfo::all[0], ModInfo::all[1]);
+      r.core.list.resetRows();
+    };
+    script.press(QMessageBox::Ok);
+    r.actions->installMod("", r.at(1));
+    stopped(script);
+  }
+  // A cancelled choice stays silent. The global command has no target to lose.
+  {
+    Rig r;
+    r.add("A");
+    Script script;
+    FileDialogMemory::whilePicking = [&] { r.core.list.resetRows(); };
+    r.actions->installMod("", r.at(0));
+    CHECK(calls.isEmpty());
+    FileDialogMemory::next = {"global.zip"};
+    r.actions->installMod();
+    CHECK(calls == N{"installArchives global.zip -1"});
+    CHECK(script.done());
+  }
+  // A reset alone invalidates the row, even if the same mod object survived it.
+  {
+    Rig r;
+    r.add("A");
+    Script script;
+    script.name("Mine");
+    script.beforeLastAnswer([&] { r.core.list.resetRows(); });
+    script.press(QMessageBox::Ok);
+    r.actions->createEmptyMod(r.at(0));
+    stopped(script);
+    CHECK(!QDir(g_root + "/mods/Mine").exists());
+  }
+  // The same index can also point at another mod without a model reset.
+  {
+    Rig r;
+    r.add("A");
+    r.add("B");
+    Script script;
+    script.name("Mine");
+    script.beforeLastAnswer([] { std::swap(ModInfo::all[0], ModInfo::all[1]); });
+    script.press(QMessageBox::Ok);
+    r.actions->createEmptyMod(r.at(1));
+    stopped(script);
+  }
+  // Renaming in place during the second dialog must not save a new color.
+  {
+    Rig r;
+    auto mod = r.add("A");
+    auto& colors = r.core.m_settings.m_colors;
+    colors.mode = ColorSettings::NewSeparatorColor::Choose;
+    colors.previous = QColor(1, 2, 3);
+    Script script;
+    script.name("Section");
+    script.color(QColor(4, 5, 6));
+    script.beforeLastAnswer([&] { mod->m_name = "Renamed"; });
+    script.press(QMessageBox::Ok);
+    r.actions->createSeparator(r.at(0));
+    stopped(script);
+    CHECK(colors.previous == QColor(1, 2, 3));
+    CHECK(!QDir(g_root + "/mods/Section_separator").exists());
+  }
+  {
+    Rig r;
+    r.add("A");
+    Script script;
+    script.name("Section");
+    script.beforeLastAnswer([&] { r.view->order = Qt::DescendingOrder; });
+    script.press(QMessageBox::Ok);
+    r.actions->createSeparator(r.at(0));
+    stopped(script);
+  }
 }
 
 void testCreateMod()
@@ -2225,6 +2324,7 @@ int main(int argc, char** argv)
   kit::captureLog("modlistactions_test");
 
   testInstall();
+  testInsertDuringRefresh();
   testCreateMod();
   testCreateSeparator();
   testEnableAll();

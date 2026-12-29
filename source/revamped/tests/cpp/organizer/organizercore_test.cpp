@@ -218,6 +218,12 @@ bool ModOrganizerCanCloseNow()
   return g_canCloseNow;
 }
 
+bool ModOrganizerExiting()
+{
+  // The test application stays alive even when a test allows closing.
+  return false;
+}
+
 QString nexusKeyRefusedMessage()
 {
   return "The key was refused";
@@ -1977,6 +1983,29 @@ void queue()
   CHECK(w.profile()->getModPriority(w.mod("Q one")) == 1);
   CHECK(w.profile()->getModPriority(w.mod("Q two")) == 2);
   CHECK(!qApp->property("mo2r.installQueueQuiet").isValid());
+
+  // A merge or replacement of the row chosen for insertion keeps its
+  // priority. The next new mod must still be inserted before that row.
+  w.installer().onInstall = [&](const QString& file, GuessedValue<QString>& name) {
+    const QString base = QFileInfo(file).completeBaseName();
+    InstallationResult r;
+    r.isMerged   = base == "1-merge";
+    r.isReplaced = base == "3-replace";
+    const QString target = r.mergedOrReplaced() ? QStringLiteral("Q one") : base;
+    name.update(target, GUESS_USER);
+    kit::write(w.mods + "/" + target + "/" + base + ".esp");
+    return r;
+  };
+  core.installArchives({w.downloads + "/1-merge.7z", w.downloads + "/2-new.7z",
+                        w.downloads + "/3-replace.7z", w.downloads + "/4-new.7z",
+                        w.downloads + "/5-new.7z"},
+                       1);
+  w.settle();
+  CHECK(w.profile()->getModPriority(w.mod("2-new")) == 1);
+  CHECK(w.profile()->getModPriority(w.mod("4-new")) == 2);
+  CHECK(w.profile()->getModPriority(w.mod("5-new")) == 3);
+  CHECK(w.profile()->getModPriority(w.mod("Q one")) == 4);
+  CHECK(w.profile()->getModPriority(w.mod("Q two")) == 5);
   core.modList()->onChangePriority = nullptr;
 
   // INI tweaks aren't asked about between two installs of a queue

@@ -7886,7 +7886,7 @@ MO2 не удалось полностью восстановить эти фа�
     </message>
     <message>
       <source>&amp;Icons only</source>
-      <translation>&amp;Только значки</translation>
+      <translation>Только &amp;значки</translation>
     </message>
     <message>
       <source>&amp;Text only</source>
@@ -8160,7 +8160,7 @@ Error: %1</source>
     </message>
     <message>
       <source>&amp;Disable Nexus mappings</source>
-      <translation>&amp;Отключить сопоставления Nexus</translation>
+      <translation>Отк&amp;лючить сопоставления Nexus</translation>
     </message>
     <message>
       <source>Show hidden downloads</source>
@@ -8293,8 +8293,8 @@ If it happens again, attach this file (and the logs folder's mo_interface.log) w
       <translation>Открыть папку</translation>
     </message>
     <message>
-      <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
-      <translation>Просмотрите отчёт с журналами и версиями, без ваших личных данных, затем сохраните или скопируйте его.</translation>
+      <source>Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>Просмотрите журналы и версии, сохраните ZIP-архив или скопируйте сводку. Перед отправкой отчёта проверьте каждый файл на наличие личных данных.</translation>
     </message>
     <message>
       <source>MO2 Revamped guide</source>
@@ -9999,7 +9999,7 @@ p, li { white-space: pre-wrap; }
     </message>
     <message>
       <source>Auto assign categories</source>
-      <translation>Авто-назначение категорий</translation>
+      <translation>Автоматически назначить категории</translation>
     </message>
     <message>
       <source>Create empty mod inside</source>
@@ -10033,9 +10033,17 @@ p, li { white-space: pre-wrap; }
       <source>Choose a saved plugin load order and send it to the Recycle Bin.</source>
       <translation>Выбрать сохранённый порядок загрузки плагинов и отправить его в Корзину.</translation>
     </message>
+    <message>
+      <source>Sort by priority and select one mod or separator.</source>
+      <translation>Отсортируйте список по приоритету и выберите один мод или разделитель.</translation>
+    </message>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>The mod list changed. Select the destination again.</source>
+      <translation>Список модов изменился. Выберите место вставки ещё раз.</translation>
+    </message>
     <message>
       <source>Undo reset</source>
       <translation>Отменить сброс</translation>
@@ -13668,6 +13676,10 @@ You can restart Mod Organizer as administrator and try launching the program aga
 
 Вы можете перезапустить Mod Organizer от имени администратора и попробовать запустить программу снова.</translation>
     </message>
+    <message>
+      <source>Toolbar menus</source>
+      <translation>Меню панели инструментов</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -14993,16 +15005,16 @@ downloads, update checks and mod information use them.</source>
       <translation>Сохранения профиля</translation>
     </message>
     <message>
-      <source>Characters saved for the active MO2 profile.</source>
-      <translation>Персонажи, сохранённые для активного профиля MO2.</translation>
+      <source>Characters saved for the selected MO2 profile.</source>
+      <translation>Персонажи, сохранённые для выбранного профиля MO2.</translation>
     </message>
     <message>
-      <source>Characters with save files in the active MO2 profile. Select one to see its files.</source>
-      <translation>Персонажи с файлами сохранений в активном профиле MO2. Выберите одного, чтобы увидеть его файлы.</translation>
+      <source>Characters with save files in the selected MO2 profile. Select one to see its files.</source>
+      <translation>Персонажи с файлами сохранений в выбранном профиле MO2. Выберите одного, чтобы увидеть его файлы.</translation>
     </message>
     <message>
-      <source>Files associated with the selected character in the active MO2 profile.</source>
-      <translation>Файлы выбранного персонажа в активном профиле MO2.</translation>
+      <source>Files associated with the selected character in the selected MO2 profile.</source>
+      <translation>Файлы выбранного персонажа в выбранном профиле MO2.</translation>
     </message>
     <message>
       <source>Copy keeps the original saves. Move relocates them; existing files trigger an overwrite prompt.</source>
@@ -15157,7 +15169,7 @@ downloads, update checks and mod information use them.</source>
     <name>ConflictsTab</name>
     <message>
       <source>&amp;Go to</source>
-      <translation>&amp;Перейти</translation>
+      <translation>Пе&amp;рейти</translation>
     </message>
     <message>
       <source>Show in &amp;folder</source>
@@ -15204,7 +15216,7 @@ Start it anyway?</source>
     </message>
     <message>
       <source>&amp;Save tree as text…</source>
-      <translation>&amp;Сохранить дерево как текст…</translation>
+      <translation>Сохранить дерево как &amp;текст…</translation>
     </message>
     <message>
       <source>File operation failed</source>
@@ -15255,7 +15267,7 @@ Start it anyway?</source>
       <translation>&amp;Отобразить</translation>
     </message>
     <message>
-      <source>Ex&amp;pand all</source>
+      <source>E&amp;xpand all</source>
       <translation>&amp;Развернуть всё</translation>
     </message>
     <message>
@@ -16124,7 +16136,7 @@ If the game needs that version (another edition or game version), restore them f
     </message>
     <message>
       <source>&amp;Stop &amp;&amp; Configure</source>
-      <translation>&amp;Остановить и сконфигурировать</translation>
+      <translation>Остановить и &amp;настроить</translation>
     </message>
     <message>
       <source>&amp;Proceed</source>
@@ -21365,8 +21377,8 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
       <translation>Создать отчёт об ошибке</translation>
     </message>
     <message>
-      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt; shows a report with the logs and versions, without your user name, PC name, e-mail or Nexus keys. Save it as a ZIP or copy its summary.</source>
-      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Создать отчёт об ошибке&lt;/b&gt; показывает отчёт с журналами и версиями, без вашего имени пользователя, имени ПК, электронной почты и ключей Nexus. Сохраните его в ZIP или скопируйте краткую сводку.</translation>
+      <source>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Create bug report&lt;/b&gt;&lt;br&gt;Preview the logs and versions, save the ZIP or copy the summary. Check each file for private information before sharing.</source>
+      <translation>&lt;b&gt;…&lt;/b&gt; &amp;gt; &lt;b&gt;Создать отчёт об ошибке&lt;/b&gt;&lt;br&gt;Просмотрите журналы и версии, сохраните ZIP-архив или скопируйте сводку. Перед отправкой отчёта проверьте каждый файл на наличие личных данных.</translation>
     </message>
     <message>
       <source>Report a problem</source>
@@ -21441,8 +21453,8 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
       <translation>Плагины, архивы, файлы игры в том виде, в каком их видит игра (Data), сохранения и загрузки. В играх без плагинов и архивов эти вкладки не показываются.</translation>
     </message>
     <message>
-      <source>MO2's log. Errors and warnings here help to find a problem; Create bug report in the … menu saves them without your private data.</source>
-      <translation>Журнал MO2. Ошибки и предупреждения здесь помогают найти проблему; «Создать отчёт об ошибке» в меню … сохраняет их без ваших личных данных.</translation>
+      <source>Errors and warnings in the MO2 log help you find the cause. In the … menu, choose “Create bug report”. Check each file for private information before sharing.</source>
+      <translation>Ошибки и предупреждения в журнале MO2 помогут найти причину. В меню … выберите «Создать отчёт об ошибке». Перед отправкой отчёта проверьте каждый файл на наличие личных данных.</translation>
     </message>
     <message>
       <source>Open this page</source>
@@ -21533,8 +21545,8 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
       <translation>6. Если что-то пошло не так</translation>
     </message>
     <message>
-      <source>The bell on the command bar lists the problems MO2 found. Create a bug report to share the logs without your private data.</source>
-      <translation>Колокольчик на панели команд перечисляет проблемы, найденные MO2. Создайте отчёт об ошибке, чтобы поделиться журналами без ваших личных данных.</translation>
+      <source>The bell on the command bar lists problems MO2 found. Create a bug report. Check each file for private information before sharing.</source>
+      <translation>Колокольчик на панели команд показывает проблемы, которые обнаружил MO2. Создайте отчёт об ошибке. Перед отправкой отчёта проверьте каждый файл на наличие личных данных.</translation>
     </message>
     <message>
       <source>Wabbajack lists</source>

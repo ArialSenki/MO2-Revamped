@@ -377,6 +377,22 @@ Describe 'the isolated edition as a list of the complete package' {
     }
 }
 
+Describe 'Test-QtVersionLiteral' {
+    It 'distinguishes the final version from a candidate in either direction' {
+        $rc = [Text.Encoding]::Unicode.GetBytes("prefix$([char]0)2.0.0-rc.7$([char]0)other")
+        $stable = [Text.Encoding]::Unicode.GetBytes("prefix$([char]0)2.0.0$([char]0)other")
+        Test-QtVersionLiteral $rc '2.0.0-rc.7' | Should -BeTrue
+        Test-QtVersionLiteral $stable '2.0.0' | Should -BeTrue
+        Test-QtVersionLiteral $rc '2.0.0' | Should -BeFalse
+        Test-QtVersionLiteral $stable '2.0.0-rc.7' | Should -BeFalse
+    }
+    It 'rejects a matching substring at either edge of a different version' {
+        $data = [Text.Encoding]::Unicode.GetBytes("$([char]0)12.0.0$([char]0)2.0.0-rc.70$([char]0)")
+        Test-QtVersionLiteral $data '2.0.0' | Should -BeFalse
+        Test-QtVersionLiteral $data '2.0.0-rc.7' | Should -BeFalse
+    }
+}
+
 Describe 'Test-QtInstallerVersion' {
     It 'checks the exact Qt subtitle version in the deployed runtime' {
         $folder = New-Stage 'qt-subtitle'

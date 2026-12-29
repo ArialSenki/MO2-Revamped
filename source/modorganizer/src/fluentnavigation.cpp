@@ -326,10 +326,12 @@ QListWidget* attach(QTabWidget* tabs, GlyphFor glyphFor)
     const auto selected = nav->selectedItems();
     const int row       = selected.isEmpty() ? -1 : nav->row(selected.first());
     if (row >= 0 && row < tabs->count() && row != tabs->currentIndex()) {
-      if (pagesArea != nullptr && pagesArea->isVisible()) {
+      if (FluentMotion::enabled() && pagesArea != nullptr && pagesArea->isVisible()) {
         *before = pagesArea->grab();
       }
       tabs->setCurrentIndex(row);
+      // A blocked signal must not leave a snapshot for an unrelated selection.
+      *before = QPixmap();
     }
   });
   QObject::connect(tabs, &QTabWidget::currentChanged, nav, [nav, tabs, pagesArea, before](int index) {
