@@ -24,8 +24,9 @@ program when MO2 runs portable.
 Global instances are in `%LOCALAPPDATA%\MO2 Revamped\Instances`. MO2 Revamped
 never reads the original MO2's global instance folder
 (`%LOCALAPPDATA%\ModOrganizer`), so the two never change each other's
-instances. To bring a setup from the original MO2, use **Copy data** in the
-setup (see [Installing and updating](installing-and-updating.md#copying-data)).
+instances. On Windows, use [Copy data](installing-and-updating.md#copying-data)
+to import a setup from the original MO2. The [Linux installer](linux-wine-proton.md)
+keeps other installations separate and does not import their data.
 
 When MO2 Revamped itself is installed as a portable copy, its global instances
 go to `<MO2 folder>\GlobalInstances` instead.

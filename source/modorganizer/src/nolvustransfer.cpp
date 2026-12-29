@@ -35,6 +35,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QStorageInfo>
+#include "../../revamped/wine/diskspace.h"
 #include <QTime>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -864,8 +865,8 @@ bool sameVolume(const QString& a, const QString& b)
 
 std::uint64_t freeSpace(const QString& dir)
 {
-  const QStorageInfo info(existingAncestor(dir));
-  return info.isValid() ? static_cast<std::uint64_t>(info.bytesAvailable()) : 0;
+  const qint64 free = mo2r::wine::bytesAvailable(existingAncestor(dir));
+  return free > 0 ? static_cast<std::uint64_t>(free) : 0;
 }
 
 TransferSizes measureTransfer(const TransferSource& source, const std::atomic_bool& cancel)

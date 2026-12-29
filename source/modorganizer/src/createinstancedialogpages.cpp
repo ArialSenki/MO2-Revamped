@@ -47,6 +47,7 @@
 #include <QSignalBlocker>
 #include <QSet>
 #include <QStorageInfo>
+#include "../../revamped/wine/diskspace.h"
 #include <QSize>
 #include <QSizePolicy>
 #include <QSpacerItem>
@@ -2208,22 +2209,24 @@ void PathsPage::updateDiskSpace()
   }
 
   const QStorageInfo storage(dir);
-  if (path.trimmed().isEmpty() || !storage.isValid() || !storage.isReady()) {
+  const qint64 free = mo2r::wine::bytesAvailable(dir.absolutePath(), storage);
+  if (path.trimmed().isEmpty() || free < 0) {
     ui->diskSpace->clear();
     ui->diskBar->hide();
     return;
   }
   ui->diskSpace->setText(QObject::tr("%1 free on %2")
-                             .arg(localizedByteSize(storage.bytesAvailable()))
-                             .arg(QDir::toNativeSeparators(storage.rootPath())));
+                             .arg(localizedByteSize(free))
+                             .arg(QDir::toNativeSeparators(storage.rootPath().isEmpty()
+                                       ? dir.absolutePath() : storage.rootPath())));
   // how full the drive is
   const qint64 total = storage.bytesTotal();
   ui->diskBar->setVisible(total > 0);
   if (total > 0) {
     ui->diskBar->setValue(
-        static_cast<int>((total - storage.bytesAvailable()) * 1000 / total));
+        static_cast<int>((total - free) * 1000 / total));
     ui->diskBar->setToolTip(QObject::tr("%1 of %2 used")
-                                .arg(localizedByteSize(total - storage.bytesAvailable()))
+                                .arg(localizedByteSize(total - free))
                                 .arg(localizedByteSize(total)));
   }
 }

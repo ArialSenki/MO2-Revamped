@@ -358,7 +358,7 @@ void install(QApplication& app, int forceDark)
   }
   QFont font(QStringLiteral("Segoe UI Variable Text"));
   if (!mo2r::wine::sansFamily().isEmpty()) {
-    font.setFamily(mo2r::wine::sansFamily());
+    font = mo2r::wine::textFont(font, mo2r::wine::sansFamily());
   } else if (!QFontDatabase::families().contains(font.family())) {
     font.setFamily(QStringLiteral("Segoe UI"));
   }

@@ -14,9 +14,10 @@ conserva de Mod Organizer 2 sirve la
 
 ## Páginas
 
-- [Instalar y actualizar](instalar-y-actualizar.md): el instalador, las
-  actualizaciones, restaurar, copiar datos, desinstalar y el aviso de versión
-  nueva.
+- [Instalar y actualizar en Windows](instalar-y-actualizar.md), restaurar una
+  copia, copiar datos y desinstalar.
+- [Instalar y actualizar en Linux con Proton](linux-wine-proton.md), gestionar
+  los prefijos de Steam y recuperar la versión anterior.
 - [Instancias](instancias.md): instancias globales, portables y aisladas, e
   instancias enlazadas de Nolvus.
 - [Juegos](juegos.md): lo que MO2 Revamped hace en Cyberpunk 2077, Baldur's
@@ -25,7 +26,6 @@ conserva de Mod Organizer 2 sirve la
 - [Colecciones de Nexus y listas de Wabbajack](colecciones-y-wabbajack.md).
 - [Ajustes](ajustes.md): todas las páginas, también Apariencia, los niveles de
   animación, Qt Quick, Negro OLED y los plugins.
-- [Linux, Wine y Proton](linux-wine-proton.md).
 - [Solución de problemas e informes de errores](problemas.md).
 
 ## Primeros pasos

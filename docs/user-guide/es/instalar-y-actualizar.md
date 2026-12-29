@@ -1,6 +1,6 @@
 # Instalar y actualizar MO2 Revamped en Windows
 
-[Read in English](../installing-and-updating.md) · [Guía de instancias](instancias.md)
+[Read in English](../installing-and-updating.md) · [Guía de instancias](instancias.md) · [Instalador de Linux](linux-wine-proton.md)
 
 Necesitas **Windows 10 (desde la versión 1809) o Windows 11**, en x64.
 El instalador pide permisos de administrador. Después puedes abrir MO2 con tu

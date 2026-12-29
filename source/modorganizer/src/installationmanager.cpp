@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "../../revamped/safeinput.h"
+#include "../../revamped/wine/diskspace.h"
 #include <tuple>
 
 #include "installationmanager.h"
@@ -238,8 +239,10 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
     if (parent == probe.absolutePath()) break;
     probe.setPath(parent);
   }
-  QStorageInfo volume(probe.absolutePath());
-  Revamped::ExtractionBudget budget(volume.bytesAvailable());
+  const auto directory = probe.absolutePath();
+  QStorageInfo volume(directory);
+  qint64 available = mo2r::wine::bytesAvailable(directory, volume);
+  Revamped::ExtractionBudget budget(available);
   const auto ceiling = budget.remaining;
   const auto spaceError = tr("Not enough free space or extraction limit exceeded "
                              "(128 GiB, with 512 MiB left free).");
@@ -253,10 +256,10 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
     if (type != Archive::ProgressType::EXTRACTION) return;
     if (current >= nextCheck) {
       volume.refresh();
+      available = mo2r::wine::bytesAvailable(directory, volume);
       nextCheck = current + (8ULL << 20);
     }
-    if (current > ceiling ||
-        volume.bytesAvailable() < qint64(Revamped::ExtractionBudget::reserve)) {
+    if (current > ceiling || available < qint64(Revamped::ExtractionBudget::reserve)) {
       outOfSpace = true;
       m_ArchiveHandler->cancel();
     }

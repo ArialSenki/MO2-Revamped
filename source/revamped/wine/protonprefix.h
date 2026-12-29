@@ -10,6 +10,7 @@
 namespace mo2r::wine
 {
 constexpr int prefixTransferred = 0x4d32;
+constexpr int instanceCancelled = 0x4d33;
 inline QString unixName(const QString& path)
 {
   using Convert = char* (WINAPI*)(LPCWSTR);

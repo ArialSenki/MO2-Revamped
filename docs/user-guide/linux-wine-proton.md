@@ -1,52 +1,95 @@
-# Linux, Wine and Proton
+# MO2 Revamped 1.0.0 for Linux
 
-MO2 Revamped is a Windows program. On Linux and the Steam Deck it runs under
-Wine or Proton, in the same prefix as the game or in its own.
+[Leer en español](es/linux-wine-proton.md) · [User guide](README.md)
 
-## What MO2 Revamped does under Wine
+The Linux edition has its own installer and updates. It runs the
+**Revamped 2.0.0 for Windows** code under Proton Experimental. This is why
+**About** can show both versions.
 
-- It recognizes Wine at start and adds the Wine version to its reports.
-- The setup puts the Visual C++ runtime DLLs next to `ModOrganizer.exe`. They are updated, restored and
-  uninstalled with the rest of the files. Microsoft's DLLs installed in the
-  prefix with winetricks or protontricks are accepted too.
-- MO2 doesn't crash at start when Wine reports no screen.
-- Window transparency (Mica) and rounded corners are off.
-- Icons are drawn from pictures, because the Windows icon fonts aren't in a
-  prefix. The optional Qt Quick windows still need the font.
-- Without .NET in the prefix, C# FOMOD and OMOD archives go to the other
-  installers, with a warning in the log.
-- The built-in browser runs without its sandbox, which Wine doesn't support.
-- Startup and memory diagnostics are on by default, so a failed start leaves a
-  log (see below).
-- Nexus `nxm://` links are accepted even when Wine can't say which program sent
-  them.
-- Shortcuts that Wine can't create are only a warning, and **Open MO2 when
-  finished** starts MO2 directly.
+## Install and start MO2
 
-## Installing
+Use x86-64 Linux with glibc 2.34 or later, native Steam, Python 3.9 or later at `/usr/bin/python3`
+and at least 2 GiB of free space at the destination. Allow extra space for
+Proton, games and mods. For a graphical installer, use GTK 4.6 or later with
+PyGObject, or use the simpler Zenity dialogs.
 
-Run the setup in the prefix, for example with `protontricks-launch` or
-`wine MO2-Revamped-Setup-<version>.exe`, and install into a folder inside the
-prefix's `C:` drive, such as `C:\MO2 Revamped`. Then create an instance as on
-Windows.
+1. Sign in to Steam. Launch a newly installed game once from Steam to create
+   its settings. Close the game and MO2. Back up profiles, mods, downloads
+   and saves.
+2. Check the SHA-256 checksum of the Linux `.tar.gz` archive and extract it.
+   Double-click **Instalar MO2 Revamped** as your regular user, without
+   `sudo`. If needed, allow execution in the file properties. Extract the
+   archive to a location where applications can run.
+3. Review the destination and choose **Install**. If prompted, confirm the
+   Proton Experimental download in Steam. The installer waits up to 20
+   minutes. If it times out, reopen it once Steam finishes.
+4. Open **MO2 Revamped (Linux)** from the applications menu. Create an
+   [instance](instances.md) for your game, select a profile and use **Run**
+   in MO2 to play with the active mods.
 
-## When it doesn't start
+A **prefix** is the folder where Proton keeps an application's Windows
+environment. MO2 has its own prefix. On a fresh installation, **Prepare Steam
+games** creates missing prefixes for Skyrim Special Edition and Fallout New
+Vegas if those games are installed. It keeps existing prefixes intact.
+If MO2 reports a version mismatch, check the game's compatibility settings
+in Steam and launch it with Proton Experimental before trying again.
 
-1. Look for `logs\startup_diagnostics.log` next to `ModOrganizer.exe` (or
-   `%TEMP%\ModOrganizer-startup_diagnostics.log` when that folder can't be
-   written). The last lines show how far it
-   got.
-2. If there is no startup log at all, a DLL failed to load before MO2 could
-   write anything, usually the Visual C++ runtime. Run the game or MO2 with
-   `PROTON_LOG=1` and look for `err:module` lines in the Proton log.
-3. If MO2 crashed, it saves a `ModOrganizer-*.dmp` file in the instance's
-   `crashDumps` folder. Attach it to the issue with a bug report
-   (see [Troubleshooting](troubleshooting.md)).
+## Display and Nexus
 
-`MO2_REVAMPED_DIAGNOSTICS=0` turns the diagnostics off.
+MO2 includes the Inter typeface for interface text. To change text size,
+open [Settings → Appearance → Display](settings.md#display) and restart MO2.
+In a narrow pane, scroll the plugin list horizontally to see the other columns.
 
-## Known limits
+For `nxm://` links, install `xdg-mime` and open each game's instance.
+In [Settings → Nexus](settings.md#nexus), enter your API key and choose
+**Register MO2 for Nexus download links**. Manual registration can change
+your default handler. If you switch instances or move a game, register
+links again from the desired instance.
 
-- The Wine and Proton fixes have only been checked on Windows so far. Please
-  report problems with your distribution, your Wine or Proton version and the
-  logs above.
+Under Wine, MO2's built-in browser disables the Chromium sandbox by default.
+Use your desktop browser to sign in to Nexus and keep your API key private.
+
+## Update and roll back
+
+New installations use `$XDG_DATA_HOME/mo2-revamped/linux`, normally
+`~/.local/share/mo2-revamped/linux`. If that destination does not exist,
+the installer recognizes a managed RC.6 installation in
+`mo2-revamped/linux-rc6` and updates it in place. The `mo2-revamped/rc6`
+test copy and manual installations stay separate. The installer does not
+import profiles or credentials from other copies.
+
+Linux update notices link to the Linux package on GitHub. Close MO2,
+your games and tools, extract the new package and open **Instalar MO2
+Revamped → Update**. If interrupted, reopen the installer before starting
+MO2. If a local file conflicts, keep that file and check what changed.
+
+**Restore previous version** brings back the program files saved during
+the last update. Your mods, profiles, downloads and saves keep any changes
+made since then. Keep `versions.json` and the `versions` folder with the prefix.
+
+## Check the installation
+
+Run these checks in a terminal in the extracted folder.
+
+```bash
+./"Instalar MO2 Revamped" --check
+./"Instalar MO2 Revamped" --verify
+```
+
+The first detects Steam, Proton and games. The second compares program
+files against the current installation record. Without a graphical desktop,
+run the same file with no options to install. Use `--only-mo2` to skip game
+prefixes, `--update` to update or `--rollback` to restore the previous version.
+Use `--lang en` or `--lang es` to select a language. `--yes` skips dialogs.
+
+If MO2 won't start, check that the Steam library is mounted and Proton has
+finished updating. In the installation folder, check `install.log` and
+`pfx/drive_c/MO2 Revamped/logs/startup_diagnostics.log`. Remove personal
+paths, keys and private links before [reporting the problem](troubleshooting.md).
+
+## What was tested
+
+Linux tests covered installation and recovery, Skyrim SE and New Vegas
+instances, file visibility with mods enabled and simulated Nexus links.
+Downloads with a live Nexus account on this build, saving and loading a game,
+Steam Flatpak and Gaming Mode on a physical Steam Deck remain unverified.

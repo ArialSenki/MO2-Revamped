@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "mainwindow.h"
+#include "../../revamped/wine/linuxedition.h"
 #include "../../revamped/wine/qtstartup.h"
 #include <QSaveFile>
 #include "nolvus.h"
@@ -364,7 +365,7 @@ public:
     const auto* msg = static_cast<MSG*>(message);
     if (msg->message != WM_GETMINMAXINFO ||
         msg->hwnd != reinterpret_cast<HWND>(m_window->internalWinId()) ||
-        m_window->isFullScreen() || !smallWineScreen(m_window)) {
+        m_window->isFullScreen()) {
       return false;
     }
     auto* limits = reinterpret_cast<MINMAXINFO*>(msg->lParam);
@@ -2391,6 +2392,17 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
     ui->modList->setMinimumHeight(98);
     ui->tabWidget->setMinimumSize(320, 176);
   }
+  if (smallWineScreen(this) || aetherisSession()) {
+    // At 125% a 1280px screen has only 1024 logical pixels. Preserve the
+    // Downloads tab and give the plugin list room for a readable name.
+    ui->tabWidget->setStyleSheet(QStringLiteral(
+        "QTabBar::tab { padding: 7px 6px 5px 6px; min-width: 24px; margin-right: 1px; }"));
+    ui->tabWidget->setUsesScrollButtons(true);
+    if (compactWineDesktop(this) && !aetherisSession() &&
+        screen()->availableGeometry().width() >= 1000) {
+      ui->tabWidget->setMinimumWidth(416);
+    }
+  }
   setupMark("toolbar and layout");
 
   TaskProgressManager::instance().tryCreateTaskbar();
@@ -2476,7 +2488,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   settings.geometry().restoreState(ui->savegameList->header());
 
   ui->splitter->setStretchFactor(0, 3);
-  ui->splitter->setStretchFactor(1, 2);
+  ui->splitter->setStretchFactor(1, smallWineScreen(this) ? 3 : 2);
 
   resizeLists(pluginListAdjusted);
   setupMark("tabs and columns");
@@ -2758,7 +2770,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
     ui->dataTabShowFromArchives->setEnabled(false);
   }
 
-  if (mo2r::wine::nativeWine() && !aetherisSession()) {
+  if (mo2r::wine::nativeWine() && !aetherisSession() && !wineGamingSession()) {
     new WineMaximizedFrame(this);
   }
   QApplication::instance()->installEventFilter(this);
@@ -2893,9 +2905,12 @@ void MainWindow::updateWindowTitle(const APIUserAccount& user)
 {
   //"\xe2\x80\x93" is an "em dash", a longer "-"
   // the MO2 Revamped release, not the 2.5.2 of the MO2 it is based on
-  QString title = QString("%1 \xe2\x80\x93 Mod Organizer 2: Revamped v%2")
+  const auto& edition = mo2r::wine::linuxVersion();
+  QString title = QStringLiteral("%1 \u2013 Mod Organizer 2: Revamped %2")
                       .arg(m_OrganizerCore.managedGame()->displayGameName(),
-                           SelfUpdater::revampedVersionString());
+                           edition.isEmpty()
+                               ? QStringLiteral("v") + SelfUpdater::revampedVersionString()
+                               : QStringLiteral("Linux v") + edition);
   // Identify this layout to the compositor without changing the app version
   // used by the updater or the profile. Stock builds keep their original UI.
   if (aetherisSession()) {
@@ -3525,7 +3540,7 @@ void MainWindow::about()
   // both versions: the release, and the MO2 it is based on, also in the text
   // copied for a bug report
   AboutDialog(QStringLiteral("%1 (MO2 %2)")
-                  .arg(SelfUpdater::revampedVersionString(),
+                  .arg(mo2r::wine::reportVersion(SelfUpdater::revampedVersionString()),
                        m_OrganizerCore.getVersion().displayString(3)),
               this, eldenRingEdition)
       .exec();
@@ -4133,7 +4148,7 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event)
       constexpr auto key = "mo2WineFrameRegion";
       const auto last = property(key).toSize();
       RECT r{};
-      if (smallWineScreen(this) && !isFullScreen() && GetWindowRect(hwnd, &r)) {
+      if (!isFullScreen() && GetWindowRect(hwnd, &r)) {
         const QSize size(r.right - r.left, r.bottom - r.top);
         if (!size.isEmpty() && size != last) {
           HRGN region = CreateRectRgn(0, 0, size.width(), size.height());
@@ -7150,10 +7165,7 @@ void MainWindow::applyUpdateActionTexts()
     m_UpdateActionTip  = ui->actionUpdate->toolTip();
   }
 
-  QString version = releases.front().tag;
-  if (version.startsWith(QLatin1Char('v'), Qt::CaseInsensitive)) {
-    version.remove(0, 1);
-  }
+  const QString version = mo2r::wine::shownRelease(releases.front().tag);
 
   // the command opens the notice from now on, in the menu and the status bar
   ui->actionUpdate->setText(tr("MO2 Revamped %1 is out").arg(version));
@@ -7217,7 +7229,8 @@ void MainWindow::showUpdateNotice(bool onlyIfNotSkipped)
   }
 
   auto* notice = new UpdateNoticeDialog(
-      this, m_OrganizerCore.settings(), SelfUpdater::revampedVersionString(), releases);
+      this, m_OrganizerCore.settings(),
+      mo2r::wine::packageVersion(SelfUpdater::revampedVersionString()), releases);
   notice->setAttribute(Qt::WA_DeleteOnClose);
   m_UpdateNotice = notice;
   notice->show();

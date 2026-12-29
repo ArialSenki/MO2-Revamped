@@ -35,15 +35,34 @@ def write(path, data):
     return True
 
 def routes():
-    return json.loads(ROUTES.read_text()) if ROUTES.exists() else {}
+    entries = json.loads(ROUTES.read_text()) if ROUTES.exists() else {}
+    if not isinstance(entries, dict):
+        raise ValueError("Invalid Nexus routes.")
+    return entries
 
 def default():
     return subprocess.check_output(["xdg-mime", "query", "default", MIME],
                                    text=True, timeout=5).strip()
 
+def managed_prefix(record):
+    # data is usually the *game* prefix. The launcher and maintenance
+    # lock belong to the separate MO2 installation containing the exe.
+    exe = Path(record["exe"]).resolve()
+    for name in ("linux", "linux-rc6"):
+        prefix = BASE.parent/name
+        if exe != (prefix/"pfx/drive_c/MO2 Revamped/ModOrganizer.exe").resolve():
+            continue
+        # Original RC.6 has neither helper. Never bypass maintenance by
+        # falling back to an old Proton command on a partial upgrade.
+        if name == "linux" or any(os.path.lexists(prefix/file)
+                                  for file in ("launcher.py", "steam.py")):
+            return prefix
+    return None
+
 def installed(record):
-    if not record or not (Path(record["exe"]).is_file() and Path(record["proton"]).is_file()
-                          and (Path(record["data"])/"pfx/system.reg").is_file()):
+    if not record or not (Path(record["exe"]).is_file() and
+                          (Path(record["data"])/"pfx/system.reg").is_file() and
+                          (managed_prefix(record) or Path(record["proton"]).is_file())):
         return False
     root = record["root"]
     return not root.startswith("Z:/") or (Path(root[2:])/record["instance"]/"ModOrganizer.ini").is_file()
@@ -96,22 +115,35 @@ def register(source, force, domains, exe, instance, root, appid, game):
 
 def dispatch(url):
     m = LINK.fullmatch(url) if len(url) <= 8192 and url.isascii() else None
-    if not m or any(int(v) > 2147483647 for v in m.groups()[1:] if v):
+    if (not m or any(int(v) > 2147483647 for v in m.groups()[1:] if v)
+            or re.search(r"%(?![0-9a-fA-F]{2})", url)):
         raise ValueError("Invalid Nexus link.")
     route = routes().get(m[1].lower())
     if not route:
         raise ValueError("Open the corresponding MO2 instance and associate Nexus links.")
+    env = os.environ.copy()
+    for key in ("WINEPREFIX", "WINESERVER", "WINELOADER", "PROTON_LOG", "PROTON_LOG_DIR",
+                "MO2R_TICKET", "MO2R_INSTANCE", "MO2R_TARGET", "MO2R_GLOBAL_ROOT", "MO2R_NXM_ROOT"):
+        env.pop(key, None)
+    env["MO2R_NXM_URL"] = url
+    prefix = managed_prefix(route)
+    if prefix:
+        launcher = prefix/"launcher.py"
+        marker = prefix/".mo2-linux-rc6"
+        if (prefix.is_symlink() or marker.is_symlink() or not marker.is_file()
+                or launcher.is_symlink() or not launcher.is_file()):
+            raise ValueError("The registered MO2 installation needs repair.")
+        # The launcher checks the receipt under its shared lock, reads
+        # the selected instance again and locates the current Proton.
+        args = ["/usr/bin/python3", "-I", str(launcher), "--nxm"]
+        return os.execve(args[0], args, env)
     if not (Path(route["exe"]).is_file() and Path(route["proton"]).is_file()
             and (Path(route["data"])/"pfx/system.reg").is_file()):
         raise ValueError("The registered MO2 installation or prefix is missing.")
-    env = os.environ.copy()
-    for key in ("WINEPREFIX", "WINESERVER", "WINELOADER", "PROTON_LOG", "PROTON_LOG_DIR",
-                "MO2R_TICKET", "MO2R_INSTANCE", "MO2R_TARGET", "MO2R_GLOBAL_ROOT"):
-        env.pop(key, None)
     env.update(STEAM_COMPAT_CLIENT_INSTALL_PATH=route["steam"], STEAM_COMPAT_DATA_PATH=route["data"],
                STEAM_COMPAT_INSTALL_PATH=route["game"], SteamAppId=route["appid"],
                SteamGameId=route["appid"], STEAM_COMPAT_APP_ID=route["appid"],
-               MO2R_NXM_ROOT=route["root"], MO2R_NXM_URL=url, WINEDEBUG="-all")
+               MO2R_NXM_ROOT=route["root"], WINEDEBUG="-all")
     args = ["/usr/bin/python3", "-E", "-s", route["proton"], "run", route["exe"],
             "-i", route["instance"]]
     os.execve(args[0], args, env)

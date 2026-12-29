@@ -19,6 +19,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "../../revamped/safeinput.h"
 #include "moapplication.h"
+#include "../../revamped/wine/linuxedition.h"
 #include "../../revamped/wine/winefonts.h"
 #include <QAbstractButton>
 #include <QAbstractNativeEventFilter>
@@ -738,7 +739,8 @@ MOApplication::MOApplication(int& argc, char** argv) : QApplication(argc, argv)
 
   // the MO2 Revamped release, for the plugins (About, diagnostic report): the
   // file version they could read is the MO2 base's, 2.5.2
-  setProperty("revampedVersion", SelfUpdater::revampedVersionString());
+  setProperty("revampedVersion",
+              mo2r::wine::reportVersion(SelfUpdater::revampedVersionString()));
   // the commit it was built from, for the bug report
   setProperty("revampedBuild", QString::fromLatin1(GITID));
 
@@ -837,6 +839,11 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   }
   if (!m_instance) {
     writeStartupDiagnosticEvent("application.setup.no_instance_selected");
+    // Cancelling the first-run wizard is a normal desktop exit. A nonzero
+    // status here makes Proton report a failed launch after the user closes it.
+    if (!mo2r::wine::linuxVersion().isEmpty() && arguments().size() == 1) {
+      return mo2r::wine::instanceCancelled;
+    }
     return 1;
   }
   writeStartupDiagnosticEvent("application.setup.instance_selected");

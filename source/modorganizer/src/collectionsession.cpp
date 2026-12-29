@@ -29,6 +29,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStorageInfo>
+#include "../../revamped/wine/diskspace.h"
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -2618,16 +2619,18 @@ bool CollectionSession::confirmSpace()
       existing = up;
     }
     const QStorageInfo info(existing);
-    if (!info.isValid()) {
-      return;
-    }
+    const qint64 free = mo2r::wine::bytesAvailable(existing, info);
+    if (free < 0) return;
+    const QString root = info.rootPath().isEmpty() ? existing : info.rootPath();
     for (auto& n : needs) {
-      if (n.root == info.rootPath()) {
+      if (n.root == root) {
         n.bytes += bytes;
+        // A single Wine drive can expose more than one Linux filesystem.
+        n.free = std::min(n.free, free);
         return;
       }
     }
-    needs.append({info.rootPath(), info.bytesAvailable(), bytes});
+    needs.append({root, free, bytes});
   };
   add(downloads, toDownload);
   add(mods, toInstall);

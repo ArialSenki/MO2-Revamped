@@ -5,6 +5,7 @@
 #pragma once
 
 #include <QStorageInfo>
+#include "../../revamped/wine/diskspace.h"
 #include <QString>
 #include <QUrl>
 #include <QVariant>
@@ -52,8 +53,7 @@ public:
   // what is free in the drive of a folder that exists, -1 when not known
   virtual qint64 freeSpace(const QString& folder) const
   {
-    const QStorageInfo info(folder);
-    return info.isValid() ? info.bytesAvailable() : -1;
+    return mo2r::wine::bytesAvailable(folder);
   }
 
   // the waits of the queue (retries, timers, answers) are multiplied by this: the tests

@@ -1,4 +1,5 @@
 #include "updatenoticedialog.h"
+#include "../../revamped/wine/linuxedition.h"
 #include "fluenticons.h"
 #include "fluentpanels.h"
 #include "revampedversion.h"
@@ -228,10 +229,7 @@ QString plainTip(const QString& text)
 // "v1.1.0-beta.4" is shown as "1.1.0-beta.4"
 QString shownVersion(const QString& tag)
 {
-  if (tag.startsWith(QLatin1Char('v'), Qt::CaseInsensitive)) {
-    return tag.mid(1);
-  }
-  return tag;
+  return mo2r::wine::shownRelease(tag);
 }
 }  // namespace
 
@@ -407,12 +405,17 @@ QWidget* UpdateNoticeDialog::createDetailsCard(Settings& settings)
   notesLayout->setSpacing(4);
   rowsLayout->addWidget(m_notesBox, 1);
 
-  FluentPanels::addEditRow(
-      rows, DownloadGlyph, tr("How to update"),
-      tr("Download the setup from GitHub or Nexus, run it and choose Update MO2 "
-         "Revamped. Your instances, mods and settings stay, and nothing is "
-         "downloaded by itself."),
-      {});
+  const bool linuxPackage = !mo2r::wine::linuxVersion().isEmpty();
+  const QString instructions = linuxPackage
+      ? (m_locale.language() == QLocale::Spanish
+             ? QStringLiteral("Extrae el archivo .tar.gz de Linux, abre Instalar MO2 Revamped "
+                              "y elige Actualizar. Se conservan tus perfiles, mods y ajustes.")
+             : tr("Extract the Linux .tar.gz archive, open Instalar MO2 Revamped and "
+                  "choose Update. Your profiles, mods and settings are kept."))
+      : tr("Download the setup from GitHub or Nexus, run it and choose Update MO2 "
+           "Revamped. Your instances, mods and settings stay, and nothing is "
+           "downloaded by itself.");
+  FluentPanels::addEditRow(rows, DownloadGlyph, tr("How to update"), instructions, {});
   FluentPanels::addEditRow(rows, RingerGlyph, tr("Notices"),
                            tr("Turn them off, or pick which versions you hear "
                               "about, in Settings, General, Updates."),
@@ -433,6 +436,10 @@ QWidget* UpdateNoticeDialog::createDetailsCard(Settings& settings)
   nexus->setObjectName(QStringLiteral("updateNexusButton"));
   nexus->setAutoDefault(false);
   nexus->setToolTip(plainTip(nexusPageUrl()));
+  // Nexus lists multiple platforms together. GitHub links to this exact tag.
+  if (linuxPackage) {
+    nexus->hide();
+  }
 
   const QString newest = m_releases.front().tag;
   auto* skip =

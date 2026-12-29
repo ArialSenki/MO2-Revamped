@@ -3,6 +3,7 @@
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QStorageInfo>
+#include "../../revamped/wine/diskspace.h"
 #include <QVariant>
 #include <QMutex>
 #include <limits>
@@ -31,8 +32,7 @@ struct DownloadBudget
 
   static qint64 available(const QFile& file)
   {
-    const QStorageInfo disk(QFileInfo(file).absolutePath());
-    return disk.isValid() && disk.isReady() ? disk.bytesAvailable() : -1;
+    return mo2r::wine::bytesAvailable(QFileInfo(file).absolutePath());
   }
 
   static bool begin(QFile& file, QNetworkReply* reply, bool resume)

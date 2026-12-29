@@ -25,16 +25,17 @@ pestaña **Plugins**.
 **Faltan archivos que crea el juego o una herramienta.** Van a **Overwrite**;
 el resumen **Overwrite** lo abre. Muévelos a un mod para tenerlos aparte.
 
-**Las descargas de Nexus no llegan a MO2.** Conecta tu cuenta en Ajustes > Nexus
-y activa **Registrar MO2 para los enlaces de descarga de Nexus**. Solo un MO2
-puede recibir los enlaces.
+**Las descargas de Nexus no llegan a MO2.** Abre la instancia que quieras usar,
+conecta tu cuenta en **Ajustes → Nexus** y elige **Registrar MO2 para los enlaces
+de descarga de Nexus**. En [Linux](linux-wine-proton.md#pantalla-y-nexus),
+registra la instancia de cada juego con el mismo gestor de enlaces.
 
 **Nexus dice que se ha llegado al límite de solicitudes.** MO2 espera a que el
 límite se reinicie; las colecciones y las listas siguen donde se quedaron.
 
-**MO2 no se abre.** Solo puede haber un MO2 abierto a la vez, contando también
-el Mod Organizer 2 original: abrir otro trae al frente la ventana que ya está
-abierta. Cierra el otro primero.
+**MO2 no se abre.** En Windows, abrir una segunda copia trae al frente la ventana
+que ya está abierta. Cierra primero esa copia, aunque sea el Mod Organizer 2
+original. En Linux, [comprueba la instalación y Proton](linux-wine-proton.md#comprobar-la-instalación).
 
 **Un plugin cierra MO2 al arrancar.** El siguiente inicio ofrece saltarlo o
 ponerlo en la lista negra. Ajustes > Plugins > **Lista negra de plugins** lista
@@ -95,8 +96,8 @@ error.
 
 Abre una [incidencia en GitHub](https://github.com/ArialSenki/MO2-Revamped/issues/new/choose).
 Indica la versión de Revamped, el tipo de instalación, el juego, su versión
-y edición, tu versión de Windows,
-los pasos para reproducir el problema, qué esperabas y qué ocurrió.
+y edición. Añade tu versión de Windows o tu distribución de Linux y la versión
+de Proton. Describe los pasos, qué esperabas y qué ocurrió.
 
 Revisa la vista previa y cada archivo antes de compartirlo. Retira las
 rutas personales, los datos de cuenta, las claves y los enlaces privados.
@@ -113,9 +114,10 @@ volcados de memoria, que pueden contener datos personales.
 | Diagnósticos de inicio y de memoria | `<carpeta de MO2>\logs`, o `%TEMP%` |
 | Ajustes de la instancia | `<instancia>\ModOrganizer.ini` |
 | Ajustes del propio MO2 | `%LOCALAPPDATA%\MO2 Revamped\MO2-Revamped-Global.ini` |
-| Registros del instalador | `%ProgramFiles%\MO2 Revamped Setup\Installer Logs`, o `%TEMP%\MO2 Revamped\Installer Logs` |
+| Registros del instalador de Windows | `%ProgramFiles%\MO2 Revamped Setup\Installer Logs`, o `%TEMP%\MO2 Revamped\Installer Logs` |
 
-En Windows, los diagnósticos detallados de inicio están desactivados de forma
-predeterminada; define la variable de entorno `MO2_REVAMPED_DIAGNOSTICS=1`
-antes de iniciar MO2 para activarlos. [DIAGNOSTICS.md](../../DIAGNOSTICS.md)
-(en inglés) tiene los detalles.
+En [Linux](linux-wine-proton.md#comprobar-la-instalación), el instalador guarda
+`install.log` en la carpeta de instalación. Con Proton, los diagnósticos de
+inicio están activos por defecto. En Windows, define `MO2_REVAMPED_DIAGNOSTICS=1`
+antes de abrir MO2 para activarlos. Consulta [DIAGNOSTICS.md](../../DIAGNOSTICS.md)
+(en inglés) para más detalles.

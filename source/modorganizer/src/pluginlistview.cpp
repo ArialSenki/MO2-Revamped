@@ -1,4 +1,5 @@
 #include "pluginlistview.h"
+#include "../../revamped/wine/qtstartup.h"
 
 #include <QMimeData>
 #include <QScrollBar>
@@ -194,7 +195,10 @@ void PluginListView::queueFit()
 void PluginListView::fitColumnsToWidth()
 {
   QHeaderView* h = header();
-  if (h == nullptr || h->count() < 2 || h->sectionResizeMode(0) != QHeaderView::Stretch) {
+  const bool wine = mo2r::wine::nativeWine();
+  if (h == nullptr || h->count() < 2 ||
+      (h->sectionResizeMode(0) != QHeaderView::Stretch &&
+       !(wine && h->sectionResizeMode(0) == QHeaderView::Fixed))) {
     return;
   }
 
@@ -211,15 +215,31 @@ void PluginListView::fitColumnsToWidth()
 
   const int available = viewport()->width();
   // the names need room for most plugin names, not the whole list
-  const int nameWanted = std::max(160, available * 45 / 100);
+  const int nameWanted = std::max(wine ? 176 : 160, available * (wine ? 40 : 45) / 100);
+  // Qt's sectionSizeHint can exclude the QSS insets and the active sort
+  // indicator. Reserve both before giving the remaining space to filenames.
+  const auto minimum = [h, wine](int column) {
+    if (!wine) return 72;
+    const auto text = h->model()->headerData(column, Qt::Horizontal).toString();
+    QFont font = h->font();
+    font.setWeight(QFont::DemiBold);
+    const int arrow = h->isSortIndicatorShown() && h->sortIndicatorSection() == column ? 16 : 0;
+    return std::clamp(QFontMetrics(font).horizontalAdvance(text) + 24 + arrow, 68, 112);
+  };
   int others           = 0;
   for (int i = 1; i < h->count(); ++i) {
     if (!h->isSectionHidden(i)) {
+      if (wine && h->sectionSize(i) < minimum(i)) {
+        h->resizeSection(i, minimum(i));
+      }
       others += h->sectionSize(i);
     }
   }
   int missing = nameWanted - (available - others);
   if (missing <= 0) {
+    if (wine && h->sectionResizeMode(0) == QHeaderView::Fixed) {
+      h->setSectionResizeMode(0, QHeaderView::Stretch);
+    }
     return;
   }
 
@@ -228,7 +248,8 @@ void PluginListView::fitColumnsToWidth()
     if (h->isSectionHidden(i)) {
       continue;
     }
-    const int least = std::max(h->sectionSizeHint(i), sizeHintForColumn(i)) + 8;
+    const int content = std::max(h->sectionSizeHint(i), sizeHintForColumn(i)) + 8;
+    const int least = wine ? std::max(minimum(i), content) : content;
     const int spare = h->sectionSize(i) - least;
     if (spare > 0) {
       const int give = std::min(spare, missing);
@@ -244,10 +265,23 @@ void PluginListView::fitColumnsToWidth()
       continue;
     }
     const int give =
-        std::min(h->sectionSize(i) - std::max(72, sizeHintForColumn(i) + 8), missing);
+        std::min(h->sectionSize(i) - std::max(minimum(i), sizeHintForColumn(i) + 8), missing);
     if (give > 0) {
       h->resizeSection(i, h->sectionSize(i) - give);
       missing -= give;
+    }
+  }
+
+  if (wine && !h->isSectionHidden(0)) {
+    // Stretch ignores the requested width once the pane is very narrow.
+    // Keep the switch and filename legible, with horizontal scrolling for
+    // the metadata instead of hiding any of the user's chosen columns.
+    constexpr int minName = 176;
+    const auto mode = nameWanted - missing < minName ? QHeaderView::Fixed
+                                                      : QHeaderView::Stretch;
+    if (h->sectionResizeMode(0) != mode) h->setSectionResizeMode(0, mode);
+    if (mode == QHeaderView::Fixed && h->sectionSize(0) != minName) {
+      h->resizeSection(0, minName);
     }
   }
 }
@@ -351,6 +385,11 @@ void PluginListView::setup(OrganizerCore& core, MainWindow* mw, Ui::MainWindow* 
   setItemDelegate(new PluginRowDelegate(this));
   // a restored layout or a column the user widened: the name keeps its room
   connect(header(), &QHeaderView::sectionResized, this, [this] { queueFit(); });
+  if (mo2r::wine::nativeWine()) {
+    setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    connect(header(), &QHeaderView::sortIndicatorChanged, this, [this] { queueFit(); });
+  }
   setItemDelegateForColumn(PluginList::COL_FLAGS, new GenericIconDelegate(this));
 
   // counter

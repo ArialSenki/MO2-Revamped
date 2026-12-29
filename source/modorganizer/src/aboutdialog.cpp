@@ -181,6 +181,9 @@ void AboutDialog::buildFluentLayout(const QString& applicationName, const QStrin
   name->setWordWrap(true);
   auto* caption = new QLabel(tr("Version %1").arg(version), card);
   caption->setObjectName(QStringLiteral("instanceDetailCaption"));
+  if (mo2r::wine::nativeWine()) {
+    caption->setWordWrap(true);
+  }
   cardLayout->addWidget(name);
   cardLayout->addWidget(caption);
   FluentNavigation::setNavigationHeader(ui->tabWidget, card);

@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "pluginlist.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "pluginorder.h"
 #include "scopeguard.h"
 #include "shared/directoryentry.h"
@@ -2039,7 +2040,18 @@ QVariant PluginList::headerData(int section, Qt::Orientation orientation,
 {
   if (orientation == Qt::Horizontal) {
     if (role == Qt::DisplayRole) {
-      return getColumnName(section);
+      const QString title = getColumnName(section);
+      if (mo2r::wine::nativeWine()) {
+        // On compact desktops these captions share a pane with the name,
+        // switch and sort arrow. Keep the column chooser and tooltips intact.
+        if (section == COL_MODINDEX && title == QStringLiteral("\u00cdndice del mod")) {
+          return QStringLiteral("\u00cdndice");
+        }
+        if (section == COL_FLAGS && title == QStringLiteral("Indicadores")) {
+          return QCoreApplication::translate("ModList", "Status");
+        }
+      }
+      return title;
     } else if (role == Qt::ToolTipRole) {
       return getColumnToolTip(section);
     }

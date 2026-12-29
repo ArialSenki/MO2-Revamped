@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QStorageInfo>
+#include "../../revamped/wine/diskspace.h"
 #include <QTemporaryFile>
 
 #include <log.h>
@@ -451,9 +452,8 @@ int extractionPercent(uint64_t current, uint64_t total)
 
 bool diskFull(const QString& path, qint64 neededFree)
 {
-  const QStorageInfo storage(path);
-  return storage.isValid() && storage.bytesAvailable() >= 0 &&
-         storage.bytesAvailable() < neededFree;
+  const qint64 available = mo2r::wine::bytesAvailable(path);
+  return available >= 0 && available < neededFree;
 }
 
 ExtractVerdict extractVerdict(bool extracted, const QString& errorMessage,

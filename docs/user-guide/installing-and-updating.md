@@ -1,6 +1,6 @@
 # Installing and updating MO2 Revamped on Windows
 
-[Leer en español](es/instalar-y-actualizar.md) · [Instances](instances.md)
+[Leer en español](es/instalar-y-actualizar.md) · [Instances](instances.md) · [Linux installer](linux-wine-proton.md)
 
 Use Windows 10 version 1809 or later, or Windows 11, on x64. Windows asks for
 administrator permission when you install, update or uninstall. Start MO2

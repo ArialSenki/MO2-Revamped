@@ -24,16 +24,17 @@ tab.
 **Files the game or a tool creates are missing.** They go to **Overwrite**;
 the **Overwrite** tile opens it. Move them into a mod to keep them apart.
 
-**Downloads from Nexus don't reach MO2.** Connect your account in Settings >
-Nexus and turn on **Register MO2 for Nexus download links**. Only one MO2 can
-receive the links.
+**Downloads from Nexus don't reach MO2.** Open the desired instance, connect
+your account in **Settings → Nexus** and choose **Register MO2 for Nexus
+download links**. On [Linux](linux-wine-proton.md#display-and-nexus), register
+each game's instance with the same desktop handler.
 
 **Nexus says the request limit is reached.** MO2 waits for the limit to reset;
 collections and lists continue where they stopped.
 
-**MO2 doesn't open.** Only one MO2 runs at a time, also counting the original
-Mod Organizer 2: starting a second one brings the open window to the front.
-Close the other one first.
+**MO2 doesn't open.** On Windows, starting a second copy brings the open
+window to the front. Close that copy first, including the original Mod Organizer 2.
+On Linux, [check the installation and Proton](linux-wine-proton.md#check-the-installation).
 
 **A plugin crashes MO2 at start.** The next start offers to skip or blacklist
 it. Settings > Plugins > **Plugin blacklist** lists the blacklisted ones.
@@ -92,8 +93,8 @@ themselves.
 
 Open a [GitHub issue](https://github.com/ArialSenki/MO2-Revamped/issues/new/choose).
 Include your Revamped version, installation type, game version and edition,
-Windows version, steps to
-reproduce the problem, expected result and what actually happened.
+and your Windows version or Linux distribution and Proton version. Describe
+the steps, what you expected and what actually happened.
 
 Check the preview and every file before sharing anything. Remove personal
 paths, account details, keys and private links. If you are unsure, share a
@@ -110,8 +111,10 @@ private data from the program's memory.
 | Startup and memory diagnostics | `<MO2 folder>\logs`, or `%TEMP%` |
 | Instance settings | `<instance>\ModOrganizer.ini` |
 | MO2's own settings | `%LOCALAPPDATA%\MO2 Revamped\MO2-Revamped-Global.ini` |
-| Setup logs | `%ProgramFiles%\MO2 Revamped Setup\Installer Logs`, or `%TEMP%\MO2 Revamped\Installer Logs` |
+| Windows setup logs | `%ProgramFiles%\MO2 Revamped Setup\Installer Logs`, or `%TEMP%\MO2 Revamped\Installer Logs` |
 
-Detailed startup diagnostics are off on Windows by default; set the environment
-variable `MO2_REVAMPED_DIAGNOSTICS=1` before starting MO2 to turn them on.
+On [Linux](linux-wine-proton.md#check-the-installation), the installer writes
+`install.log` in the installation folder. Startup diagnostics are on by default
+under Proton. On Windows, set `MO2_REVAMPED_DIAGNOSTICS=1` before starting MO2
+to enable detailed startup diagnostics.
 [DIAGNOSTICS.md](../DIAGNOSTICS.md) has the details.

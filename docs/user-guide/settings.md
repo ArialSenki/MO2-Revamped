@@ -25,8 +25,8 @@ Options that don't apply to the current game are hidden.
 - **Download list:** **Show meta information**, **Compact list** and **Hide
   downloads after installation**.
 - **Updates:** **Tell me when a new MO2 Revamped version is out** and
-  **Versions to hear about**. See
-  [the update notice](installing-and-updating.md#the-update-notice).
+  **Versions to hear about**. See the [Windows update notice](installing-and-updating.md#the-update-notice)
+  or [Linux updates](linux-wine-proton.md#update-and-roll-back).
 - **Profile defaults:** **Local INIs**, **Local saves** and **Automatic archive
   invalidation** for new profiles.
 - **Windows and dialogs:** **Always center dialogs**, **Ask before switching

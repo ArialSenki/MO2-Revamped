@@ -20,7 +20,21 @@ STUB
 "$qt/moc" "$src/usertheme.h" -o "$tmp/moc.cpp"
 "${CXX:-c++}" -std=c++20 -fPIC -I"$tmp" "$src/usertheme.cpp" "$tmp/moc.cpp" \
     source/revamped/tests/qt/wine_ui_test.cpp "${flags[@]}" -o "$tmp/check"
-"$tmp/check" source/revamped/themes/stylesheets
+"$tmp/check" source/revamped/themes/stylesheets "$@"
+"${CXX:-c++}" -std=c++20 -fPIC source/revamped/tests/qt/linuxedition_test.cpp \
+    "${flags[@]}" -o "$tmp/edition"
+"$tmp/edition"
+# Optional mount test. Create a 256 MiB filesystem inside the test namespace.
+if [[ -n ${MO2_TEST_LARGE_DIRECTORY:-} ]]; then
+    read -r -a network <<<"$(pkg-config --cflags --libs Qt6Network)"
+    "${CXX:-c++}" -std=c++20 -fPIC source/revamped/tests/qt/diskspace_test.cpp \
+        "${network[@]}" -o "$tmp/space"
+    large=$(mktemp -d "$MO2_TEST_LARGE_DIRECTORY/mo2-space.XXXXXXXX")
+    trap 'rm -rf -- "$tmp" "$large"' EXIT
+    mkdir "$tmp/small"
+    bwrap --ro-bind / / --bind "$large" "$large" --size 268435456 --tmpfs "$tmp/small" \
+        -- "$tmp/space" "$large" "$tmp/small"
+fi
 "$qt/rcc" "$installer/resources.qrc" -o "$tmp/res.cpp"
 "${CXX:-c++}" -std=c++17 -fPIC "$installer/main.cpp" "$tmp/res.cpp" \
     "${flags[@]}" -o "$tmp/setup"

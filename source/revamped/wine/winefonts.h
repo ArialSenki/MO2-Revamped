@@ -6,6 +6,9 @@
 
 #include "winegaps.h"
 #include "qtstartup.h"
+#include "typography.h"
+
+#include <QCoreApplication>
 
 #include <QFont>
 #include <QFontDatabase>
@@ -50,9 +53,13 @@ inline QString sansFamily()
       return QString();
     }
 
-    // Use real Segoe UI above when available, otherwise prefer the system
-    // sans face on Linux before falling back to Wine's bundled fonts.
-    QString chosen = nativeWine() ? notoSans() : QString();
+    // The Linux package supplies Inter. Other Wine installations can use
+    // a system font even if Z: is unavailable.
+    QString chosen;
+    if (nativeWine()) {
+      chosen = loadInter(QDir(QCoreApplication::applicationDirPath()));
+      if (chosen.isEmpty()) chosen = notoSans();
+    }
     for (const QString& candidate :
          {QStringLiteral("Tahoma"), QStringLiteral("Arial"),
           QStringLiteral("Liberation Sans"), QStringLiteral("DejaVu Sans"),

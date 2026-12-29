@@ -23,8 +23,9 @@ propio MO2, como el tema y el idioma, están en `MO2-Revamped-Global.ini`, en
 Las instancias globales están en `%LOCALAPPDATA%\MO2 Revamped\Instances`. MO2
 Revamped nunca lee la carpeta de instancias globales del MO2 original
 (`%LOCALAPPDATA%\ModOrganizer`), así que ninguno cambia las instancias del
-otro. Para traer una configuración del MO2 original, usa **Copiar datos** en el
-instalador (ver [Instalar y actualizar](instalar-y-actualizar.md#copiar-datos)).
+otro. En Windows, usa [Copiar datos](instalar-y-actualizar.md#copiar-datos) para
+traer una configuración del MO2 original. El [instalador de Linux](linux-wine-proton.md)
+mantiene las demás instalaciones separadas y no importa sus datos.
 
 Cuando el propio MO2 Revamped está instalado como copia portable, sus
 instancias globales van a `<carpeta de MO2>\GlobalInstances`.

@@ -2146,7 +2146,7 @@ bool NexusSettings::registerAsNXMHandler(bool force, QWidget* parent)
             instance->commandLineIdentifier(),
             instance->isPortable() ? QString() : manager.globalInstancesRootPath(),
             game->steamAPPId(), game->gameDirectory().absolutePath(), force, error)) {
-      log::info("Linux Nexus route saved for {}", game->gameNexusName());
+      log::debug("Linux Nexus route saved for {}", game->gameNexusName());
       return true;
     }
     log::warn("Could not register Linux Nexus route for {}: {}", game->gameNexusName(), error);

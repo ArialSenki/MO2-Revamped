@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "selfupdater.h"
+#include "../../revamped/wine/linuxedition.h"
 
 #include "bbcode.h"
 #include "downloadmanager.h"
@@ -93,7 +94,8 @@ SelfUpdater::SelfUpdater(NexusInterface* nexusInterface)
     : m_Parent(nullptr), m_Interface(nexusInterface)
 {
   m_MOVersion       = createVersionInfo();
-  m_RevampedVersion = parseRevampedVersion(revampedVersionString());
+  m_RevampedVersion =
+      parseRevampedVersion(mo2r::wine::packageVersion(revampedVersionString()));
 }
 
 SelfUpdater::~SelfUpdater() {}
@@ -131,7 +133,7 @@ SelfUpdater::UpdateChannel SelfUpdater::channelOf(const QString& tag, bool prere
 
 SelfUpdater::UpdateChannel SelfUpdater::buildChannel()
 {
-  return channelOf(revampedVersionString());
+  return channelOf(mo2r::wine::packageVersion(revampedVersionString()));
 }
 
 void SelfUpdater::testForUpdate(const Settings& settings)
@@ -315,19 +317,21 @@ void SelfUpdater::onReleases(const QJsonArray& releases)
   // (1.1.0-dev.1 counts as an alpha), but it carries all of that beta: a beta
   // or a release is newer for it only when it came out after it. A dev build
   // that was never published (a local one) is offered dev builds only
+  const bool linuxPackage = !mo2r::wine::linuxVersion().isEmpty();
   const bool devBuild = buildChannel() == UpdateChannel::Dev;
   QDateTime ownPublished;
   if (devBuild) {
+    const auto installed = mo2r::wine::packageVersion(revampedVersionString());
     for (const QJsonValue& releaseVal : releases) {
       const QJsonObject release = releaseVal.toObject();
       if (release["draft"].toBool()) {
         continue;
       }
-      QString tag = release["tag_name"].toString();
+      QString tag = mo2r::wine::comparableTag(release["tag_name"].toString(), linuxPackage);
       if (tag.startsWith(u'v') || tag.startsWith(u'V')) {
         tag = tag.mid(1);
       }
-      if (tag.compare(revampedVersionString(), Qt::CaseInsensitive) == 0) {
+      if (tag.compare(installed, Qt::CaseInsensitive) == 0) {
         ownPublished =
             QDateTime::fromString(release["published_at"].toString(), Qt::ISODate);
         break;
@@ -343,7 +347,11 @@ void SelfUpdater::onReleases(const QJsonArray& releases)
 
     ReleaseInfo info;
     info.tag        = release["tag_name"].toString();
-    info.version    = parseRevampedVersion(info.tag);
+    const auto tag  = mo2r::wine::comparableTag(info.tag, linuxPackage);
+    if (tag.isEmpty()) {
+      continue;
+    }
+    info.version    = parseRevampedVersion(tag);
     info.name       = release["name"].toString();
     info.notes      = release["body"].toString();
     info.url        = release["html_url"].toString();

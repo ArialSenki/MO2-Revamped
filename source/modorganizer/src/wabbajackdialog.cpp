@@ -45,6 +45,7 @@
 #include <QScrollArea>
 #include <QStandardPaths>
 #include <QStorageInfo>
+#include "../../revamped/wine/diskspace.h"
 #include <QTimer>
 #include <QTreeWidget>
 #include <QUrl>
@@ -1620,14 +1621,15 @@ void WabbajackDialog::startInstall()
       existing = QFileInfo(existing).absolutePath();
     }
     const QStorageInfo storage(existing);
+    const qint64 free = mo2r::wine::bytesAvailable(existing, storage);
     // an install going on in its folder has most of its files there already:
     // only the room for the temporary ones is asked for
     const bool goingOn = QFileInfo::exists(installStateFolder(f));
     const qint64 room  = goingOn ? needed - m_list->installSize : needed;
-    if (storage.isValid() && storage.bytesAvailable() < room) {
+    if ((storage.isValid() || free >= 0) && free < room) {
       return tr("Not enough free space there: the list takes about %1 and the drive has %2.")
           .arg(localizedByteSize(room))
-          .arg(localizedByteSize(storage.bytesAvailable()));
+          .arg(localizedByteSize(free));
     }
     return {};
   };

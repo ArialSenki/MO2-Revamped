@@ -13,8 +13,10 @@ still applies.
 
 ## Pages
 
-- [Installing and updating](installing-and-updating.md): the setup, updates,
-  restoring, copying data, uninstalling and the update notice.
+- [Install and update on Windows](installing-and-updating.md), including
+  restoring a backup, copying data and uninstalling.
+- [Install and update on Linux with Proton](linux-wine-proton.md), including
+  Steam libraries, game prefixes and recovery.
 - [Instances](instances.md): global, portable and isolated instances, and
   linked Nolvus instances.
 - [Games](games.md): what MO2 Revamped does for Cyberpunk 2077, Baldur's
@@ -23,7 +25,6 @@ still applies.
 - [Nexus collections and Wabbajack lists](collections-and-wabbajack.md).
 - [Settings](settings.md): every page, including Appearance, the animation
   levels, Qt Quick, OLED Black and plugins.
-- [Linux, Wine and Proton](linux-wine-proton.md).
 - [Troubleshooting and bug reports](troubleshooting.md).
 
 ## First steps

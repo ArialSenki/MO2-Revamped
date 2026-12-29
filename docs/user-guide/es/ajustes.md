@@ -26,8 +26,9 @@ Las opciones que no sirven para el juego actual no se muestran.
 - **Lista de descargas:** mostrar la información de Nexus, lista compacta y
   ocultar las descargas ya instaladas.
 - **Actualizaciones:** **Avisarme cuando salga una nueva versión de MO2
-  Revamped** y **Versiones de las que avisar**. Ver
-  [el aviso de versión nueva](instalar-y-actualizar.md#el-aviso-de-versión-nueva).
+  Revamped** y **Versiones de las que avisar**. Consulta el
+  [aviso de Windows](instalar-y-actualizar.md#el-aviso-de-versión-nueva) o las
+  [actualizaciones de Linux](linux-wine-proton.md#actualizar-y-volver-atrás).
 - **Valores predeterminados del perfil:** INI locales, **Guardados locales** e
   **Invalidación automática de archivos** para los perfiles nuevos.
 - **Ventanas y diálogos:** centrar siempre los diálogos, **Preguntar antes de

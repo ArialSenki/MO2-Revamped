@@ -56,6 +56,7 @@ volatile LONG g_startupDiagnosticWriteLock                = 0;
 volatile LONG g_memoryDiagnosticHandlersInstalled         = 0;
 volatile LONG g_memoryFirstChanceCount                     = 0;
 volatile LONG g_revampedDiagnosticsEnabled                 = 0;
+volatile LONG g_flushStartupEvents                         = 1;
 PVOID volatile g_currentStartupPhase = const_cast<char*>("process.start");
 
 bool diagnosticsEnabled() noexcept
@@ -75,6 +76,10 @@ void configureDiagnosticsFromEnvironment() noexcept
   // next to ModOrganizer.exe (or in %TEMP%) then says how far it got
   if (!enabled && !(length == 1 && value[0] == L'0') && env::runningUnderWine()) {
     enabled = true;
+    // Automatic Wine diagnostics are breadcrumbs, not a transaction. A
+    // synchronous flush at every phase can stall a Proton prefix hand-off
+    // behind unrelated I/O. Explicit diagnostics and crash records still sync.
+    InterlockedExchange(&g_flushStartupEvents, 0);
   }
   InterlockedExchange(&g_revampedDiagnosticsEnabled, enabled ? 1 : 0);
 }
@@ -547,7 +552,9 @@ void writeStartupDiagnosticEvent(const char* event) noexcept
   if (file != INVALID_HANDLE_VALUE) {
     DWORD written = 0;
     WriteFile(file, line, static_cast<DWORD>(length), &written, nullptr);
-    FlushFileBuffers(file);
+    if (InterlockedCompareExchange(&g_flushStartupEvents, 0, 0) != 0) {
+      FlushFileBuffers(file);
+    }
     CloseHandle(file);
   }
 
@@ -712,6 +719,7 @@ int run(int argc, char* argv[])
   // MO2 Revamped: under Wine, a sans-serif face in place of Segoe UI (Proton's
   // prefix draws "Segoe UI" as Times New Roman); see revamped/wine/winefonts.h
   if (const QString font = mo2r::wine::sansFamily(); !font.isEmpty()) {
+    QApplication::setFont(mo2r::wine::textFont(QApplication::font(), font));
     log::debug("under Wine: '{}' in place of Segoe UI", font);  // cov-exclude: only Wine lacks Segoe UI
   }
 
@@ -829,7 +837,8 @@ int run(int argc, char* argv[])
         writeStartupDiagnosticEvent("application.setup.begin");
         const auto r = app.setup(multiProcess, pick);
         writeStartupDiagnosticEvent("application.setup.returned");
-        if (r == mo2r::wine::prefixTransferred) return 0;
+        if (r == mo2r::wine::prefixTransferred || r == mo2r::wine::instanceCancelled)
+          return 0;
         pick         = false;
 
         if (r == RestartExitCode && !RestartExecutable().isEmpty()) {

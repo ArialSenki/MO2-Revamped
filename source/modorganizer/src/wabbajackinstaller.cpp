@@ -19,6 +19,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QStorageInfo>
+#include "../../revamped/wine/diskspace.h"
 
 #include <omp.h>
 
@@ -54,8 +55,7 @@ qint64 freeSpaceOf(const QString& folder)
   if (g_freeSpace) {
     return g_freeSpace(folder);
   }
-  const QStorageInfo storage(folder);
-  return storage.isValid() ? storage.bytesAvailable() : -1;
+  return mo2r::wine::bytesAvailable(folder);
 }
 
 QString tr(const char* text, const char* disambiguation = nullptr, int n = -1)

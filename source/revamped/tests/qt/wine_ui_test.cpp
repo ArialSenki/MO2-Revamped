@@ -1,5 +1,7 @@
 // Standalone Qt test. No Steam prefix, games or user configuration needed.
 #include "../../wine/qtstartup.h"
+#include "../../wine/typography.h"
+#include <QFontInfo>
 #include "../../../modorganizer/src/usertheme.h"
 #include <QApplication>
 #include <QDir>
@@ -16,7 +18,7 @@
 int main(int argc, char** argv)
 {
   using namespace mo2r::wine;
-  CHECK(argc == 2);
+  CHECK(argc == 2 || argc == 3);
   qunsetenv("QT_QPA_PLATFORM");
   qunsetenv("QT_SCALE_FACTOR");
   CHECK(defaultScale(false) == 100 && defaultScale(true) == 110);
@@ -55,6 +57,21 @@ int main(int argc, char** argv)
   CHECK(font.isEmpty() || QFontDatabase::hasFamily(font));
   const QDir root(QDir(QString::fromLocal8Bit(argv[1])).absolutePath());
   QTemporaryDir other;
+  CHECK(other.isValid() && loadInter(QDir(other.path())).isEmpty());
+  if (argc == 3) {
+    const auto face = loadInter(QDir(QString::fromLocal8Bit(argv[2])));
+    CHECK(face == QStringLiteral("Inter"));
+    auto ui = textFont(app.font(), face);
+    ui.setPixelSize(13);
+    CHECK(ui.hintingPreference() == QFont::PreferVerticalHinting);
+    CHECK((ui.styleStrategy() & QFont::PreferAntialias) != 0);
+    for (auto weight : {QFont::Normal, QFont::Medium, QFont::DemiBold, QFont::Bold}) {
+      ui.setWeight(weight);
+      CHECK(QFontInfo(ui).family() == face && QFontInfo(ui).weight() == weight);
+      for (auto c : QString::fromUtf8("Español · ¿ÁÉÍÓÚü?"))
+        CHECK(QFontMetrics(ui).inFont(c));
+    }
+  }
   const auto previous = QDir::currentPath();
   CHECK(other.isValid() && QDir::setCurrent(other.path()));
   const auto sheets = root.entryList({"*.qss"}, QDir::Files);
