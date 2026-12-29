@@ -940,6 +940,54 @@ void importing()
   CHECK(q.driver.texts.isEmpty() && q.shape() == "Armour Potions Swords Weapons");
 }
 
+void interfaceMappings()
+{
+  const auto refresh = [](Rig& r) {
+    r.dialog->setNexusRequest(3);
+    r.dialog->nxmGameInfoAvailable("skyrimse", {}, answer({{"User Interface", 42}}), 3);
+    r.settle();
+  };
+
+  Rig r;
+  kit::write(datPath(), "17|UI|0\n18|HUD|0\n");
+  kit::write(mapPath(), "-1|User Interface|42\n");
+  r.factory.loadCategories();
+  r.open();
+  CHECK(r.mappingsOf("UI").isEmpty());
+  refresh(r);
+  CHECK(r.mappingsOf("UI") == QStringList({"42"}));
+  r.driver.imports = {"merge"};
+  r.press("Import…");
+  CHECK(!r.item("User Interface") && r.mappingsOf("UI") == QStringList({"42"}));
+  r.ok();
+  CHECK(lines(mapPath()) == QStringList({"17|User Interface|42"}));
+
+  // Import from an older saved list, even without a fresh Nexus reply.
+  Rig old;
+  kit::write(datPath(), "71|UI|0\n");
+  kit::write(mapPath(), "-1|User Interface|42\n");
+  old.factory.loadCategories();
+  old.open();
+  old.driver.imports = {"merge"};
+  old.press("Import…");
+  CHECK(!old.item("User Interface") && old.mappingsOf("UI") == QStringList({"42"}));
+  old.menuAt("UI", "Remove Nexus mappings");
+  old.ok();
+  CHECK(lines(mapPath()) == QStringList({"-1|User Interface|42"}));
+
+  Rig custom;
+  kit::write(datPath(), "17|UI|0\n18|HUD|0\n19|User Interface|0\n");
+  kit::write(mapPath(), "18|User Interface|42\n");
+  custom.factory.loadCategories();
+  custom.open();
+  CHECK(custom.mappingsOf("HUD") == QStringList({"42"}));
+  refresh(custom);
+  CHECK(custom.mappingsOf("HUD") == QStringList({"42"}));
+  CHECK(custom.mappingsOf("UI").isEmpty() && custom.mappingsOf("User Interface").isEmpty());
+  custom.ok();
+  CHECK(lines(mapPath()) == QStringList({"18|User Interface|42"}));
+}
+
 // ---- saved data and a table that aren't as the window writes them
 
 // a game whose name the Nexus list may carry as its root category
@@ -1237,7 +1285,7 @@ int main(int argc, char** argv)
       {"mappings", mappings}, {"nexusAnswer", nexusAnswer}, {"importing", importing},
       {"oddFiles", oddFiles}, {"parentColumn", parentColumn}, {"brokenRows", brokenRows},
       {"oddRefresh", oddRefresh}, {"oddImport", oddImport}, {"staleCards", staleCards},
-      {"importWindow", importWindow}};
+      {"interfaceMappings", interfaceMappings}, {"importWindow", importWindow}};
   const QByteArray only = qgetenv("MO2R_CD_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {

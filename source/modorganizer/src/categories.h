@@ -20,10 +20,12 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef CATEGORIES_H
 #define CATEGORIES_H
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <functional>
 #include <map>
+#include <set>
 #include <vector>
 
 class CategoriesDialog;
@@ -133,7 +135,8 @@ public:
    **/
   void saveCategories();
 
-  void setNexusCategories(const std::vector<CategoryFactory::NexusCategory>& nexusCats);
+  void setNexusCategories(const std::vector<CategoryFactory::NexusCategory>& nexusCats,
+                          bool matchNames = true);
 
   /**
    * @brief identify invalid or game-root entries returned with Nexus categories
@@ -253,6 +256,18 @@ signals:
 
 private:
   explicit CategoryFactory();
+
+  // The dialog indexes rows, the factory indexes category IDs. A duplicate
+  // name on either side cannot be used to infer a mapping.
+  struct NexusNames
+  {
+    void addLocal(const QString& name, int target);
+    void addNexus(const QString& name);
+    int match(const QString& name) const;
+
+    QHash<QString, int> local;
+    QHash<QString, int> counts;
+  };
 
   void loadDefaultCategories();
 

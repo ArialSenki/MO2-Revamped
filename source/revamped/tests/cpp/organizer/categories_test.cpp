@@ -314,6 +314,58 @@ void refresh(CategoryFactory& cf)
   CHECK(cf.numCategories() == 1);
 }
 
+void interfaceMappings(CategoryFactory& cf)
+{
+  const auto localID = [&](int id) { return cf.getCategoryID(cf.resolveNexusID(id)); };
+  // Skyrim SE's User Interface, and a different numeric ID for the same
+  // name. Neither value has any relationship to MO2's local category ID.
+  data(nullptr);
+  cf.loadCategories();
+  CHECK(cf.resolveNexusID(42) == 0);
+  cf.setNexusCategories({Nexus("User Interface", 42)});
+  CHECK(localID(42) == 17);
+  cf.loadCategories();
+  CHECK(localID(42) == 17);
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat").contains("17|User Interface|42\n"));
+
+  data("91| ui |0\n", "");
+  cf.loadCategories();
+  cf.setNexusCategories({Nexus(" USER INTERFACE ", 704)});
+  CHECK(localID(704) == 91);
+
+  // Exact names come first, and a valid manual choice takes precedence.
+  const char* all = "17|UI|0\n78|User Interface|0\n91|HUD|0\n";
+  data(all, "");
+  cf.loadCategories();
+  cf.setNexusCategories({Nexus("User Interface", 42)});
+  CHECK(localID(42) == 78);
+  data(all, "91|User Interface|42\n");
+  cf.loadCategories();
+  cf.setNexusCategories({Nexus("User Interface", 42)});
+  cf.loadCategories();
+  CHECK(localID(42) == 91);
+
+  // Avoid guessing between namesakes on either side or taking a literal UI
+  // category from the same game.
+  data("47|UI|0\n62|ui|0\n", "");
+  cf.loadCategories();
+  cf.setNexusCategories({Nexus("User Interface", 42)});
+  CHECK(cf.resolveNexusID(42) == 0);
+  data("47|UI|0\n", "");
+  cf.loadCategories();
+  cf.setNexusCategories({Nexus("User Interface", 42), Nexus("User Interface", 43)});
+  CHECK(cf.resolveNexusID(42) == 0 && cf.resolveNexusID(43) == 0);
+  cf.setNexusCategories({Nexus("User Interface", 42), Nexus("UI", 43)});
+  CHECK(cf.resolveNexusID(42) == 0 && localID(43) == 47);
+
+  // A deliberately unlinked row stays unlinked through a save and reload.
+  data("17|UI|0\n", "");
+  cf.loadCategories();
+  cf.setNexusCategories({Nexus("User Interface", 42)}, false);
+  cf.loadCategories();
+  CHECK(cf.resolveNexusID(42) == 0);
+}
+
 void cycles(CategoryFactory& cf)
 {
   data("1|A||2\n2|B||1\n3|C||1\n", "");
@@ -482,6 +534,7 @@ int main(int argc, char** argv)
   loadFiles(cf);
   repairs(cf);
   refresh(cf);
+  interfaceMappings(cf);
   cycles(cf);
   gameRoots();
 

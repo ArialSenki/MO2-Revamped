@@ -306,9 +306,9 @@ void CategoriesDialog::commitChanges()
     }
   }
 
-  categories.setNexusCategories(nexusCats);
-
-  categories.saveCategories();
+  // The table already contains the user's choices, including removals and
+  // imports without linking. Do not infer more assignments while saving.
+  categories.setNexusCategories(nexusCats, false);
 
   // mods lose the categories that are gone; a lookup of their old IDs would throw
   for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
@@ -410,6 +410,7 @@ void CategoriesDialog::fillTable()
   // first character and whose ID is the second character's code point. Hide
   // that entry in the editor even if the startup migration could not repair it.
   QSet<int> staleLegacyIDs;
+  QSet<int> legacyTargets;
   for (const auto& entry : categories.m_NexusMap) {
     const CategoryFactory::NexusCategory& legacy = entry.second;
     const QString legacyName                   = legacy.name().trimmed();
@@ -437,6 +438,7 @@ void CategoriesDialog::fillTable()
     }
     if (matchingFullNames == 1) {
       staleLegacyIDs.insert(entry.first);
+      legacyTargets.insert(localCategoryID);
     }
   }
 
@@ -463,14 +465,12 @@ void CategoriesDialog::fillTable()
 
     ++displayedNexusCategories;
     const QString nameKey = nexusCat.second.name().trimmed().toCaseFolded();
-    int localCategoryID = -1;
-    if (!nameKey.isEmpty() && !ambiguousLocalNames.contains(nameKey) &&
-        localCategoryIDsByName.contains(nameKey)) {
-      // Prefer a unique full-name match. Besides filling missing assignments,
-      // this replaces legacy one-letter labels with the canonical Nexus name.
-      localCategoryID = localCategoryIDsByName.value(nameKey);
-    } else if (categories.categoryExists(nexusCat.second.categoryID())) {
-      localCategoryID = nexusCat.second.categoryID();
+    int localCategoryID = nexusCat.second.categoryID();
+    const int exact = localCategoryIDsByName.value(nameKey, -1);
+    // Opening the editor should only repair known truncated entries. An
+    // unlinked entry can be deliberate, just like a custom assignment.
+    if (!ambiguousLocalNames.contains(nameKey) && legacyTargets.contains(exact)) {
+      localCategoryID = exact;
     }
 
     const auto rowIt = tableRowsByCategoryID.constFind(localCategoryID);
@@ -662,6 +662,16 @@ void CategoriesDialog::nexusImport_clicked()
       }
     };
 
+    CategoryFactory::NexusNames nameIndex;
+    for (int row = 0; row < table->rowCount(); ++row) {
+      if (const auto* item = table->item(row, 1)) {
+        nameIndex.addLocal(item->text(), row);
+      }
+    }
+    for (int i = 0; i < list->count(); ++i) {
+      nameIndex.addNexus(list->item(i)->text());
+    }
+
     for (int i = 0; i < list->count(); ++i) {
       QString name = list->item(i)->data(Qt::DisplayRole).toString();
       int nexusID  = list->item(i)->data(Qt::UserRole).toInt();
@@ -675,14 +685,12 @@ void CategoriesDialog::nexusImport_clicked()
       nexusCatItem->setData(Qt::UserRole, nexusData);
       nexusCatItem->setFlags(nexusCatItem->flags() & ~Qt::ItemIsEditable);
 
-      int existingRow = -1;
-      for (int row = 0; row < table->rowCount(); ++row) {
-        const auto* existingName = table->item(row, 1);
-        if (existingName &&
-            existingName->text().compare(name, Qt::CaseInsensitive) == 0) {
-          existingRow = row;
-          break;
-        }
+      const QString key = name.trimmed().toCaseFolded();
+      const int existingRow = nameIndex.match(name);
+      if (existingRow < 0 && (nameIndex.local.contains(key) ||
+                              nameIndex.counts.value(key) != 1)) {
+        // Do not create another namesake when the match is ambiguous.
+        continue;
       }
 
       const int mappedRow = mappedRowForNexusID(nexusID);
@@ -816,8 +824,7 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
   const bool wasSorting     = table->isSortingEnabled();
   table->setSortingEnabled(false);
 
-  QHash<QString, int> localRows;
-  QSet<QString> ambiguousLocalNames;
+  CategoryFactory::NexusNames nameIndex;
   for (int row = 0; row < table->rowCount(); ++row) {
     const auto* idItem   = table->item(row, 0);
     const auto* nameItem = table->item(row, 1);
@@ -825,30 +832,19 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
       continue;
     }
 
-    const QString key = nameItem->text().trimmed().toCaseFolded();
-    if (key.isEmpty()) {
-      continue;
-    }
-    if (localRows.contains(key)) {
-      ambiguousLocalNames.insert(key);
-    } else {
-      localRows.insert(key, row);
-    }
-  }
-
-  QHash<QString, int> nexusNameCounts;
-  for (const auto& category : refreshedCategories) {
-    ++nexusNameCounts[category.name().trimmed().toCaseFolded()];
+    nameIndex.addLocal(nameItem->text(), row);
   }
 
   QSet<int> refreshedIDs;
   for (const auto& category : refreshedCategories) {
+    nameIndex.addNexus(category.name());
     refreshedIDs.insert(category.ID());
   }
 
   QHash<int, int> targetRows;
   int preservedAssignments = 0;
   int exactNameMappings    = 0;
+  QString alias;
   for (const auto& category : refreshedCategories) {
     const QString key = category.name().trimmed().toCaseFolded();
     int idMatchRow    = -1;
@@ -877,12 +873,12 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
         const QString name = mapping.at(0).toString().trimmed();
         if (idValid && nexusID == category.ID()) {
           idMatchRow = (localNameMatches || idMatchRow < 0) ? row : idMatchRow;
-        } else if (nexusNameCounts.value(key) == 1 &&
+        } else if (nameIndex.counts.value(key) == 1 &&
                    name.compare(category.name().trimmed(),
                                 Qt::CaseInsensitive) == 0) {
           nameMatchRow =
               (localNameMatches || nameMatchRow < 0) ? row : nameMatchRow;
-        } else if (nexusNameCounts.value(key) == 1 && localNameMatches &&
+        } else if (nameIndex.counts.value(key) == 1 && localNameMatches &&
                    name.size() == 1 &&
                    name.compare(category.name().left(1),
                                 Qt::CaseInsensitive) == 0) {
@@ -891,21 +887,10 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
       }
     }
 
-    // Prefer a unique exact local-name match over a saved Nexus ID. Older
-    // drag/drop mappings can contain a stale or truncated label while their ID
-    // still looks valid; trusting that ID first can keep the bad row assignment.
+    // Respect the selected row even if a different category has the same
+    // name as the Nexus entry. Use name matching only as a fallback.
     int targetRow = -1;
-    const bool hasUniqueLocalName =
-        !key.isEmpty() && nexusNameCounts.value(key) == 1 &&
-        !ambiguousLocalNames.contains(key) && localRows.contains(key);
-    if (hasUniqueLocalName) {
-      targetRow = localRows.value(key);
-      if (idMatchRow >= 0 || nameMatchRow >= 0 || shortMatchRow >= 0) {
-        ++preservedAssignments;
-      } else {
-        ++exactNameMappings;
-      }
-    } else if (idMatchRow >= 0) {
+    if (idMatchRow >= 0) {
       targetRow = idMatchRow;
       ++preservedAssignments;
     } else if (nameMatchRow >= 0) {
@@ -914,6 +899,16 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
     } else if (shortMatchRow >= 0) {
       targetRow = shortMatchRow;
       ++preservedAssignments;
+    } else {
+      targetRow = nameIndex.match(category.name());
+      if (targetRow >= 0) {
+        if (nameIndex.local.value(key, -1) == targetRow) {
+          ++exactNameMappings;
+        } else {
+          alias = QStringLiteral("  ·  %1 → %2")
+                      .arg(category.name().trimmed(), table->item(targetRow, 1)->text());
+        }
+      }
     }
 
     if (targetRow >= 0) {
@@ -943,7 +938,7 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
       bool belongsToRefreshedCategory = idValid && refreshedIDs.contains(nexusID);
       for (const auto& category : refreshedCategories) {
         const QString key = category.name().trimmed().toCaseFolded();
-        if (nexusNameCounts.value(key) != 1) {
+        if (nameIndex.counts.value(key) != 1) {
           continue;
         }
 
@@ -1020,7 +1015,7 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
       tr("Loaded %1 Nexus categories for %2. Kept %3 existing assignments and added %4 exact-name mappings.")
           .arg(QString::number(refreshedCategories.size()), gameDisplayName,
                QString::number(preservedAssignments),
-               QString::number(exactNameMappings)));
+               QString::number(exactNameMappings)) + alias);
 }
 
 void CategoriesDialog::nxmRequestFailed(QString, int, int, QVariant, int requestID,

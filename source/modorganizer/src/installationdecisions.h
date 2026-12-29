@@ -73,8 +73,9 @@ struct MetaValues
   int modID = 0;
   QString version;
   QString newestVersion;
-  int categoryID     = 0;
-  int fileCategoryID = 1;
+  int categoryID     = 0;  // user's local category
+  int nexusCategory  = 0;  // Nexus mod category, even if not yet mapped
+  int fileCategoryID = 1;  // file status (main, optional, etc.)
   QString installationFile;
   QString repository;
   bool merge = false;

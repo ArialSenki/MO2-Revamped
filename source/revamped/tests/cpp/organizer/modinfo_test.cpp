@@ -514,7 +514,11 @@ void saving()
   ModInfo::Ptr mod = only("Save", {{"modid", 5}, {"endorsed", 1}, {"tracked", true}});
   mod->setComments("c");
   mod->setNotes("n");
+  mod->setNexusCategory(42);
+  mod->setGameName("skyrimse");
+  CHECK(mod->getNexusCategory() == 42);
   mod->setGameName("Oblivion");
+  CHECK(mod->getNexusCategory() == 0);
   mod->setVersion(VersionInfo("2.1"));
   mod->setNewestVersion(VersionInfo("2.2"));
   mod->setNewestVersion(VersionInfo("2.2"));  // the same: nothing new
@@ -562,10 +566,13 @@ void saving()
   CHECK(mod->trackedState() == TrackedState::TRACKED_FALSE);
 
   // a new Nexus id forgets what Nexus said about the old one
+  mod->setNexusCategory(42);
   mod->setNexusID(5);
+  CHECK(mod->getNexusCategory() == 42);
   CHECK(mod->getNexusDescription() == "text");
   mod->addInstalledFile(77, 1);
   mod->setNexusID(50);
+  CHECK(mod->getNexusCategory() == 0);
   CHECK(mod->nexusId() == 50);
   CHECK(mod->getNexusDescription().isEmpty());
   CHECK(!mod->newestVersion().isValid());
@@ -814,7 +821,8 @@ void nexus()
 
   QSignalSpy updated(mod.data(), &ModInfo::modDetailsUpdated);
   const auto describe = [&](const QString& status) {
-    QVariantMap result{{"description", "from Nexus"}, {"updated_timestamp", 1000000}};
+    QVariantMap result{{"description", "from Nexus"}, {"updated_timestamp", 1000000},
+                       {"category_id", 42}};
     if (!status.isEmpty()) {
       result["endorsement"] = QVariantMap{{"endorse_status", status}};
     }
@@ -846,6 +854,8 @@ void nexus()
                                     QVariantMap{{"description", "from Nexus"},
                                                 {"updated_timestamp", 1000000}});
   CHECK(updated.count() == 7);
+  CHECK(mod->getNexusCategory() == 42);
+  CHECK(metaValue("Nexus", "nexusCategory").toInt() == 42);
   updated.removeLast();
   CHECK(updated.count() == 6);
   CHECK(updated.last().at(0).toBool());

@@ -286,6 +286,7 @@ public:
   QString comments() const { return m_comments; }
   int nexusId() const { return m_nexusId; }
   int getNexusCategory() const { return m_nexusCategory; }
+  void setNexusCategory(int id) { m_nexusCategory = id; }
   QDateTime creationTime() const { return m_created; }
   QUrl parseCustomURL() const { return m_url; }
   QColor color() const { return m_color; }

@@ -466,6 +466,12 @@ void ModInfoRegular::nxmDescriptionAvailable(QString, int modID, QVariant userDa
     return;
   }
   QVariantMap result = resultData.toMap();
+  // This is the mod's category, independent of the status of any download.
+  // Some partial responses omit it. Preserve an earlier valid value.
+  const int category = result.value("category_id").toInt();
+  if (category > 0) {
+    m_NexusCategory = category;
+  }
   setNexusDescription(result["description"].toString());
 
   if ((m_EndorsedState != EndorsedState::ENDORSED_NEVER) &&
@@ -645,6 +651,9 @@ void ModInfoRegular::setNotes(const QString& notes)
 
 void ModInfoRegular::setGameName(const QString& gameName)
 {
+  if (m_GameName.compare(gameName, Qt::CaseInsensitive) != 0) {
+    m_NexusCategory = 0;
+  }
   m_GameName        = gameName;
   m_MetaInfoChanged = true;
 }
@@ -660,6 +669,7 @@ void ModInfoRegular::setNexusID(int modID)
     m_IgnoredVersion  = VersionInfo();
     m_NexusDescription.clear();
     m_NexusFileStatus = 1;
+    m_NexusCategory   = 0;
     m_LastNexusUpdate = QDateTime();
     m_LastNexusQuery  = QDateTime();
     m_TrackedState    = TrackedState::TRACKED_FALSE;

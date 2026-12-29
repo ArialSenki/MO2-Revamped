@@ -3,6 +3,7 @@
 #include "modinfo.h"
 #include "ui_modinfodialog.h"
 #include <QSignalBlocker>
+#include <QTreeWidgetItemIterator>
 
 #include <algorithm>
 #include <vector>
@@ -35,6 +36,14 @@ void CategoriesTab::update()
   add(CategoryFactory::instance(), mod().getCategories(),
       ui->categories->invisibleRootItem(), 0);
 
+  // Auto-assignment and the context menu can select a child on its own.
+  // Expand after insertion, when Qt has attached the items to the tree.
+  for (QTreeWidgetItemIterator it(ui->categories, QTreeWidgetItemIterator::Checked);
+       *it; ++it) {
+    for (auto* parent = (*it)->parent(); parent; parent = parent->parent()) {
+      parent->setExpanded(true);
+    }
+  }
   updatePrimary();
 }
 
@@ -55,7 +64,9 @@ void CategoriesTab::add(const CategoryFactory& factory,
   // MO2 Revamped: from A to Z, not in the order of categories.dat
   std::vector<int> indices;
   for (int i = 0; i < static_cast<int>(factory.numCategories()); ++i) {
-    if (factory.getParentID(i) == rootLevel) {
+    // As in the filters, keep a category with a deleted parent reachable.
+    const int parent = factory.getParentID(i);
+    if (parent == rootLevel || (rootLevel == 0 && !factory.categoryExists(parent))) {
       indices.push_back(i);
     }
   }
@@ -91,31 +102,16 @@ void CategoriesTab::add(const CategoryFactory& factory,
 
 void CategoriesTab::updatePrimary()
 {
-  int primaryCategory = mod().primaryCategory();
-
-  // MO2 Revamped: filling the box chose its first item as the primary, then put
-  // the real one back: every look at the tab changed and restored meta.ini
-  bool found = false;
+  // Display the stored primary without modifying the mod just by opening it.
   {
     QSignalBlocker blocker(ui->primaryCategories);
     ui->primaryCategories->clear();
     addChecked(ui->categories->invisibleRootItem());
-
-    for (int i = 0; i < ui->primaryCategories->count(); ++i) {
-      if (ui->primaryCategories->itemData(i).toInt() == primaryCategory) {
-        ui->primaryCategories->setCurrentIndex(i);
-        found = true;
-        break;
-      }
+    const int index = ui->primaryCategories->findData(mod().primaryCategory());
+    if (index >= 0) {
+      ui->primaryCategories->setCurrentIndex(index);
     }
   }
-
-  // the primary isn't among the checked ones (none yet, or it was unchecked):
-  // the first one shown becomes it, as before
-  if (!found && ui->primaryCategories->count() > 0) {
-    onPrimaryChanged(ui->primaryCategories->currentIndex());
-  }
-
   setHasData(ui->primaryCategories->count() > 0);
 }
 
@@ -125,8 +121,8 @@ void CategoriesTab::addChecked(QTreeWidgetItem* tree)
     QTreeWidgetItem* child = tree->child(i);
     if (child->checkState(0) == Qt::Checked) {
       ui->primaryCategories->addItem(child->text(0), child->data(0, Qt::UserRole));
-      addChecked(child);
     }
+    addChecked(child);
   }
 }
 
@@ -144,15 +140,24 @@ void CategoriesTab::save(QTreeWidgetItem* currentNode)
 
 void CategoriesTab::onCategoryChanged(QTreeWidgetItem* item, int)
 {
-  QTreeWidgetItem* parent = item->parent();
-
-  while ((parent != nullptr) && ((parent->flags() & Qt::ItemIsUserCheckable) != 0) &&
-         (parent->checkState(0) == Qt::Unchecked)) {
-    parent->setCheckState(0, Qt::Checked);
-    parent = parent->parent();
+  // Explicitly checking a child still checks its parents. Removing a
+  // standalone child must not assign unrelated parent categories.
+  if (item->checkState(0) == Qt::Checked) {
+    QSignalBlocker blocker(ui->categories);
+    auto* parent = item->parent();
+    while (parent && (parent->flags() & Qt::ItemIsUserCheckable) &&
+           parent->checkState(0) == Qt::Unchecked) {
+      parent->setCheckState(0, Qt::Checked);
+      parent = parent->parent();
+    }
   }
 
   updatePrimary();
+  // Only edits can elect a replacement when the old primary is absent.
+  if (ui->primaryCategories->currentIndex() >= 0 &&
+      ui->primaryCategories->currentData().toInt() != mod().primaryCategory()) {
+    onPrimaryChanged(ui->primaryCategories->currentIndex());
+  }
   save(ui->categories->invisibleRootItem());
 }
 

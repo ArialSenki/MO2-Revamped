@@ -388,7 +388,9 @@ bool ModListChangeCategoryMenu::populate(QMenu* menu, CategoryFactory* factory,
   // MO2 Revamped: in alphabetical order, not in the order of categories.dat
   std::vector<unsigned int> indices;
   for (unsigned int i = 1; i < factory->numCategories(); ++i) {
-    if (factory->getParentID(i) == targetId) {
+    // Match the Categories tab and filters when a parent has been deleted.
+    const int parent = factory->getParentID(i);
+    if (parent == targetId || (targetId == 0 && !factory->categoryExists(parent))) {
       indices.push_back(i);
     }
   }
@@ -420,6 +422,7 @@ bool ModListChangeCategoryMenu::populate(QMenu* menu, CategoryFactory* factory,
 
       if (factory->hasChildren(i)) {
         if (populate(targetMenu, factory, mod, factory->getCategoryID(i)) || enabled) {
+          childEnabled = true;
           targetMenu->setIcon(FluentIcons::icon(":/MO/gui/check"));
         }
       }

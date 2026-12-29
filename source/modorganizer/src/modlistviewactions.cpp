@@ -1,5 +1,6 @@
 #include "modlistviewactions.h"
 #include "reinstallarchive.h"
+#include "../../revamped/safeinput.h"
 #include "revampedtheme.h"
 
 #include <map>
@@ -24,6 +25,7 @@
 #include <QProgressDialog>
 #include <QRadioButton>
 #include <QScopeGuard>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -232,6 +234,62 @@ bool confirmBulkModToggle(QWidget* parent, const QString& windowTitle,
   QObject::connect(rejectButton, &QPushButton::clicked, &dialog, &QDialog::reject);
 
   return dialog.exec() == QDialog::Accepted;
+}
+
+// Older installations sometimes kept the Nexus mod category only beside the
+// download. An external archive has an absolute installationFile, while a
+// download in the instance is relative to its downloads directory.
+int nexusCategoryFor(ModInfo& mod, const OrganizerCore& core)
+{
+  const int known = mod.getNexusCategory();
+  if (known > 0) {
+    return known;
+  }
+
+  const auto saved = QDir::fromNativeSeparators(mod.installationFile());
+  const bool absolute = QDir::isAbsolutePath(saved);
+  // Validate path components after the local drive/root. Reject resources,
+  // network paths, traversal and empty names (including a bare ".meta").
+  const auto parts = absolute ? saved.mid(saved.indexOf('/') + 1) : saved;
+  if (saved.startsWith(':') || !Revamped::archivePath(parts)) {
+    return 0;
+  }
+  const auto downloads = core.downloadsPath();
+  if (!absolute && !QDir::isAbsolutePath(downloads)) {
+    return 0;
+  }
+  const QFileInfo sidecar((absolute ? saved : QDir(downloads).filePath(saved)) + ".meta");
+  if (!sidecar.isFile() || sidecar.isSymLink()) {
+    return 0;
+  }
+  if (!absolute && saved.contains('/')) {
+    // A subfolder may link to a directory outside this instance.
+    const auto root = QDir(downloads).canonicalPath();
+    const auto path = sidecar.canonicalFilePath();
+    if (root.isEmpty() || path.isEmpty() ||
+        !Revamped::archivePath(QDir(root).relativeFilePath(path))) {
+      return 0;
+    }
+  }
+
+  // A filename can be reused for another mod or game. Legacy downloads may
+  // have no identity fields. Never substitute fileCategory (main/optional).
+  QSettings meta(sidecar.filePath(), QSettings::IniFormat);
+  const auto game = meta.value("gameName").toString();
+  const auto repository = meta.value("repository", "Nexus").toString();
+  bool validID = false;
+  const int id = meta.value("modID", 0).toInt(&validID);
+  const int category = meta.value("category").toInt();
+  if (meta.status() != QSettings::NoError || category <= 0 || !validID ||
+      (id > 0 && id != mod.nexusId()) ||
+      (!game.isEmpty() && game.compare(mod.gameName(), Qt::CaseInsensitive) != 0) ||
+      repository.compare("Nexus", Qt::CaseInsensitive) != 0) {
+    return 0;
+  }
+
+  // Save even an unmapped ID so the user can link it after deleting the archive.
+  mod.setNexusCategory(category);
+  return category;
 }
 
 bool confirmCategoryAssignment(QWidget* parent, bool* hideWarning)
@@ -611,15 +669,7 @@ void ModListViewActions::assignCategories() const
     if (modInfo == nullptr || modInfo->isSeparator() || modInfo->isForeign() ||
         modInfo->isOverwrite() || modInfo->isBackup())
       continue;
-    int nexusCategory = modInfo->getNexusCategory();
-    if (!nexusCategory) {
-      QSettings downloadMeta(m_core.downloadsPath() + "/" +
-                                 modInfo->installationFile() + ".meta",
-                             QSettings::IniFormat);
-      if (downloadMeta.contains("category")) {
-        nexusCategory = downloadMeta.value("category", 0).toInt();
-      }
-    }
+    const int nexusCategory = nexusCategoryFor(*modInfo, m_core);
     if (nexusCategory <= 0) {
       withoutCategory << modInfo->name();
       continue;
@@ -1899,17 +1949,13 @@ void ModListViewActions::remapCategory(const QModelIndexList& indices) const
 {
   for (auto& idx : indices) {
     ModInfo::Ptr modInfo = ModInfo::getByIndex(idx.data(ModList::IndexRole).toInt());
-    if (modInfo->isSeparator())
+    if (!modInfo || modInfo->isSeparator() || modInfo->isForeign() ||
+        modInfo->isOverwrite() || modInfo->isBackup())
       continue;
 
-    int categoryID = modInfo->getNexusCategory();
-    if (!categoryID) {
-      QSettings downloadMeta(m_core.downloadsPath() + "/" +
-                                 modInfo->installationFile() + ".meta",
-                             QSettings::IniFormat);
-      if (downloadMeta.contains("category")) {
-        categoryID = downloadMeta.value("category", 0).toInt();
-      }
+    const int categoryID = nexusCategoryFor(*modInfo, m_core);
+    if (categoryID <= 0) {
+      continue;
     }
     unsigned int categoryIndex = CategoryFactory::instance().resolveNexusID(categoryID);
     // MO2 Revamped: also one of the mod's categories, as meta.ini reads back, and

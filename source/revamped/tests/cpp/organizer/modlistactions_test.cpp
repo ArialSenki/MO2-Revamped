@@ -865,6 +865,75 @@ void testCategories()
   CHECK(r.called("notify").isEmpty());
 }
 
+void testDownloadCategories()
+{
+  Rig r;
+  GlobalSettings::hideQuestion = true;
+  CategoryFactory::instance().nexus = {{17, 1}};
+  const auto download = [&](const QString& name, const QString& archive, int id) {
+    const auto mod = r.add(name);
+    mod->m_nexusId = id;
+    mod->m_nexusCategory = -1;
+    mod->m_installationFile = QDir::toNativeSeparators(archive);
+    const auto path = QDir(r.core.downloadsPath()).filePath(archive);
+    kit::write(path);
+    QSettings meta(path + ".meta", QSettings::IniFormat);
+    meta.setValue("modID", id);
+    meta.setValue("gameName", "SkyrimSE");
+    meta.setValue("repository", "Nexus");
+    meta.setValue("category", 17);
+    meta.setValue("fileCategory", 2);
+    return mod;
+  };
+  const auto external = g_root + "/external/Oxygen Meter 2.7z";
+  const auto a = download("Oxygen", external, 64532);
+  const auto b = download("Casting", "subfolder/Casting Bar.zip", 80455);
+  const auto c = download("Unmapped", "unmapped.zip", 34);
+  QSettings(r.core.downloadsPath() + "/unmapped.zip.meta", QSettings::IniFormat)
+      .setValue("category", 501);
+
+  r.actions->remapCategory(r.rows({0}));
+  CHECK(a->m_nexusCategory == 17 && a->m_primary == 10);
+  CHECK(QFile::remove(external + ".meta"));
+  a->m_categories.clear();
+  a->m_primary = -1;
+  r.actions->assignCategories();
+  CHECK(a->m_primary == 10);
+  CHECK(b->m_nexusCategory == 17 && b->m_primary == 10);
+  CHECK(c->m_nexusCategory == 501 && c->m_categories.empty());
+
+  // A stale archive must not replace a mod's manually chosen categories.
+  b->setCategory(99, true);
+  b->setPrimaryCategory(99);
+  b->m_nexusCategory = 0;
+  const auto sidecar = r.core.downloadsPath() + "/subfolder/Casting Bar.zip.meta";
+  auto change = [&](const QString& key, const QVariant& value) {
+    QSettings(sidecar, QSettings::IniFormat).setValue(key, value);
+  };
+  auto unchanged = [&] {
+    r.actions->remapCategory(r.rows({1}));
+    CHECK(b->m_nexusCategory == 0 && b->m_primary == 99);
+  };
+  change("modID", 64532);
+  unchanged();
+  change("modID", 80455);
+  change("gameName", "Fallout4");
+  unchanged();
+  change("gameName", "SkyrimSE");
+  change("repository", "Other");
+  unchanged();
+  change("repository", "Nexus");
+  change("category", 0);
+  unchanged();
+  change("category", 17);
+  b->m_installationFile = "../downloads/subfolder/Casting Bar.zip";
+  unchanged();
+  b->m_installationFile.clear();
+  QSettings(r.core.downloadsPath() + "/.meta", QSettings::IniFormat)
+      .setValue("category", 17);
+  unchanged();
+}
+
 void testCategoriesOfAll()
 {
   Rig r;
@@ -2330,6 +2399,7 @@ int main(int argc, char** argv)
   testEnableAll();
   testUpdates();
   testCategories();
+  testDownloadCategories();
   testCategoriesOfAll();
   testSetCategories();
   testSorting();

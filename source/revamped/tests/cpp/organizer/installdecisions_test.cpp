@@ -138,12 +138,14 @@ void testWriteMeta()
   v.version          = "1.0";
   v.newestVersion    = "1.1";
   v.categoryID       = 7;
+  v.nexusCategory    = 14;
   v.fileCategoryID   = 2;
   v.installationFile = "a.7z";
   v.repository       = "Nexus";
   writeInstallMeta(ini, v);
   CHECK(keyOf(ini, "gameName") == "skyrimse" && keyOf(ini, "modid") == 5);
   CHECK(keyOf(ini, "version") == "1.0" && keyOf(ini, "newestVersion") == "1.1");
+  CHECK(keyOf(ini, "nexusCategory") == 14);
   CHECK(keyOf(ini, "category") == "7" && keyOf(ini, "nexusFileStatus") == 2);
   CHECK(keyOf(ini, "installationFile") == "a.7z" && keyOf(ini, "repository") == "Nexus");
 
@@ -161,6 +163,7 @@ void testWriteMeta()
   writeInstallMeta(ini, blank);
   CHECK(keyOf(ini, "gameName") == "skyrimse" && keyOf(ini, "modid") == 5);
   CHECK(keyOf(ini, "version") == "1.0" && keyOf(ini, "newestVersion") == "1.1");
+  CHECK(keyOf(ini, "nexusCategory") == 14);
   CHECK(keyOf(ini, "category") == "99" && keyOf(ini, "installationFile") == "b.7z");
   CHECK(keyOf(ini, "installedFiles/1/a").isNull());   // not a merge: the list is cleared
 
@@ -202,6 +205,53 @@ void testWriteMeta()
     CHECK(s.contains("gameName") && s.contains("modid") && s.contains("version") &&
           s.contains("newestVersion") && s.contains("category"));
   }
+}
+
+void testInstalledNexusCategory()
+{
+  // Category IDs here are synthetic. A local category, Nexus mod category and
+  // Nexus file status are independent even when an archive no longer exists.
+  const QString ini = g_dir + "/category.ini";
+  MetaValues v;
+  v.modID            = 64532;
+  v.gameName         = "skyrimse";
+  v.repository       = "Nexus";
+  v.nexusCategory    = 14;
+  v.fileCategoryID   = 3;
+  v.installationFile = "interface.zip";
+  writeInstallMeta(ini, v);
+  CHECK(keyOf(ini, "nexusCategory") == 14);
+  CHECK(keyOf(ini, "nexusFileStatus") == 3);
+  CHECK(keyOf(ini, "category") == "0");
+
+  QSettings(ini, QSettings::IniFormat).setValue("category", "99,42");
+  v.merge         = true;
+  v.gameName      = "SkyrimSE";
+  v.nexusCategory = -1;
+  writeInstallMeta(ini, v);
+  CHECK(keyOf(ini, "nexusCategory") == 14);
+  v.nexusCategory = 15;
+  writeInstallMeta(ini, v);
+  CHECK(keyOf(ini, "nexusCategory") == 15);
+
+  v.modID         = 80455;
+  v.nexusCategory = 0;
+  writeInstallMeta(ini, v);
+  CHECK(keyOf(ini, "nexusCategory").isNull());
+  v.nexusCategory = 14;
+  writeInstallMeta(ini, v);
+  CHECK(keyOf(ini, "nexusCategory") == 14);
+  v.gameName      = "fallout4";
+  v.nexusCategory = 0;
+  writeInstallMeta(ini, v);
+  CHECK(keyOf(ini, "nexusCategory").isNull());
+  v.nexusCategory = 16;
+  writeInstallMeta(ini, v);
+  CHECK(keyOf(ini, "nexusCategory") == 16);
+  v.repository = "Other";
+  writeInstallMeta(ini, v);
+  CHECK(keyOf(ini, "nexusCategory").isNull());
+  CHECK(keyOf(ini, "category") == "99,42");
 }
 
 void testReplaceHelpers()
@@ -527,10 +577,16 @@ void testKeptValues()
   CHECK(!loadMetaValues(path));
   MetaValues values;
   values.installationFile = "mod.zip";
+  values.nexusCategory    = 14;
   values.version          = "2.0";
   CHECK(saveMetaValues(path, values));
   const auto read = loadMetaValues(path);
   CHECK(read && read->installationFile == "mod.zip" && read->version == "2.0");
+  CHECK(read && read->nexusCategory == 14);
+  // A journal from before this field existed must still be readable.
+  QSettings(path, QSettings::IniFormat).remove("nexusCategory");
+  const auto legacy = loadMetaValues(path);
+  CHECK(legacy && legacy->nexusCategory == 0);
 }
 }  // namespace
 
@@ -543,6 +599,7 @@ int main(int argc, char** argv)
   testReadMeta();
   testGuesses();
   testWriteMeta();
+  testInstalledNexusCategory();
   testReplaceHelpers();
   testCreatedFiles();
   testTempFiles();

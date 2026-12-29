@@ -256,6 +256,7 @@ void testMetaFile()
   CHECK(e.meta("Nice Mod", "version").toString() == "2.0");
   CHECK(e.meta("Nice Mod", "newestVersion").toString() == "2.5");
   CHECK(e.meta("Nice Mod", "category").toString() == "9");
+  CHECK(e.meta("Nice Mod", "nexusCategory").toInt() == 4);
   CHECK(e.meta("Nice Mod", "repository").toString() == "Nexus");
   CHECK(e.meta("Nice Mod", "nexusFileStatus").toInt() == 3);
   CHECK(e.meta("Nice Mod", "gameName").toString() == "skyrimspecialedition");
@@ -266,6 +267,7 @@ void testMetaFile()
   write(b + ".meta", "[General]\nmodID=1\nname=Plain\ncategory=7\n");
   const auto r2 = f.install(b);
   CHECK(r2 && f.meta("Plain", "category").toString() == "0");
+  CHECK(f.meta("Plain", "nexusCategory").toInt() == 7);
   CHECK(logged("no mapping"));
   CHECK(f.host.categoryAsks == std::vector<int>{7});
 }

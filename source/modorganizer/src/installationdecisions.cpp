@@ -149,6 +149,20 @@ void writeInstallMeta(const QString& metaIni, const MetaValues& v)
 {
   QSettings settingsFile(metaIni, QSettings::IniFormat);
 
+  // A reinstall or resumed merge may no longer have its download metadata.
+  // Keep the mod category in that case, unless the source has changed.
+  const int oldID       = settingsFile.value("modid").toInt();
+  const QString oldGame = settingsFile.value("gameName").toString();
+  const bool otherGame  = !oldGame.isEmpty() && !v.gameName.isEmpty() &&
+                          oldGame.compare(v.gameName, Qt::CaseInsensitive) != 0;
+  const bool otherSource = !v.repository.isEmpty() &&
+                           v.repository.compare("Nexus", Qt::CaseInsensitive) != 0;
+  if (v.nexusCategory > 0 && !otherSource) {
+    settingsFile.setValue("nexusCategory", v.nexusCategory);
+  } else if (otherSource || otherGame || (v.modID != 0 && v.modID != oldID)) {
+    settingsFile.remove("nexusCategory");
+  }
+
   // overwrite settings only if they are actually are available or haven't been set
   // before
   if ((v.gameName != "") || !settingsFile.contains("gameName")) {
@@ -192,6 +206,7 @@ bool saveMetaValues(const QString& path, const MetaValues& v)
   file.setValue("version", v.version);
   file.setValue("newestVersion", v.newestVersion);
   file.setValue("category", v.categoryID);
+  file.setValue("nexusCategory", v.nexusCategory);
   file.setValue("nexusFileStatus", v.fileCategoryID);
   file.setValue("installationFile", v.installationFile);
   file.setValue("repository", v.repository);
@@ -215,6 +230,7 @@ std::optional<MetaValues> loadMetaValues(const QString& path)
   v.version          = file.value("version").toString();
   v.newestVersion    = file.value("newestVersion").toString();
   v.categoryID       = file.value("category").toInt();
+  v.nexusCategory    = file.value("nexusCategory", 0).toInt();
   v.fileCategoryID   = file.value("nexusFileStatus", 1).toInt();
   v.installationFile = file.value("installationFile").toString();
   v.repository       = file.value("repository").toString();

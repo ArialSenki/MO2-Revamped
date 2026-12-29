@@ -94,12 +94,13 @@ void updateInfoAnswer(MainWindow& win, const QString& domain, const QVariantList
 }
 
 void updatesAnswer(MainWindow& win, const QString& domain, int modID,
-                   const QVariantList& files, const QVariantList& chain = {})
+                   const QVariantList& files, const QVariantList& chain = {},
+                   const QVariant& tag = {})
 {
   const QVariantMap result{{"files", files}, {"file_updates", chain}};
   CHECK(QMetaObject::invokeMethod(&win, "nxmUpdatesAvailable", Qt::DirectConnection,
                                   Q_ARG(QString, domain), Q_ARG(int, modID),
-                                  Q_ARG(QVariant, QVariant()),
+                                  Q_ARG(QVariant, tag),
                                   Q_ARG(QVariant, QVariant(result)), Q_ARG(int, 1)));
 }
 
@@ -117,11 +118,11 @@ QVariantMap replaced(const char* oldName, int oldID, int newID)
 }
 
 void modInfoAnswer(MainWindow& win, const QString& domain, int modID,
-                   const QVariantMap& result)
+                   const QVariantMap& result, const QVariant& tag = {})
 {
   CHECK(QMetaObject::invokeMethod(&win, "nxmModInfoAvailable", Qt::DirectConnection,
                                   Q_ARG(QString, domain), Q_ARG(int, modID),
-                                  Q_ARG(QVariant, QVariant()),
+                                  Q_ARG(QVariant, tag),
                                   Q_ARG(QVariant, QVariant(result)), Q_ARG(int, 1)));
 }
 
@@ -732,6 +733,20 @@ void nexusUpdatedFiles()
   CHECK(status("Misc") == Nexus::MISCELLANEOUS);
   CHECK(version("Optional") == VersionInfo("1.1").canonicalString());
   CHECK(mw::count("nexus mod info") == 0);
+  // A manual check repairs missing metadata once, without using the
+  // optional file status (3) as its category or adopting the page version.
+  const auto manual = QStringLiteral("manualUpdateCheck");
+  const auto metadata = QStringLiteral("missingModCategory");
+  updatesAnswer(win, "fallout4", 32, {file("opt.7z", 3, Nexus::OPTIONAL_FILE, "1.1")},
+                {}, manual);
+  CHECK(mw::called(info(32)));
+  modInfoAnswer(win, "fallout4", 32, {{"category_id", 42}, {"version", "9.0"}}, metadata);
+  CHECK(mod("Optional")->getNexusCategory() == 42);
+  CHECK(version("Optional") == VersionInfo("1.1").canonicalString());
+  mw::calls.clear();
+  updatesAnswer(win, "fallout4", 32, {file("opt.7z", 3, Nexus::OPTIONAL_FILE, "1.1")},
+                {}, manual);
+  CHECK(mw::count("nexus mod info") == 0);
   // not listed at all: hidden as archived
   mw::calls.clear();
   updatesAnswer(win, "fallout4", 34, {file("other.7z", 5, Nexus::MAIN, "9.0")});
@@ -749,6 +764,11 @@ void nexusUpdatedFiles()
   CHECK(status("Chain") == Nexus::OLD_VERSION);
   CHECK(version("Chain") == VersionInfo("3.0").canonicalString());
   CHECK(mw::count("nexus mod info") == 0);
+  modInfoAnswer(win, "fallout4", 35, {{"category_id", 42}, {"version", "9.0"}}, metadata);
+  CHECK(version("Chain") == VersionInfo("3.0").canonicalString());
+  CHECK(mod("Chain")->getNexusCategory() == 42);
+  modInfoAnswer(win, "fallout4", 35, {{"category_id", 0}});
+  CHECK(mod("Chain")->getNexusCategory() == 42);
   // replaced by files that are gone too: the mod's page is asked
   mw::calls.clear();
   updatesAnswer(win, "fallout4", 36,

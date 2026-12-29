@@ -171,6 +171,15 @@ public:
 
   unsigned int numCategories() const { return static_cast<unsigned int>(list.size()); }
   int getParentID(unsigned int i) const { return list.at(i).parent; }
+  bool categoryExists(int id) const
+  {
+    for (const auto& c : list) {
+      if (c.id == id) {
+        return true;
+      }
+    }
+    return false;
+  }
   int getCategoryID(unsigned int i) const { return list.at(i).id; }
   // categories whose name can't be had
   std::set<unsigned int> unnamed;

@@ -538,6 +538,32 @@ void categories()
   CHECK(item(r.ui.categories, "Plate")->checkState(0) == Qt::Checked);
   CHECK(item(r.ui.categories, "Weapons")->checkState(0) == Qt::Unchecked);
 
+  // Nexus can assign Plate on its own, without its two ancestors.
+  r.mod->cats() = {3};
+  tab.update();
+  CHECK(item(tree, "Armour")->isExpanded() && item(tree, "Heavy")->isExpanded());
+  CHECK(item(tree, "Armour")->checkState(0) == Qt::Unchecked);
+  CHECK(item(tree, "Heavy")->checkState(0) == Qt::Unchecked);
+  CHECK(r.ui.primaryCategories->currentData().toInt() == 3 && tab.hasData());
+  CHECK(r.mod->primaryCalls.isEmpty() && r.mod->m_categoryCalls.empty());
+
+  // A second, top-level category must not replace the nested primary on open.
+  r.mod->cats().insert(4);
+  tab.update();
+  CHECK(combo(r.ui.primaryCategories) == (QStringList{"Plate", "Weapons"}));
+  CHECK(r.ui.primaryCategories->currentData().toInt() == 3);
+  CHECK(r.mod->primaryCategory() == 3);
+  CHECK(r.mod->primaryCalls.isEmpty() && r.mod->m_categoryCalls.empty());
+  item(tree, "Plate")->setCheckState(0, Qt::Unchecked);
+  CHECK(r.mod->cats() == std::set<int>{4} && r.mod->primaryCategory() == 4);
+
+  // The categories list can still contain a reference to a removed parent.
+  kit::write(g_root + "/categories.dat", "4|Weapons||99\n");
+  CategoryFactory::instance().loadCategories();
+  tab.update();
+  CHECK(item(tree, "Weapons") && !item(tree, "Weapons")->parent());
+  CHECK(r.ui.primaryCategories->currentData().toInt() == 4 && tab.hasData());
+
   tab.clear();
   CHECK(r.ui.categories->topLevelItemCount() == 0 &&
         r.ui.primaryCategories->count() == 0 && !tab.hasData());

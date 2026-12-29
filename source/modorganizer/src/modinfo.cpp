@@ -634,8 +634,10 @@ void ModInfo::manualUpdateCheck(QObject* receiver, std::multimap<QString, int> I
     }
 
     for (auto game : organizedGames) {
-      NexusInterface::instance().requestUpdates(game.second, receiver, QVariant(),
-                                                game.first, QString());
+      // Only a user-requested check should fetch missing mod categories
+      // for optional files. Keep the background API budget unchanged.
+      NexusInterface::instance().requestUpdates(
+          game.second, receiver, QStringLiteral("manualUpdateCheck"), game.first, QString());
     }
   } else {
     log::info("None of the selected mods can be updated.");

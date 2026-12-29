@@ -412,6 +412,11 @@ static QString fluentDescriptionStyle(QString html)
 void NexusTab::onModChanged()
 {
   m_requestStarted = false;
+  // The description reply may have recovered a missing Nexus category.
+  // Never replace an edit that the user is still typing.
+  if (!ui->category->hasFocus()) {
+    ui->category->setText(QString::number(mod().getNexusCategory()));
+  }
 
   if (!m_descriptionWindow.isNull()) {
     loadDescription();
@@ -547,6 +552,7 @@ void NexusTab::onModIDChanged()
   // -1 and 0 both mean no id
   if (oldID != newID && (isValidModID(oldID) || isValidModID(newID))) {
     mod().setNexusID(newID);
+    ui->category->setText(QString::number(mod().getNexusCategory()));
     mod().setLastNexusQuery(QDateTime::fromSecsSinceEpoch(0));
 
     m_requestStarted = false;
@@ -565,6 +571,7 @@ void NexusTab::onSourceGameChanged()
   for (auto game : plugin().plugins<MOBase::IPluginGame>()) {
     if (game->gameName() == ui->sourceGame->currentText()) {
       mod().setGameName(game->gameShortName());
+      ui->category->setText(QString::number(mod().getNexusCategory()));
       mod().setLastNexusQuery(QDateTime::fromSecsSinceEpoch(0));
       // MO2 Revamped: a question still on its way was about the other game
       m_requestStarted = false;

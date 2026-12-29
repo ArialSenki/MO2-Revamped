@@ -388,8 +388,40 @@ void CategoryFactory::addCategory(int id, const QString& name,
   m_IDMap[id] = index;
 }
 
+void CategoryFactory::NexusNames::addLocal(const QString& name, int target)
+{
+  const auto key = name.trimmed().toCaseFolded();
+  if (!key.isEmpty()) {
+    local.insert(key, local.contains(key) ? -1 : target);
+  }
+}
+
+void CategoryFactory::NexusNames::addNexus(const QString& name)
+{
+  ++counts[name.trimmed().toCaseFolded()];
+}
+
+int CategoryFactory::NexusNames::match(const QString& name) const
+{
+  const auto key = name.trimmed().toCaseFolded();
+  if (counts.value(key) != 1) {
+    return -1;
+  }
+  if (local.contains(key)) {
+    return local.value(key);
+  }
+
+  // Nexus calls MO2's default UI category "User Interface". Never steal a
+  // literal UI mapping if a game supplies both, or guess from a numeric ID.
+  const auto ui = QStringLiteral("ui");
+  if (key == QStringLiteral("user interface") && !counts.contains(ui)) {
+    return local.value(ui, -1);
+  }
+  return -1;
+}
+
 void CategoryFactory::setNexusCategories(
-    const std::vector<CategoryFactory::NexusCategory>& nexusCats)
+    const std::vector<CategoryFactory::NexusCategory>& nexusCats, bool matchNames)
 {
   std::map<int, NexusCategory> refreshed;
   std::set<int> repairedLegacyIDs;
@@ -427,14 +459,27 @@ void CategoryFactory::setNexusCategories(
     }
   }
 
+  NexusNames names;
+  if (matchNames) {
+    for (const auto& category : m_Categories) {
+      if (category.ID() > 0) {
+        names.addLocal(category.name(), category.ID());
+      }
+    }
+    for (const auto& category : nexusCats) {
+      names.addNexus(category.name());
+    }
+  }
+
   for (const auto& nexusCat : nexusCats) {
     NexusCategory current = nexusCat;
     const auto existing   = m_NexusMap.find(nexusCat.ID());
-    const int exactLocalCategoryID = getCategoryID(nexusCat.name());
-    if (exactLocalCategoryID > 0) {
-      current.setCategoryID(exactLocalCategoryID);
-    } else if (existing != m_NexusMap.end() && existing->second.categoryID() >= 0) {
+    if (existing != m_NexusMap.end() && existing->second.categoryID() > 0 &&
+        categoryExists(existing->second.categoryID()) &&
+        !repairedLegacyIDs.count(nexusCat.ID())) {
       current.setCategoryID(existing->second.categoryID());
+    } else if (matchNames) {
+      current.setCategoryID(names.match(nexusCat.name()));
     }
     refreshed.insert_or_assign(current.ID(), current);
   }

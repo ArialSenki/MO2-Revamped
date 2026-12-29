@@ -7504,9 +7504,16 @@ void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userD
 
   std::vector<ModInfo::Ptr> modsList = ModInfo::getByModID(gameNameReal, modID);
 
-  bool requiresInfo = false;
+  bool requiresInfo          = false;
+  bool missingCategory       = false;
+  const bool manualCheck     = userData.toString() == QStringLiteral("manualUpdateCheck");
 
   for (auto mod : modsList) {
+    if (mod->nexusId() != modID ||
+        mod->gameName().compare(gameNameReal, Qt::CaseInsensitive) != 0) {
+      continue;  // the source changed while the request was in flight
+    }
+    missingCategory |= manualCheck && mod->getNexusCategory() <= 0;
     QString validNewVersion;
     int newModStatus      = -1;
     QString installedFile = QFileInfo(mod->installationFile()).fileName();
@@ -7631,6 +7638,11 @@ void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userD
   if (requiresInfo) {
     NexusInterface::instance().requestModInfo(gameNameReal, modID, this, QVariant(),
                                               QString());
+  } else if (missingCategory) {
+    // All versions are already known from the files. A separate request
+    // for the mod's category must not overwrite those versions.
+    NexusInterface::instance().requestModInfo(
+        gameNameReal, modID, this, QStringLiteral("missingModCategory"), QString());
   }
 }
 
@@ -7644,9 +7656,20 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
 
   std::vector<ModInfo::Ptr> modsList = ModInfo::getByModID(gameNameReal, modID);
 
+  const int category = result.value("category_id").toInt();
+  const bool categoryOnly = userData.toString() == QStringLiteral("missingModCategory");
   for (auto mod : modsList) {
-    QDateTime now          = QDateTime::currentDateTimeUtc();
-    QDateTime updateTarget = mod->getExpires();
+    if (mod->nexusId() != modID ||
+        mod->gameName().compare(gameNameReal, Qt::CaseInsensitive) != 0) {
+      continue;
+    }
+    if (category > 0 && category != mod->getNexusCategory() &&
+        (!categoryOnly || mod->getNexusCategory() <= 0)) {
+      mod->setNexusCategory(category);
+    }
+    if (categoryOnly) {
+      continue;
+    }
 
     // if file is still listed as optional or miscellaneous don't update the version as
     // often optional files are left with an older version than the main mod version.
@@ -7673,8 +7696,6 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
     mod->setLastNexusUpdate(QDateTime::currentDateTimeUtc());
 
     mod->setNexusDescription(result["description"].toString());
-
-    mod->setNexusCategory(result["category_id"].toInt());
 
     if ((mod->endorsedState() != EndorsedState::ENDORSED_NEVER) &&
         (result.contains("endorsement"))) {

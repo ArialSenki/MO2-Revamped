@@ -50,6 +50,11 @@ namespace MOBase
 class IModInterface;
 }  // namespace MOBase
 
+namespace InstallDecisions
+{
+struct DownloadMeta;
+}
+
 // contains installation result from the manager, internal class
 // for MO2 that is not forwarded to plugin
 class InstallationResult
@@ -317,10 +322,9 @@ private:
   // actually perform the installation (write files to the disk, etc.), returns the
   // installation result
   //
-  InstallationResult doInstall(MOBase::GuessedValue<QString>& modName, QString gameName,
-                               int modID, const QString& version,
-                               const QString& newestVersion, int categoryID,
-                               int fileCategoryID, const QString& repository);
+  InstallationResult doInstall(MOBase::GuessedValue<QString>& modName,
+                               const InstallDecisions::DownloadMeta& download, int modID,
+                               const QString& version, int categoryID);
 
   /**
    * @brief Clean the list of created files by removing all entries that are not
@@ -343,9 +347,9 @@ private:
 
   std::optional<InstallationResult>
   installScriptExtender(std::shared_ptr<MOBase::IFileTree> tree,
-                        MOBase::GuessedValue<QString>& modName, const QString& gameName,
-                        int modID, const QString& version, const QString& newestVersion,
-                        int categoryID, int fileCategoryID, const QString& repository);
+                        MOBase::GuessedValue<QString>& modName,
+                        const InstallDecisions::DownloadMeta& download, int modID,
+                        const QString& version, int categoryID);
 
   // MO2 Revamped: when 7-Zip can't open the archive, extracts it with the
   // user's WinRAR (if they agree) and installs from that folder

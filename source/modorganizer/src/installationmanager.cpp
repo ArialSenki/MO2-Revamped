@@ -993,13 +993,11 @@ bool InstallationManager::ensureValidModName(GuessedValue<QString>& name) const
   return true;
 }
 
-InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName,
-                                                  QString gameName, int modID,
-                                                  const QString& version,
-                                                  const QString& newestVersion,
-                                                  int categoryID, int fileCategoryID,
-                                                  const QString& repository)
+InstallationResult InstallationManager::doInstall(
+    GuessedValue<QString>& modName, const InstallDecisions::DownloadMeta& download,
+    int modID, const QString& version, int categoryID)
 {
+  const auto& gameName = download.gameName;
   if (!ensureValidModName(modName)) {
     return {IPluginInstaller::RESULT_FAILED};
   }
@@ -1099,11 +1097,16 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
         targetDirectory + "/meta.ini", m_CurrentFile, gameName, modID,
         m_ArchiveFileID, version);
   }
-  values.newestVersion    = newestVersion;
-  values.categoryID       = categoryID;
-  values.fileCategoryID   = fileCategoryID;
+  // An installer plugin can change the mod ID. Never reuse another mod's
+  // downloaded category, and keep the original ID independent of the mapping.
+  if (download.modID <= 0 || download.modID == modID) {
+    values.categoryID    = categoryID;
+    values.nexusCategory = download.category;
+  }
+  values.newestVersion    = download.newestVersion;
+  values.fileCategoryID   = download.fileCategoryID;
   values.installationFile = m_CurrentFile;
-  values.repository       = repository;
+  values.repository       = download.repository;
   values.merge            = merge;
 
   if (merge) {
@@ -1411,40 +1414,22 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
 
   modName.update(QFileInfo(fileName).completeBaseName(), GUESS_FALLBACK);
 
-  // read out meta information from the download if available
-  QString gameName      = "";
-  QString version       = "";
-  QString newestVersion = "";
-  int category          = 0;
-  int categoryID        = 0;
-  int fileCategoryID    = 1;
-  // Archives installed from a local file are not known to come from Nexus.
-  // Keep them unclassified unless the download metadata identifies a source.
-  QString repository;
-
-  QString metaName = fileName + ".meta";
-  {
-    const auto meta = InstallDecisions::readDownloadMeta(metaName, modID);
-    if (meta.exists) {
-      gameName = meta.gameName;
-      modID    = meta.modID;
-      modName.update(htmlToPlainText(meta.name), GUESS_FALLBACK);
-      modName.update(meta.modName, GUESS_META);
-
-      version                    = meta.version;
-      newestVersion              = meta.newestVersion;
-      category                   = meta.category;
-      const auto localCategory = m_Host->categoryFor(category);
-      if (!localCategory) {
-        // an install doesn't stop for this: with no mappings it would ask on every
-        // Nexus download. The categories editor and Settings stay for who wants them
-        log::debug("Nexus category {} has no mapping; installing without a category.",
-                   category);
-      } else {
-        categoryID = *localCategory;
-      }
-      repository     = meta.repository;
-      fileCategoryID = meta.fileCategoryID;
+  // Keep the original mod category alongside the user's local mapping.
+  const QString metaName = fileName + ".meta";
+  const auto download    = InstallDecisions::readDownloadMeta(metaName, modID);
+  QString version        = download.version;
+  int categoryID         = 0;
+  if (download.exists) {
+    modID = download.modID;
+    modName.update(htmlToPlainText(download.name), GUESS_FALLBACK);
+    modName.update(download.modName, GUESS_META);
+    const auto localCategory = m_Host->categoryFor(download.category);
+    if (!localCategory) {
+      // A missing mapping should not block installing the archive.
+      log::debug("Nexus category {} has no mapping; installing without a category.",
+                 download.category);
+    } else {
+      categoryID = *localCategory;
     }
   }
 
@@ -1565,9 +1550,8 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
 
   // MO2 Revamped: the script extender's loader goes next to the game's exe
   if (filesTree != nullptr) {
-    if (auto result = installScriptExtender(filesTree, modName, gameName, modID, version,
-                                            newestVersion, categoryID, fileCategoryID,
-                                            repository)) {
+    if (auto result = installScriptExtender(filesTree, modName, download, modID,
+                                            version, categoryID)) {
       m_TesterInstaller = QStringLiteral("install.script_extender");
       return *result;
     }
@@ -1613,8 +1597,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
         p->detach();
         p->mapToArchive(*m_ArchiveHandler);
         m_TesterInstaller = QStringLiteral("install.collection_layout");
-        installResult = doInstall(modName, gameName, modID, version, newestVersion,
-                                  categoryID, fileCategoryID, repository);
+        installResult = doInstall(modName, download, modID, version, categoryID);
         if (installResult.result() == IPluginInstaller::RESULT_SUCCESS ||
             installResult.result() == IPluginInstaller::RESULT_SUCCESSCANCEL) {
           installResult.m_result = IPluginInstaller::RESULT_SUCCESS;
@@ -1680,8 +1663,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
 
             // the simple installer only prepares the installation, the rest
             // works the same for all installers
-            installResult = doInstall(modName, gameName, modID, version, newestVersion,
-                                      categoryID, fileCategoryID, repository);
+            installResult = doInstall(modName, download, modID, version, categoryID);
           }
         }
       }
@@ -1698,14 +1680,14 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
             log::info("trying custom installer '{}' (priority {})", installer->name(),
                       installer->priority());
             installResult.m_result =
-                installerCustom->install(modName, gameName, fileName, version, modID);
+                installerCustom->install(modName, download.gameName, fileName, version, modID);
             if (installResult.result() == IPluginInstaller::RESULT_SUCCESS ||
                 installResult.result() == IPluginInstaller::RESULT_SUCCESSCANCEL) {
               discardReplacedMod();
             } else {
               restoreReplacedMod();
             }
-            m_Host->setRepository(modName, repository);
+            m_Host->setRepository(modName, download.repository);
           }
         }
       }
@@ -1801,9 +1783,8 @@ extenderModWithRoot(std::shared_ptr<IFileTree> archive,
 
 std::optional<InstallationResult> InstallationManager::installScriptExtender(
     std::shared_ptr<IFileTree> tree, GuessedValue<QString>& modName,
-    const QString& gameName, int modID, const QString& version,
-    const QString& newestVersion, int categoryID, int fileCategoryID,
-    const QString& repository)
+    const InstallDecisions::DownloadMeta& download, int modID, const QString& version,
+    int categoryID)
 {
   const auto extender = m_Host->scriptExtender();
   if (extender == nullptr) {
@@ -1836,8 +1817,7 @@ std::optional<InstallationResult> InstallationManager::installScriptExtender(
     }
     modTree->mapToArchive(*m_ArchiveHandler);
     InstallationResult result =
-        doInstall(modName, gameName, modID, version, newestVersion, categoryID,
-                  fileCategoryID, repository);
+        doInstall(modName, download, modID, version, categoryID);
     if (result) {
       log::info("script extender: {} installed as a mod, its loader in Root",
                 QString(modName));
@@ -1883,8 +1863,7 @@ std::optional<InstallationResult> InstallationManager::installScriptExtender(
   }
   archiveTree->mapToArchive(*m_ArchiveHandler);
 
-  InstallationResult result = doInstall(modName, gameName, modID, version, newestVersion,
-                                        categoryID, fileCategoryID, repository);
+  InstallationResult result = doInstall(modName, download, modID, version, categoryID);
   if (!result) {
     return result;
   }

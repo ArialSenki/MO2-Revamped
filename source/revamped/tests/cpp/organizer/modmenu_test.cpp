@@ -572,6 +572,7 @@ void wholeList()
 void categories()
 {
   Rig r;
+  r.categories.list.push_back({"Orphan", 31, 99});
   auto a1 = r.info("A1");
   auto a2 = r.info("A2");
   a1->setCategory(10, true);
@@ -592,6 +593,7 @@ void categories()
   };
   CHECK(box("Armor") && box("Armor")->isChecked());
   CHECK(box("Boots") && !box("Boots")->isChecked());
+  CHECK(box("Orphan") && !box("Orphan")->isChecked());
   CHECK(box("Weapons && more") && !box("Weapons && more")->isChecked());
 
   // passing over the submenu changes nothing
