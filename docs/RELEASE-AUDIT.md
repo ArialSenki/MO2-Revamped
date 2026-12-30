@@ -1,5 +1,28 @@
 # Release audit
 
+## MO2 Revamped 2.0.2 for Windows x64
+
+[Changes](Windows-2.0.2.md) · [Español](Windows-2.0.2.es.md) · [Release history](../HISTORY.md)
+
+The Windows installer is unsigned. The Nexus ZIP contains the same EXE and SHA256SUMS.txt as the GitHub release. Compare the ZIP with the ZIP row and the extracted EXE with the EXE row.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| MO2-Revamped-Setup-2.0.2.exe | 280,820,224 | `529A25B1111C992A67D388308145CBBE011E8CFD9A35F26F1D7F9DF795860F49` |
+| MO2-Revamped-2.0.2-Windows-x64.zip | 280,820,578 | `1A3993066B951A5A8A7428BA7B5EED6B5214CC20B27E593046758B8BBE8AFCD1` |
+
+### What I checked
+
+- I built the editor and setup from [1cfd9b6](https://github.com/ArialSenki/MO2-Revamped/commit/1cfd9b6ddea0dcc74781447e9b1076eff80f28ee). The release tag adds documentation. I compared the files in the complete and isolated editions against their manifests, including 1,809 and 1,523 paths respectively. I also checked the compiled Python files and all 17 updated language catalogues.
+- Setup passed 458 checks with synthetic data and a private registry, plus 38 version checks.
+- In Windows Sandbox, I installed both Visual C++ runtimes and tested the published 2.0.1 installer, the 2.0.2 update, a restore to 2.0.1, another update and an uninstall with data retention. The complete and isolated editions passed 903 checks in total, including both restores. All 14 processes returned zero.
+- In a second Sandbox session I started the packaged editor with a simulated Skyrim Special Edition installation. I checked the window version, editor revision, on-demand C# FOMOD plugin and clean exit.
+- Before packaging I checked Gideon approval changes with a substitute process. All 20 cases passed. The wider Elden Ring test run passed 1,300 tests, with 5 skipped and 11 excluded for isolation. I checked 39 OMOD image cases, 172 selection-dialog assertions and 3 image-window cases, then loaded the mixed-mode plugin and checked its four interfaces.
+
+### Scope
+
+The elevated installer tests ran as SYSTEM in session 0. They did not exercise the interactive Windows permission prompt. I used synthetic profiles and saves. The final package tests did not include a live game, a real Gideon run or an authenticated Nexus download. I tested the last two Daybreak fixes locally without starting another cloud scan.
+
 ## MO2 Revamped 2.0.1 for Windows x64
 
 [Changes](Windows-2.0.1.md) · [Español](Windows-2.0.1.es.md) · [Release history](../HISTORY.md)

@@ -6,13 +6,14 @@
 
 ## MO2 Revamped
 
-[Files](https://www.nexusmods.com/site/mods/2612?tab=files) · [Nexus changelog](https://www.nexusmods.com/site/mods/2612?tab=logs) · [GitHub Releases](https://github.com/ArialSenki/MO2-Revamped/releases) · [CHANGELOG.md](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.1/CHANGELOG.md)
+[Files](https://www.nexusmods.com/site/mods/2612?tab=files) · [Nexus changelog](https://www.nexusmods.com/site/mods/2612?tab=logs) · [GitHub Releases](https://github.com/ArialSenki/MO2-Revamped/releases) · [CHANGELOG.md](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.2/CHANGELOG.md)
 
-**[2.0.1 for Windows x64](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.1)** is the stable release. [Installation and recovery](docs/user-guide/installing-and-updating.md) · [Guía en español](docs/user-guide/es/instalar-y-actualizar.md). [Linux 1.0.0 RC.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1) is a separate release candidate for native Steam and Proton Experimental.
+**[2.0.2 for Windows x64](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.2)** is the stable release. [Installation and recovery](docs/user-guide/installing-and-updating.md) · [Guía en español](docs/user-guide/es/instalar-y-actualizar.md). [Linux 1.0.0 RC.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1) is a separate release candidate for native Steam and Proton Experimental.
 
 | Version | Nexus Mods | GitHub Releases |
 | --- | --- | --- |
-| [`2.0.1`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.1) | [Windows x64 ZIP](https://www.nexusmods.com/site/mods/2612?tab=files) | [Windows x64 EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.1) |
+| [`2.0.2`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.2) | [Windows x64 ZIP](https://www.nexusmods.com/site/mods/2612?tab=files) | [Windows x64 EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.2) |
+| [`2.0.1`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.1) | [Windows x64 ZIP](https://www.nexusmods.com/site/mods/2612?tab=files#file-expander-header-14927) | [Windows x64 EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.1) |
 | [`Linux 1.0.0 RC.1`](https://github.com/ArialSenki/MO2-Revamped/tree/linux-v1.0.0-rc.1) | [Linux x86-64 ZIP](https://www.nexusmods.com/site/mods/2612?tab=files#file-expander-header-14919) | [Linux x86-64 TAR.GZ](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1) |
 | [`2.0.0`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0) | [Windows x64 ZIP](https://www.nexusmods.com/site/mods/2612?tab=files#file-expander-header-14849) | [Windows x64 EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0) |
 | [`2.0.0-rc.7`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.7) | [2026-12-28](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-28](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) |
