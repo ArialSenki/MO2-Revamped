@@ -6690,10 +6690,14 @@ Om en innehåller framsteg du vill ha, stäng spelet och kopiera tillbaka den.</
     <message>
       <source>Gideon is Reforged&apos;s own tool, in the mod&apos;s folder: {0}
 
-MO2 asks once for each version of the file. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
+MO2 asks again if Gideon or its dependencies change. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
       <translation>Gideon är Reforgeds eget verktyg, i modens mapp: {0}
 
-MO2 frågar en gång för varje version av filen. Om du väljer Inte nu blir moden kvar installerad; du kan skapa bilderna senare från Verktyg &gt; Reforged-gränssnittsbilder...</translation>
+MO2 frågar igen om Gideon eller något av dess beroenden ändras. Om du väljer Inte nu blir moden kvar installerad; du kan skapa bilderna senare från Verktyg &gt; Reforged-gränssnittsbilder...</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify Gideon and its dependencies. The tool did not run.</source>
+      <translation>MO2 kunde inte verifiera Gideon och dess beroenden. Verktyget kördes inte.</translation>
     </message>
     <message>
       <source>Allow</source>

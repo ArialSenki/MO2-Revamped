@@ -28,6 +28,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -489,22 +490,64 @@ def check_before_run(mod_root: Path, game_directory: Path | None) -> str | None:
     return None
 
 
-# the SHA-256 of each Gideon.exe the user let MO2 run after an install
-AllowedKey = "reforged_gideon_allowed"
+# No migration from reforged_gideon_allowed: those approvals only covered
+# Gideon.exe, without the DLLs and runtime files next to it.
+AllowedKey = "reforged_gideon_package_allowed_v2"
 # hashes kept: one per Reforged update the user said yes to
 _AllowedLimit = 32
 
 
+def _package_mode(path: Path) -> int:
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode) or (
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        # Never follow a junction, a symbolic link or an unknown redirect.
+        raise OSError(f"Cannot verify a linked Gideon package: {path}")
+    return info.st_mode
+
+
 def gideon_hash(tool: Path) -> str | None:
-    """SHA-256 of the Gideon.exe in this folder; None when unreadable."""
-    digest = hashlib.sha256()
+    """Fingerprint Gideon's local runtime, including added or removed files.
+
+    The tool can move with the mod. Paths within the package matter, as do
+    the contents. Never scan the mod itself, its UI archives, or the tree of
+    project inputs (thousands of textures and MO2's own status stamp).
+    """
+    digest = hashlib.sha256(b"MO2-Gideon-package-v2\0")
+    found_exe = False
     try:
-        with open(tool / "Gideon.exe", "rb") as file:
-            for block in iter(lambda: file.read(1024 * 1024), b""):
-                digest.update(block)
-    except OSError:
+        tool = tool.absolute()
+        for folder in reversed(tool.parents):
+            _package_mode(folder)
+        if not stat.S_ISDIR(_package_mode(tool)):
+            return None
+        folders = [tool]
+        while folders:
+            folder = folders.pop()
+            for path in sorted(folder.iterdir(), key=lambda entry: entry.name):
+                mode = _package_mode(path)
+                if stat.S_ISDIR(mode):
+                    if folder != tool or path.name.casefold() != "projects":
+                        folders.append(path)
+                    continue
+                if not stat.S_ISREG(mode):
+                    return None
+                if path.suffix.casefold() in {".log", ".md", ".txt"}:
+                    continue
+                if path == tool / "Gideon.exe":
+                    found_exe = True
+                name = path.relative_to(tool).as_posix().encode("utf-8")
+                digest.update(len(name).to_bytes(4, "big"))
+                digest.update(name)
+                content = hashlib.sha256()
+                with path.open("rb") as file:
+                    for block in iter(lambda: file.read(1024 * 1024), b""):
+                        content.update(block)
+                digest.update(content.digest())
+    except (OSError, ValueError):
         return None
-    return digest.hexdigest()
+    return digest.hexdigest() if found_exe else None
 
 
 def _allowed_hashes(organizer, plugin_name: str) -> list[str]:
@@ -516,15 +559,27 @@ def _allowed_hashes(organizer, plugin_name: str) -> list[str]:
 
 
 def allowed_to_run(parent, tool: Path, organizer, plugin_name: str) -> bool:
-    """Before MO2 runs Gideon on its own (after an install): the user's yes,
-    asked once per Gideon.exe (by its SHA-256). A no is not remembered."""
+    """Compatibility for callers that only need the permission decision."""
+    return approved_gideon_hash(parent, tool, organizer, plugin_name) is not None
+
+
+def _verification_failed(parent) -> None:
+    QMessageBox.warning(
+        parent,
+        _tr("Reforged UI images"),
+        _tr("MO2 could not verify Gideon and its dependencies. The tool did not run."),
+    )
+
+
+def approved_gideon_hash(parent, tool: Path, organizer, plugin_name: str) -> str | None:
+    """The package approved for the automatic run, or None. Never remember a no."""
     digest = gideon_hash(tool)
     if digest is None:
-        qWarning(f"Elden Ring MO2: could not read {tool / 'Gideon.exe'}; Gideon not run.")
-        return False
+        qWarning(f"Elden Ring MO2: could not read the Gideon package in '{tool}'; Gideon not run.")
+        return None
     allowed = _allowed_hashes(organizer, plugin_name)
     if digest in allowed:
-        return True
+        return digest
     box = QMessageBox(parent)
     box.setIcon(QMessageBox.Icon.Question)
     box.setWindowTitle(_tr("Reforged UI images"))
@@ -534,29 +589,33 @@ def allowed_to_run(parent, tool: Path, organizer, plugin_name: str) -> bool:
     box.setInformativeText(
         _tr(
             "Gideon is Reforged's own tool, in the mod's folder: {0}\n\n"
-            "MO2 asks once for each version of the file. If you choose Not now, the mod "
+            "MO2 asks again if Gideon or its dependencies change. If you choose Not now, the mod "
             "stays installed; you can create the images later from Tools > Reforged UI "
             "images..."
         ).format(tool / "Gideon.exe")
     )
     allow = box.addButton(_tr("Allow"), QMessageBox.ButtonRole.AcceptRole)
-    box.addButton(_tr("Not now"), QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(allow)
+    later = box.addButton(_tr("Not now"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(later)
     box.exec()
     box.deleteLater()
     if box.clickedButton() is not allow:
         qInfo("Elden Ring MO2: Gideon not run after the install: the user said no.")
-        return False
+        return None
+    if gideon_hash(tool) != digest:
+        _verification_failed(parent)
+        return None
     allowed = [value for value in allowed if value != digest] + [digest]
     try:
         organizer.setPersistent(plugin_name, AllowedKey, ",".join(allowed[-_AllowedLimit:]))
     except (AttributeError, RuntimeError) as error:
         qWarning(f"Elden Ring MO2: could not save the permission for Gideon: {error}")
-    return True
+    return digest
 
 
 def create_images(
-    parent, mod_name: str, mod_root: Path, game_directory: Path | None, organizer=None
+    parent, mod_name: str, mod_root: Path, game_directory: Path | None, organizer=None,
+    *, approved_hash: str | None = None,
 ) -> bool:
     """Runs Gideon for this Reforged mod with a progress window. True when
     the images are in place; any failure has been shown to the user. With
@@ -566,7 +625,14 @@ def create_images(
     if problem is not None:
         QMessageBox.warning(parent, title, problem)
         return False
+    # Check before setting aside any existing archives. The installer passes
+    # the exact package the user approved. Manual runs have their own explicit
+    # button and do not remember a permission.
     tool = find_gideon(mod_root)
+    current_hash = gideon_hash(tool) if tool is not None else None
+    if current_hash is None or (approved_hash is not None and current_hash != approved_hash):
+        _verification_failed(parent)
+        return False
     made = tool.parent.parent / "menu" / "hi"
     # where the game reads them too (kept as it came): set aside, not deleted,
     # so a failed or canceled run gives them back
@@ -608,7 +674,13 @@ def create_images(
     progress.setAutoReset(False)
 
     run = GideonRun(tool)
-    qInfo(f"Elden Ring MO2: running Gideon for {mod_name}: {subprocess.list2cmdline(run.command())}")
+    qInfo(f"Elden Ring MO2: preparing Gideon for {mod_name}: {subprocess.list2cmdline(run.command())}")
+    # A refresh or a file update during preparation invalidates this run.
+    if gideon_hash(tool) != current_hash:
+        progress.deleteLater()
+        _restore(aside)
+        _verification_failed(parent)
+        return False
     try:
         run.start()
     except OSError as error:

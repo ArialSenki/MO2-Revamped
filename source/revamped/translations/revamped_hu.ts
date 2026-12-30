@@ -6696,10 +6696,14 @@ Ha valamelyik olyan előrehaladást tartalmaz, amelyet meg szeretne tartani, zá
     <message>
       <source>Gideon is Reforged&apos;s own tool, in the mod&apos;s folder: {0}
 
-MO2 asks once for each version of the file. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
+MO2 asks again if Gideon or its dependencies change. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
       <translation>A Gideon a Reforged saját eszköze, a mod mappájában: {0}
 
-Az MO2 a fájl minden verziójánál egyszer kérdez. Ha a Most nem lehetőséget választja, a mod telepítve marad; a képeket később elkészítheti az Eszközök &gt; Reforged felületi képei... alatt.</translation>
+Az MO2 újra engedélyt kér, ha a Gideon vagy valamelyik függősége megváltozik. Ha a Most nem lehetőséget választja, a mod telepítve marad; a képeket később elkészítheti az Eszközök &gt; Reforged felületi képei... alatt.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify Gideon and its dependencies. The tool did not run.</source>
+      <translation>Az MO2 nem tudta ellenőrizni a Gideont és a függőségeit. Az eszköz nem indult el.</translation>
     </message>
     <message>
       <source>Allow</source>

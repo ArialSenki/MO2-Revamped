@@ -6012,10 +6012,14 @@ If one holds progress you want, close the game and copy it back.</source>
     <message>
       <source>Gideon is Reforged&apos;s own tool, in the mod&apos;s folder: {0}
 
-MO2 asks once for each version of the file. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
+MO2 asks again if Gideon or its dependencies change. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
       <translation>Gideon 是 Reforged 自己的工具，位於模組的資料夾中：{0}
 
-MO2 對該檔案的每個版本只詢問一次。如果您選擇「現在不要」，模組仍會保持安裝；您之後可以從「工具 &gt; Reforged 介面圖片...」建立圖片。</translation>
+如果 Gideon 或其相依項目有變更，MO2 會再次詢問您。如果您選擇「現在不要」，模組仍會保持安裝；您之後可以從「工具 &gt; Reforged 介面圖片...」建立圖片。</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify Gideon and its dependencies. The tool did not run.</source>
+      <translation>MO2 無法驗證 Gideon 及其相依項目。工具未執行。</translation>
     </message>
     <message>
       <source>Allow</source>

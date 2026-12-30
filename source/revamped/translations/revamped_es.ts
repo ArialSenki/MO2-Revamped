@@ -2980,10 +2980,14 @@ Si alguna tiene un progreso que quieres, cierra el juego y vuelve a copiarla.</t
     <message>
       <source>Gideon is Reforged's own tool, in the mod's folder: {0}
 
-MO2 asks once for each version of the file. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
+MO2 asks again if Gideon or its dependencies change. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
       <translation>Gideon es la herramienta propia de Reforged, en la carpeta del mod: {0}
 
-MO2 pregunta una vez por cada versión del archivo. Si eliges Ahora no, el mod queda instalado igualmente; puedes crear las imágenes más tarde desde Herramientas &gt; Imágenes de interfaz de Reforged...</translation>
+MO2 volverá a preguntarte si cambia Gideon o alguna de sus dependencias. Si eliges Ahora no, el mod queda instalado igualmente; puedes crear las imágenes más tarde desde Herramientas &gt; Imágenes de interfaz de Reforged...</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify Gideon and its dependencies. The tool did not run.</source>
+      <translation>MO2 no pudo verificar Gideon y sus dependencias. La herramienta no se ejecutó.</translation>
     </message>
     <message>
       <source>Allow</source>

@@ -6748,10 +6748,14 @@ Pokud některé obsahuje postup, který chcete, zavřete hru a zkopírujte je zp
     <message>
       <source>Gideon is Reforged&apos;s own tool, in the mod&apos;s folder: {0}
 
-MO2 asks once for each version of the file. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
+MO2 asks again if Gideon or its dependencies change. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
       <translation>Gideon je vlastní nástroj Reforged ve složce modu: {0}
 
-MO2 se ptá jednou pro každou verzi souboru. Pokud zvolíte Teď ne, mod zůstane nainstalován; obrázky můžete vytvořit později v Nástroje &gt; Obrázky UI Reforged...</translation>
+Pokud se změní Gideon nebo některá z jeho závislostí, MO2 se zeptá znovu. Pokud zvolíte Teď ne, mod zůstane nainstalován; obrázky můžete vytvořit později v Nástroje &gt; Obrázky UI Reforged...</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify Gideon and its dependencies. The tool did not run.</source>
+      <translation>MO2 se nepodařilo ověřit Gideon a jeho závislosti. Nástroj se nespustil.</translation>
     </message>
     <message>
       <source>Allow</source>

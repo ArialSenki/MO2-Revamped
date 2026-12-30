@@ -2984,10 +2984,14 @@ Wenn einer davon Fortschritt enthält, den du behalten möchtest, schließe das 
     <message>
       <source>Gideon is Reforged's own tool, in the mod's folder: {0}
 
-MO2 asks once for each version of the file. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
+MO2 asks again if Gideon or its dependencies change. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
       <translation>Gideon ist das eigene Werkzeug von Reforged, im Ordner der Mod: {0}
 
-MO2 fragt einmal für jede Version der Datei. Wenn du Nicht jetzt wählst, bleibt die Mod trotzdem installiert; du kannst die Bilder später über Werkzeuge &gt; Reforged-UI-Bilder... erstellen.</translation>
+MO2 fragt erneut nach, wenn sich Gideon oder eine seiner Abhängigkeiten ändert. Wenn du Nicht jetzt wählst, bleibt die Mod trotzdem installiert; du kannst die Bilder später über Werkzeuge &gt; Reforged-UI-Bilder... erstellen.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify Gideon and its dependencies. The tool did not run.</source>
+      <translation>MO2 konnte Gideon und seine Abhängigkeiten nicht überprüfen. Das Werkzeug wurde nicht ausgeführt.</translation>
     </message>
     <message>
       <source>Allow</source>

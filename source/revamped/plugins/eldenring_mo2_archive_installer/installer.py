@@ -376,17 +376,20 @@ class EldenRingArchiveInstaller(mobase.IPluginInstallerSimple):
             if tool is None or reforged_ui.up_to_date(root):
                 return
             # MO2 runs a program of the archive here, without the user's
-            # click: asked once per Gideon.exe (Tools > Reforged UI images
+            # click: asked once per Gideon package (Tools > Reforged UI images
             # and the launch check run it from the user's own button)
-            if not reforged_ui.allowed_to_run(
+            approved = reforged_ui.approved_gideon_hash(
                 self._parentWidget(), tool, self._organizer, self.name()
-            ):
+            )
+            if approved is None:
                 return
             try:
                 game = Path(self._organizer.managedGame().gameDirectory().absolutePath())
             except (AttributeError, RuntimeError):
                 game = None
-            reforged_ui.create_images(self._parentWidget(), mod_name, root, game, self._organizer)
+            reforged_ui.create_images(
+                self._parentWidget(), mod_name, root, game, self._organizer, approved_hash=approved
+            )
         except Exception as error:
             # the mod is installed either way
             qCritical(f"Elden Ring MO2: could not make Reforged's UI images: {error!r}")

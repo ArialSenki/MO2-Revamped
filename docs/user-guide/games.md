@@ -269,14 +269,21 @@ native bridge, also with Seamless Co-op and ELDEN RING Reforged.
 
 **Reforged UI images.** ELDEN RING Reforged's tutorial and item pictures come
 from an archive (`menu\hi\00_Solo`, about 2 GB) that its own tool, Gideon,
-makes from your game files. After installing or updating Reforged, MO2 runs
-Gideon and puts the archive in the mod; the game folder isn't changed. To make
-it again: Tools > **Reforged UI images...**. Without it, the tutorials show
-"You are missing Reforged UI images". MO2 warns before starting the game when
-the archive is missing, and when another active mod (The Convergence brings
-one) has its own `00_Solo` with a higher priority than Reforged. Reforged
-installed with a version before beta 18 has no Gideon: reinstall it from its
-archive.
+makes from your game files. When you install or update Reforged, MO2 asks
+before running Gideon to create missing images. It remembers your approval
+for that copy of Gideon and its dependencies. If either changes, MO2 asks
+again. You may see this prompt once after upgrading MO2, even if you
+previously allowed Gideon.
+
+**Not now** is selected by default. Reforged stays installed, and you can
+create the images later from Tools > **Reforged UI images...**. MO2 puts the
+archive in the mod and leaves the game folder untouched. Without the archive,
+tutorials show "You are missing Reforged UI images".
+
+Before you start the game, MO2 warns you if the archive is missing or if
+another active mod, such as The Convergence, has its own `00_Solo` with
+higher priority. If you installed Reforged with a version older than
+beta 18, reinstall it from its archive to include Gideon.
 
 **Saves.** Tools > **Save isolation** chooses where saves go:
 

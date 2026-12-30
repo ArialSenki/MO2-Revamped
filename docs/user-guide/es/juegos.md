@@ -283,14 +283,22 @@ nativo de MO2 Revamped, también con Seamless Co-op y ELDEN RING Reforged.
 **Imágenes de interfaz de Reforged.** Las imágenes de los tutoriales y de los
 objetos de ELDEN RING Reforged vienen de un archivo (`menu\hi\00_Solo`, unos
 2 GB) que crea su propia herramienta, Gideon, a partir de tus archivos del
-juego. Después de instalar o actualizar Reforged, MO2 ejecuta Gideon y pone el
-archivo en el mod; la carpeta del juego no se toca. Para crearlo de nuevo:
-Herramientas > **Imágenes de interfaz de Reforged...**. Sin él, los tutoriales
-muestran "You are missing Reforged UI images". MO2 avisa antes de iniciar el
-juego si falta el archivo, y si otro mod activo (The Convergence trae uno)
-tiene su propio `00_Solo` con más prioridad que Reforged. Un Reforged instalado
-con una versión anterior a la beta 18 no tiene Gideon: reinstálalo desde su
-archivo.
+juego. Al instalar o actualizar Reforged, MO2 te pide permiso para ejecutar
+Gideon si faltan las imágenes. Recuerda tu autorización para esa copia de
+Gideon y sus dependencias. Si cambia alguna de ellas o el propio Gideon,
+MO2 vuelve a preguntarte. Al actualizar MO2 es posible que veas el aviso
+una vez más, aunque ya hubieras autorizado la herramienta.
+
+La opción predeterminada es **Ahora no**. Reforged queda instalado y puedes
+crear las imágenes más tarde desde Herramientas > **Imágenes de interfaz de
+Reforged...**. MO2 guarda el archivo en el mod y deja intacta la carpeta del
+juego. Sin ese archivo, los tutoriales muestran "You are missing Reforged UI
+images".
+
+Antes de iniciar el juego, MO2 te avisa si falta el archivo o si otro mod
+activo, como The Convergence, tiene su propio `00_Solo` con más prioridad.
+Si instalaste Reforged con una versión anterior a la beta 18, vuelve a
+instalarlo desde su archivo para incluir Gideon.
 
 **Partidas.** Herramientas > **Aislamiento de partidas** elige dónde van las
 partidas:

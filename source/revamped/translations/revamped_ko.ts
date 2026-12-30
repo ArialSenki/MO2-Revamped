@@ -6104,10 +6104,14 @@ If one holds progress you want, close the game and copy it back.</source>
     <message>
       <source>Gideon is Reforged&apos;s own tool, in the mod&apos;s folder: {0}
 
-MO2 asks once for each version of the file. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
+MO2 asks again if Gideon or its dependencies change. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
       <translation>Gideon은 모드 폴더에 있는 Reforged 자체 도구입니다: {0}
 
-MO2는 파일의 각 버전마다 한 번 묻습니다. 나중에를 선택해도 모드는 설치된 채로 유지되며, 도구 &gt; Reforged UI 이미지...에서 나중에 이미지를 만들 수 있습니다.</translation>
+Gideon이나 해당 도구가 의존하는 파일이 변경되면 MO2가 다시 허가를 요청합니다. 나중에를 선택해도 모드는 설치된 채로 유지되며, 도구 &gt; Reforged UI 이미지...에서 나중에 이미지를 만들 수 있습니다.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify Gideon and its dependencies. The tool did not run.</source>
+      <translation>MO2가 Gideon과 해당 도구가 의존하는 파일을 검증할 수 없어 도구를 실행하지 않았습니다.</translation>
     </message>
     <message>
       <source>Allow</source>

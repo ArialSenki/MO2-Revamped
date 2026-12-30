@@ -6246,10 +6246,14 @@ Als een ervan voortgang bevat die je wilt, sluit je het spel en kopieer je hem t
     <message>
       <source>Gideon is Reforged&apos;s own tool, in the mod&apos;s folder: {0}
 
-MO2 asks once for each version of the file. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
+MO2 asks again if Gideon or its dependencies change. If you choose Not now, the mod stays installed; you can create the images later from Tools &gt; Reforged UI images...</source>
       <translation>Gideon is het eigen hulpmiddel van Reforged, in de map van de mod: {0}
 
-MO2 vraagt het één keer voor elke versie van het bestand. Als je Niet nu kiest, blijft de mod geïnstalleerd; je kunt de afbeeldingen later maken via Hulpmiddelen &gt; UI-afbeeldingen van Reforged...</translation>
+MO2 vraagt opnieuw om toestemming als Gideon of een van de bijbehorende afhankelijkheden verandert. Als je Niet nu kiest, blijft de mod geïnstalleerd; je kunt de afbeeldingen later maken via Hulpmiddelen &gt; UI-afbeeldingen van Reforged...</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify Gideon and its dependencies. The tool did not run.</source>
+      <translation>MO2 kon Gideon en de bijbehorende afhankelijkheden niet verifiëren. Het hulpmiddel is niet uitgevoerd.</translation>
     </message>
     <message>
       <source>Allow</source>
