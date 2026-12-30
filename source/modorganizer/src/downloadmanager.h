@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef DOWNLOADMANAGER_H
 #define DOWNLOADMANAGER_H
 
+#include "downloadbudget.h"
 #include "downloadmeta.h"
 #include "serverinfo.h"
 #include <QElapsedTimer>
@@ -702,6 +703,7 @@ private:
 
   QVector<std::tuple<QString, int, int>> m_PendingDownloads;
 
+  Revamped::DownloadBudget m_DownloadBudget;
   QVector<DownloadInfo*> m_ActiveDownloads;
   // MO2 Revamped: names (lower case) of downloads between addDownload() and
   // their place in m_ActiveDownloads: events run in between, and a second

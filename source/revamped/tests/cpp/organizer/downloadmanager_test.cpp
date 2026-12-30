@@ -56,6 +56,12 @@ struct ResumeAt
   friend type reach(ResumeAt);
 };
 template struct Reach<ResumeAt, &DownloadManager::resumeDownloadInt>;
+struct DMBudget
+{
+  using type = Revamped::DownloadBudget DownloadManager::*;
+  friend type reach(DMBudget);
+};
+template struct Reach<DMBudget, &DownloadManager::m_DownloadBudget>;
 
 namespace
 {
@@ -369,6 +375,132 @@ bool addManual(Fix& f, ManualReply* reply, const QString& name, const QString& l
   MOBase::ModRepositoryFileInfo info("", 0, 0);
   info.repository = "Other";
   return f.dm->addDownload(reply, QStringList{url}, name, "", 0, 0, &info);
+}
+
+// No requests leave these cases. The tiny byte counts stand in for large
+// files, with a second drive and other active transfers modelled explicitly.
+void testDownloadBudget()
+{
+  Revamped::DownloadBudget budget;
+  budget.maximum = 12;
+  budget.reserve = 4;
+  CHECK(budget.fits(4, 8, 12));
+  CHECK(!budget.fits(4, 9, 20));
+  CHECK(!budget.fits(4, 8, 11));
+  CHECK(!budget.fits(0, 0, -1));
+  CHECK(!budget.fits(1, std::numeric_limits<qint64>::max(), 21));
+
+  ManualReply first("https://files.test/a.zip");
+  ManualReply second("https://files.test/b.zip");
+  ManualReply third("https://files.test/c.zip");
+  CHECK(budget.claim(&first, {"A", 16}, 8));
+  CHECK(!budget.claim(&second, {"A", 16}, 5));
+  CHECK(budget.claim(&second, {"A", 16}, 4));
+  CHECK(budget.claim(&third, {"B", 16}, 12));
+  // Four bytes of the first file were flushed. Exactly eight remain free
+  // for data, including the second file's reservation.
+  CHECK(budget.claim(&first, {"A", 12}, 4));
+  CHECK(!budget.claim(&third, {"A", 12}, 1));
+  budget.release(&first);
+  CHECK(budget.claim(&third, {"A", 12}, 4));
+  budget.release(&second);
+  budget.release(&third);
+  CHECK(budget.claim(&first, {"A", 16}, 12));
+  budget.release(&first);
+
+  QFile file(kit::scratch("dl-budget-file") + "/a.zip");
+  CHECK(file.open(QIODevice::WriteOnly));
+  first.head(200, {{"Content-Length", "12"}});
+  CHECK(budget.begin(file, &first, false));
+  CHECK(budget.write(file, &first, "abc") == 3);
+  const auto volume = Revamped::DownloadBudget::available(file).volume;
+  CHECK(budget.claim(&second, {volume, 16}, 3));
+  CHECK(!budget.claim(&second, {volume, 16}, 4));
+  CHECK(budget.write(file, &first, "defghijkl") == 9);
+  CHECK(budget.claim(&second, {volume, 16}, 12));
+  budget.release(&second);
+  CHECK(budget.write(file, &first, "m") == -1);
+  CHECK(Revamped::DownloadBudget::exceeded(&first));
+  CHECK(file.size() == 12);
+  file.close();
+  CHECK(kit::read(file.fileName()) == "abcdefghijkl");
+}
+
+void testBudgetHeaders()
+{
+  Fix f("dl-budget");
+  auto& budget = (*f.dm).*reach(DMBudget{});
+  budget.maximum = 8;
+  budget.reserve = 1;
+  QStringList messages;
+  QObject::connect(f.dm.get(), &S::showMessage, [&](const QString& m) { messages << m; });
+
+  auto* early = new ManualReply("https://files.test/early.7z");
+  early->head(200, {{"Content-Length", "9"}});
+  CHECK(!addManual(f, early, "early.7z"));
+  CHECK(f.find("early.7z") < 0);
+  CHECK(!QFile::exists(f.path("early.7z.unfinished")));
+  CHECK(!QFile::exists(f.path("early.7z.unfinished.meta")));
+
+  auto* late = new ManualReply("https://files.test/late.7z");
+  CHECK(addManual(f, late, "late.7z"));
+  late->head(200, {{"Content-Length", "9"}});
+  CHECK(Revamped::DownloadBudget::exceeded(late));
+  CHECK(waitFor([&] { return f.find("late.7z") < 0 && !messages.empty(); }));
+  CHECK(!QFile::exists(f.path("late.7z.unfinished")));
+
+  auto* stream = new ManualReply("https://files.test/stream.7z");
+  CHECK(addManual(f, stream, "stream.7z"));
+  stream->head(200);
+  stream->push("12345");
+  stream->push("6789", true);  // the last chunk arrives with finished()
+  stream->finish();
+  CHECK(f.find("stream.7z") < 0);
+  CHECK(!QFile::exists(f.path("stream.7z.unfinished")));
+  CHECK(!QFile::exists(f.path("stream.7z")));
+
+  auto* changing = new ManualReply("https://files.test/changing.7z");
+  CHECK(addManual(f, changing, "changing.7z"));
+  changing->head(200, {{"Content-Length", "6"}});
+  changing->push("12");
+  changing->head(200, {{"Content-Length", "9"}});
+  CHECK(waitFor([&] { return f.find("changing.7z") < 0; }));
+
+  const QString url = "https://files.test/resume.7z?sig=DEMO_48_ONLY";
+  auto* partial = new ManualReply(url);
+  partial->head(200, {{"Content-Length", "8"}});
+  CHECK(addManual(f, partial, "resume.7z", url));
+  partial->push("abc");
+  f.dm->pauseDownload(f.find("resume.7z"));
+  CHECK(f.waitState("resume.7z", S::STATE_PAUSED));
+  auto* refused = new ManualReply(url);
+  f.host.scripted.push_back(refused);
+  f.dm->resumeDownload(f.find("resume.7z"));
+  refused->head(206, {{"Content-Length", "6"}});
+  CHECK(f.waitState("resume.7z", S::STATE_PAUSED));
+  CHECK(kit::read(f.path("resume.7z.unfinished")) == "abc");
+
+  // When the server ignores Range, eight bytes replace the old three.
+  auto* restart = new ManualReply(url);
+  restart->head(200, {{"Content-Length", "8"}});
+  f.host.scripted.push_back(restart);
+  f.dm->resumeDownload(f.find("resume.7z"));
+  CHECK(f.is("resume.7z", S::STATE_DOWNLOADING));
+  restart->push("12345678");
+  restart->finish();
+  CHECK(f.waitState("resume.7z", S::STATE_READY));
+  CHECK(kit::read(f.path("resume.7z")) == "12345678");
+  CHECK(kit::logHas("request resume from url [URL]", false));
+  CHECK(!kit::logHas("DEMO_48_ONLY"));
+
+  f.dm->addNXMDownload("nxm://skyrimspecialedition/mods/20/files/1", false);
+  const auto req = f.host.last("fileinfo");
+  CHECK(req.id >= 0);
+  f.dm->nxmRequestFailed("SkyrimSE", 20, 1, req.userData, req.id, 403,
+                         "token=LOG_DEMO_48 https://files.test/m.7z?key=DEMO_48_ONLY");
+  CHECK(kit::logHas("Nexus refused the request", false));
+  CHECK(!kit::logHas("LOG_DEMO_48", false));
+  CHECK(!kit::logHas("DEMO_48_ONLY"));
 }
 
 void testManual()
@@ -2335,6 +2467,8 @@ int main(int argc, char** argv)
   // crashed in QNetworkReply::downloadProgress now and then, in testWriteFailure)
   app.setQuitOnLastWindowClosed(false);  // the boxes come and go
   QTimer::singleShot(0, &app, [&] {
+    run("testDownloadBudget", testDownloadBudget);
+    run("testBudgetHeaders", testBudgetHeaders);
     run("testManual", testManual);
     run("testShortReply", testShortReply);
     run("testNexusResume", testNexusResume);

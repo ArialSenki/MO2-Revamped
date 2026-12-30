@@ -1,5 +1,4 @@
-"""The bug report's redaction of Seamless Co-op's password, wherever the key is
-on a line (not shipped).
+"""Bug report redaction, including signed downloads and account data (not shipped).
 
     py -3.12 -I source/revamped/tests/stability/test_report_redaction.py
 
@@ -11,8 +10,10 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
@@ -88,6 +89,61 @@ class NexusSignIn(unittest.TestCase):
     def test_ordinary_codes_stay(self) -> None:
         text = "exit code 0, error code: 5\n"
         self.assertEqual(self.redact(text), text)
+
+
+class SignedDownloads(unittest.TestCase):
+    """Only synthetic messages. Never read a user's log or contact a service."""
+
+    def setUp(self) -> None:
+        self.redact = mo2_revamped_info._Redactor()
+
+    def test_links_removed_in_full(self) -> None:
+        for link in (
+            "https://cdn.example.invalid/fixture-path/archive.zip?md5=fixture-md5&expires=1234",
+            "nxm://example/mods/10/files/20?key=fixture-key&user_id=1234",
+            r"https:\/\/cdn.example.invalid\/fixture-path\/archive.zip",
+            "https%3A%2F%2Fcdn.example.invalid%2Ffixture-path",
+        ):
+            with self.subTest(link=link):
+                self.assertEqual(self.redact("GET " + link + " 200"), "GET <removed> 200")
+
+    def test_individual_signature_fields(self) -> None:
+        for field in ("sig", "Signature", "X-Amz-Signature", "X-Amz-Credential",
+                      "X-Amz-Security-Token", "Key-Pair-Id", "Policy", "md5",
+                      "expires", "download_key"):
+            with self.subTest(field=field):
+                self.assertEqual(self.redact(f"{field}=fixture-value&count=7"),
+                                 "<removed>&count=7")
+
+    def test_headers_are_filtered_without_changing_other_lines(self) -> None:
+        for header in ("Authorization", "Cookie", "Set-Cookie", "apikey"):
+            with self.subTest(header=header):
+                message = f"{header}: fixture-value\nContent-Length: 42\n"
+                self.assertEqual(self.redact(message),
+                                 f"{header}: <removed>\nContent-Length: 42\n")
+
+    def test_report_filters_summary_log_and_read_errors(self) -> None:
+        cls = mo2_revamped_info.Mo2RevampedInfo
+        tool = mock.Mock(LogLines={}, DefaultLogLines=10)
+        tool._report_summary.return_value = "Status X-Amz-Signature=fixture-summary"
+        with tempfile.TemporaryDirectory() as directory:
+            sample = Path(directory) / "sample.txt"
+            sample.write_text("GET https://cdn.example.invalid/fixture-path 200\n",
+                              encoding="utf-8")
+            tool._diagnostic_log_files.return_value = [
+                ("logs/mo_interface.log", sample),
+                ("logs/memory_diagnostics.log", Path(directory) / "unavailable.txt"),
+            ]
+            tool._log_tail.side_effect = [
+                cls._log_tail(sample, 10),
+                OSError("Policy=fixture-error"),
+            ]
+            files = dict(cls._build_report(tool))
+        self.assertEqual(files["report.txt"], "Status <removed>")
+        self.assertEqual(files["logs/mo_interface.log"], "GET <removed> 200\n")
+        self.assertIn("Could not read logs/memory_diagnostics.log: <removed>",
+                      files["included-files.txt"])
+        self.assertNotIn("fixture-", "".join(files.values()))
 
 
 class TesterReport(unittest.TestCase):

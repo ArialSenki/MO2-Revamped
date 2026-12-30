@@ -18,7 +18,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "../../revamped/safeinput.h"
-#include "downloadbudget.h"
 #include "downloadmanager.h"
 #include "downloadlogic.h"
 #include "downloadrules.h"
@@ -757,6 +756,10 @@ bool DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownl
 {
   reply->setReadBufferSize(
       1024 * 1024);  // don't read more than 1MB at once to avoid memory troubles
+  if (resume && newDownload->m_Reply != nullptr) {
+    // A resume can take over before the previous reply finishes aborting.
+    m_DownloadBudget.release(newDownload->m_Reply);
+  }
   newDownload->m_Reply = reply;
   setState(newDownload, STATE_DOWNLOADING);
   if (newDownload->m_Urls.count() == 0) {
@@ -775,8 +778,11 @@ bool DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownl
   newDownload->m_Stalled         = false;
   createMetaFile(newDownload);
 
-  const bool permitted = Revamped::DownloadBudget::begin(newDownload->m_Output, reply, resume);
+  connect(reply, &QObject::destroyed, this,
+          [this, reply] { m_DownloadBudget.release(reply); });
+  const bool permitted = m_DownloadBudget.begin(newDownload->m_Output, reply, resume);
   if (!permitted || !newDownload->m_Output.open(mode)) {
+    m_DownloadBudget.release(reply);
     // MO2 Revamped: the reply stops and the download goes (or, resumed, pauses
     // again) instead of running on with nowhere to write
     const QString error = !permitted ? tr("Download stopped. Check the maximum file size and free disk space.") : tr("failed to download %1: could not open output file: %2")
@@ -2700,19 +2706,19 @@ void DownloadManager::nxmRequestFailed(QString gameName, int modID, int fileID,
   // MO2 Revamped: a refused link is said as such (a request for an nxm link,
   // which has no download yet; 401 is the API key's, not the link's); the rest
   // as before, without the link's key
+  const QString safeError = Revamped::safeLog(withoutQuery(errorString));
   switch (DownloadLogic::requestFailureReport(linkRequest, errorCode)) {
   case DownloadLogic::FailureReport::Refused:
-    log::warn("Nexus refused the request ({}): {}", errorCode, withoutQuery(errorString));
+    log::warn("Nexus refused the request ({}): {}", errorCode, safeError);
     emit showMessage(tr("Nexus refused the download link (it may have expired). Click "
                         "the download on Nexus again."));
     break;
   case DownloadLogic::FailureReport::AsGiven:
     // the link of another account, or a Premium one: NexusInterface says which
-    emit showMessage(errorString);
+    emit showMessage(safeError);
     break;
   case DownloadLogic::FailureReport::Failed:
-    emit showMessage(
-        tr("Failed to request file info from nexus: %1").arg(withoutQuery(errorString)));
+    emit showMessage(tr("Failed to request file info from nexus: %1").arg(safeError));
     break;
   }
 }
@@ -2751,12 +2757,17 @@ void DownloadManager::downloadFinished(int index)
     // what is left in the reply, also when no progress was seen (see startDownload())
     if (reply->isOpen() && wasOpen && reply->bytesAvailable() > 0) {
       const QByteArray data = reply->readAll();
-      if (acceptReplyData(info, reply) && Revamped::DownloadBudget::write(info->m_Output, reply, data) < data.size()) {
+      if (acceptReplyData(info, reply) &&
+          m_DownloadBudget.write(info->m_Output, reply, data) < data.size()) {
         writeFailed = true;
       }
     }
+    m_DownloadBudget.release(reply);
     if (Revamped::DownloadBudget::exceeded(reply)) {
-      setState(info, STATE_CANCELING);
+      // A refused resume must not remove the partial file we started with.
+      if (info->m_State != STATE_CANCELED && info->m_State != STATE_CANCELING) {
+        setState(info, info->m_ResumePos > 0 ? STATE_PAUSING : STATE_CANCELING);
+      }
       QMetaObject::invokeMethod(this, [this] {
         emit showMessage(tr("Download stopped. Check the maximum file size and free disk space."));
       }, Qt::QueuedConnection);
@@ -3052,7 +3063,12 @@ void DownloadManager::metaDataChanged()
     // the server answered: the time without data counts from here (it may
     // have waited in Qt's queue for a connection before)
     info->m_LastDataAt = info->m_StartTime.elapsed();
-    QString newName = nameForUnnamed(info->m_Reply);
+    QNetworkReply* reply = info->m_Reply;
+    if (!m_DownloadBudget.checkHeaders(info->m_Output, reply)) {
+      QMetaObject::invokeMethod(reply, [reply] { reply->abort(); }, Qt::QueuedConnection);
+      return;
+    }
+    QString newName = nameForUnnamed(reply);
     if (!newName.isEmpty() && (info->m_FileName.isEmpty() || info->m_NameIsFallback)) {
       // MO2 Revamped: a free name. Two nameless links the server names alike
       // (the same link started twice) took the same one: the second rename
@@ -3116,7 +3132,7 @@ void DownloadManager::writeData(DownloadInfo* info)
     if (!acceptReplyData(info, reply)) {
       return;
     }
-    const qint64 ret = Revamped::DownloadBudget::write(info->m_Output, reply, data);
+    const qint64 ret = m_DownloadBudget.write(info->m_Output, reply, data);
     if (Revamped::DownloadBudget::exceeded(reply)) {
       QMetaObject::invokeMethod(reply, [reply] { reply->abort(); }, Qt::QueuedConnection);
       return;
@@ -3148,6 +3164,9 @@ void DownloadManager::writeData(DownloadInfo* info)
 
 bool DownloadManager::acceptReplyData(DownloadInfo* info, QNetworkReply* reply)
 {
+  if (Revamped::DownloadBudget::exceeded(reply)) {
+    return false;
+  }
   const auto verdict = DownloadRules::classifyReplyData(
       httpStatus(reply), info->m_ResumePos,
       reply->header(QNetworkRequest::ContentTypeHeader).toString());
@@ -3156,19 +3175,29 @@ bool DownloadManager::acceptReplyData(DownloadInfo* info, QNetworkReply* reply)
   }
 
   if (verdict == DownloadRules::ReplyData::AcceptRestart) {
+    // A header can arrive with the first block without metaDataChanged.
+    // Check the whole-file response before touching the previous partial.
+    if (!m_DownloadBudget.checkHeaders(info->m_Output, reply)) {
+      QMetaObject::invokeMethod(reply, [reply] { reply->abort(); }, Qt::QueuedConnection);
+      return false;
+    }
     // the server ignored the range of a resume and sends the whole file: it
     // replaces what was there instead of following it
     log::warn("the server sent all of \"{}\" instead of resuming at {} bytes; it "
               "starts over",
               info->m_FileName, info->m_ResumePos);
-    info->m_ResumePos = 0;
     const bool emptied = info->m_Output.isOpen()
                              ? (info->m_Output.resize(0) && info->m_Output.seek(0))
                              : QFile::resize(info->m_Output.fileName(), 0);
     if (!emptied) {
       log::warn("failed to empty {} before downloading it again",
                 info->m_Output.fileName());
+      setState(info, STATE_PAUSING);
+      QMetaObject::invokeMethod(reply, [reply] { reply->abort(); }, Qt::QueuedConnection);
+      return false;
     }
+    info->m_ResumePos = 0;
+    reply->setProperty("mo2Offset", qint64(0));
   }
   return true;
 }
