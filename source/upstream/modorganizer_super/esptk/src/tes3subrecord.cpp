@@ -2,6 +2,7 @@
 #include "espexceptions.h"
 #include <cstring>
 #include "esptypes.h"
+#include "headerbudget.h"
 #include <boost/assign.hpp>
 #include <cstdint>
 #include <string>
@@ -11,33 +12,26 @@ using namespace boost::assign;
 
 ESP::TES3SubRecord::TES3SubRecord() : m_Type(TYPE_UNKNOWN), m_Data() {}
 
-bool ESP::TES3SubRecord::readFrom(std::istream& stream, uint32_t sizeOverride)
+bool ESP::TES3SubRecord::readFrom(std::istream& stream, uint32_t sizeOverride,
+                                  detail::HeaderBudget* header)
 {
   static std::unordered_map<std::string, EType> s_TypeMap =
       map_list_of("HEDR", TYPE_HEDR)("MAST", TYPE_MAST)("DATA", TYPE_DATA);
 
+  if (header) {
+    header->beginSubrecord(8);  // tag and 32-bit length
+  }
   char typeString[5]{};
   if (!stream.read(typeString, 4)) {
-    if (stream.gcount() == 0) {
+    if (!header && stream.gcount() == 0) {
       return false;
     } else {
       throw ESP::InvalidRecordException("sub-record incomplete (unknown type)");
     }
   }
-  if (stream.gcount() != 4) {
-    throw ESP::InvalidRecordException(
-        std::string("sub-record type incomplete (invalid type ") + typeString + ")");
-  }
-  auto iter = s_TypeMap.find(std::string(typeString));
-  uint32_t dataSize;
-  if (iter != s_TypeMap.end()) {
-    m_Type   = iter->second;
-    dataSize = readType<uint32_t>(stream);
-  } else {
-    m_Type   = TYPE_UNKNOWN;
-    dataSize = readType<uint32_t>(stream);
-    stream.seekg(8, std::istream::cur);
-  }
+  const auto iter   = s_TypeMap.find(std::string(typeString));
+  m_Type            = iter != s_TypeMap.end() ? iter->second : TYPE_UNKNOWN;
+  uint32_t dataSize = readType<uint32_t>(stream);
 
   if (sizeOverride != 0UL) {
     dataSize = sizeOverride;
@@ -45,13 +39,12 @@ bool ESP::TES3SubRecord::readFrom(std::istream& stream, uint32_t sizeOverride)
   if (!stream) {
     throw ESP::InvalidRecordException("sub-record size incomplete");
   }
-  m_Data.resize(dataSize);
-  if (!m_Data.empty()) {
-    stream.read(reinterpret_cast<char*>(m_Data.data()), dataSize);
+  auto field = detail::HeaderField::Skip;
+  if (m_Type == TYPE_MAST) {
+    field = detail::HeaderField::Master;
+  } else if (m_Type == TYPE_HEDR) {
+    field = detail::HeaderField::Metadata;
   }
-  if (!stream) {
-    throw ESP::InvalidRecordException(std::string("sub-record incomplete: ") +
-                                      typeString);
-  }
+  detail::readPayload(stream, m_Data, dataSize, header, field);
   return true;
 }

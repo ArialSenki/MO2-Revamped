@@ -1,5 +1,6 @@
 #include "tes3record.h"
 #include "espexceptions.h"
+#include "headerbudget.h"
 
 ESP::TES3Record::TES3Record() : m_Header() {}
 
@@ -12,5 +13,6 @@ bool ESP::TES3Record::readFrom(std::istream& stream)
       throw ESP::InvalidRecordException("record incomplete");
     }
   }
+  ESP::detail::requireAvailable(stream, m_Header.dataSize);
   return true;
 }

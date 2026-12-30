@@ -17,13 +17,15 @@ public:
   TES3Record();
 
   bool readFrom(std::istream& stream);
+  uint32_t dataSize() const { return m_Header.dataSize; }
 
 private:
+  // The caller has already consumed the four-byte TES3 tag.
   struct Header
   {
-    char type[4];
-    float version;
-    long unknown;
+    uint32_t dataSize;
+    uint32_t unknown;
+    uint32_t flags;
   } m_Header;
 };
 

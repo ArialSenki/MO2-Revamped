@@ -36,6 +36,9 @@ public:
   const std::vector<uint8_t>& data() const { return m_Data; }
 
 private:
+  friend class File;
+  bool readHeader(std::istream& stream);
+
   struct Header
   {
     char type[4];

@@ -7,6 +7,10 @@
 
 namespace ESP
 {
+namespace detail
+{
+class HeaderBudget;
+}
 
 /**
  * @brief sub-record storage class without record-specific information
@@ -27,7 +31,8 @@ public:
 public:
   TES3SubRecord();
 
-  bool readFrom(std::istream& stream, uint32_t sizeOverride = 0UL);
+  bool readFrom(std::istream& stream, uint32_t sizeOverride = 0UL,
+                detail::HeaderBudget* header = nullptr);
 
   EType type() const { return m_Type; }
   const std::vector<uint8_t>& data() const { return m_Data; }

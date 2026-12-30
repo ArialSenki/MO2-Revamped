@@ -45,6 +45,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QMessageBox>
 #include <QMimeData>
 #include <QRegularExpression>
+#include <QSemaphore>
 #include <QSortFilterProxyModel>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -2251,6 +2252,12 @@ static QString headerText(const std::string& text)
 PluginList::PluginHeader PluginList::readPluginHeader(const QString& fullPath,
                                                       bool mediumSupported)
 {
+  // Keep the number of live parsers and metadata conversions independent of
+  // the thread pool size, including concurrent refreshes of separate lists.
+  static QSemaphore headerReads(8);
+  headerReads.acquire();
+  const QSemaphoreReleaser permit(headerReads);
+
   PluginHeader header;
   try {
     ESP::File file(ToWString(fullPath));
