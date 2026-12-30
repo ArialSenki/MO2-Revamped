@@ -4276,6 +4276,10 @@ Are you absolutely sure you want to proceed?</source>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>다운로드가 중지되었습니다. 최대 파일 크기와 디스크 여유 공간을 확인하세요.</translation>
+    </message>
+    <message>
       <source>Query info</source>
       <translation>정보 조회</translation>
     </message>
@@ -10966,8 +10970,8 @@ If the game needs that version (another edition or game version), restore them f
       <translation>FOMOD C# 설치 프로그램</translation>
     </message>
     <message>
-      <source>This mod&apos;s installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>이 모드의 설치 프로그램은 C# 스크립트입니다. 설치를 선택하면 MO2가 실행하며 자체 창에서 질문할 수 있습니다.</translation>
+      <source>This C# script runs with your Windows account&apos;s permissions. It can read or change your files. Choose Install only if you trust the mod&apos;s author.</source>
+      <translation>이 C# 스크립트는 사용자의 Windows 계정 권한으로 실행되며 파일을 읽거나 변경할 수 있습니다. 모드 제작자를 신뢰하는 경우에만 ‘설치’를 선택하세요.</translation>
     </message>
     <message>
       <source>Run the mod&apos;s installer script</source>

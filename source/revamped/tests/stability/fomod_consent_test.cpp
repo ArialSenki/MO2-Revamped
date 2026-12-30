@@ -134,6 +134,11 @@ private slots:
       InstallerFomodPredialog dialog(value);
       dialog.show();
       QTRY_VERIFY(dialog.isActiveWindow());
+      auto* warning = dialog.findChild<QLabel*>("fluentDialogText");
+      QVERIFY(warning && warning->isVisible());
+      QVERIFY(warning->text().contains("Windows account's permissions"));
+      QVERIFY(warning->text().contains("read or change your files"));
+      QCOMPARE(warning->text(), dialog.accessibleDescription());
       auto* name = dialog.findChild<QComboBox*>();
       QVERIFY(name != nullptr && name->lineEdit() != nullptr);
       QMap<QString, QPushButton*> buttons;

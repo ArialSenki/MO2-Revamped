@@ -4362,6 +4362,10 @@ Weet je absoluut zeker dat je door wilt gaan?</translation>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>De download is gestopt. Controleer de maximale bestandsgrootte en de vrije schijfruimte.</translation>
+    </message>
+    <message>
       <source>Query info</source>
       <translation>Info opvragen</translation>
     </message>
@@ -11097,8 +11101,8 @@ Als het spel die versie nodig heeft (een andere editie of spelversie), zet ze da
       <translation>FOMOD C#-installatieprogramma</translation>
     </message>
     <message>
-      <source>This mod&apos;s installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>Het installatieprogramma van deze mod is een C#-script. MO2 voert het uit als je Installeren kiest; het kan je in eigen vensters vragen stellen.</translation>
+      <source>This C# script runs with your Windows account&apos;s permissions. It can read or change your files. Choose Install only if you trust the mod&apos;s author.</source>
+      <translation>Dit C#-script draait met de rechten van je Windows-account. Het kan je bestanden lezen of wijzigen. Kies alleen ‘Installeren’ als je de maker van de mod vertrouwt.</translation>
     </message>
     <message>
       <source>Run the mod&apos;s installer script</source>

@@ -4228,6 +4228,10 @@ Are you absolutely sure you want to proceed?</source>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>ダウンロードを停止しました。ファイルサイズの上限とディスクの空き容量を確認してください。</translation>
+    </message>
+    <message>
       <source>Query info</source>
       <translation>情報を照会</translation>
     </message>
@@ -10885,8 +10889,8 @@ If the game needs that version (another edition or game version), restore them f
       <translation>FOMOD C# インストーラー</translation>
     </message>
     <message>
-      <source>This mod&apos;s installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>この Mod のインストーラーは C# スクリプトです。「インストール」を選ぶと MO2 が実行し、独自のウィンドウで質問される場合があります。</translation>
+      <source>This C# script runs with your Windows account&apos;s permissions. It can read or change your files. Choose Install only if you trust the mod&apos;s author.</source>
+      <translation>この C# スクリプトはお使いの Windows アカウントの権限で実行されます。ファイルの読み取りや変更が可能です。Mod の作者を信頼できる場合にのみ「インストール」を選択してください。</translation>
     </message>
     <message>
       <source>Run the mod&apos;s installer script</source>

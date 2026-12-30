@@ -4660,6 +4660,10 @@ Opravdu chcete pokračovat?</translation>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>Stahování se zastavilo. Zkontrolujte maximální velikost souboru a volné místo na disku.</translation>
+    </message>
+    <message>
       <source>Cancel</source>
       <translation>Zrušit</translation>
     </message>
@@ -11936,8 +11940,8 @@ Pokud hra tuto verzi potřebuje (jiná edice nebo verze hry), obnovte je z Koše
       <translation>Instalátor FOMOD v C#</translation>
     </message>
     <message>
-      <source>This mod&apos;s installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>Instalátor tohoto modu je skript v C#. MO2 jej spustí po volbě Instalovat; může se ptát ve vlastních oknech.</translation>
+      <source>This C# script runs with your Windows account&apos;s permissions. It can read or change your files. Choose Install only if you trust the mod&apos;s author.</source>
+      <translation>Tento skript v C# se spustí s oprávněními vašeho účtu ve Windows. Může číst nebo měnit vaše soubory. Možnost „Nainstalovat“ zvolte pouze v případě, že důvěřujete autorovi modu.</translation>
     </message>
     <message>
       <source>Run the mod&apos;s installer script</source>

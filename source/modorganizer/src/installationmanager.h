@@ -439,6 +439,7 @@ private:
   std::unique_ptr<Archive> m_SevenZipHandler;
   QString m_WinRARFolder;
   QString m_CurrentFile;
+  qint64 m_ArchiveBytes = -1;
   QString m_ArchiveDateFallback;
   int m_ArchiveFileID = 0;
   QString m_Password;

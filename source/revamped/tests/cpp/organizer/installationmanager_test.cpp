@@ -800,6 +800,25 @@ void testExtraction()
     CHECK(!big.admit(UINT64_MAX, 2));
     CHECK(!big.admit(Budget::limit, 2));
     CHECK(big.admit(Budget::limit, 1));
+
+    // Use numeric sizes rather than creating large fixtures on disk.
+    constexpr quint64 gib = 1ULL << 30;
+    CHECK(Budget::expansionLimit(-1) == Budget::limit);
+    CHECK(Budget::expansionLimit(0) == gib);
+    CHECK(Budget::expansionLimit(1) == gib);
+    CHECK(Budget::expansionLimit(1LL << 20) == 4 * gib);
+    CHECK(Budget::expansionLimit(32LL << 20) == Budget::limit);
+    CHECK(Budget::expansionLimit(INT64_MAX) == Budget::limit);
+    Budget compressed(1LL << 40, 1LL << 20);
+    CHECK(!compressed.admit(2 * gib + 1, 2));
+    CHECK(compressed.admit(2 * gib, 2));
+    CHECK(!compressed.admit(1, 1));
+    Budget roomy(1LL << 40, 3 * gib);
+    CHECK(roomy.admit(80 * gib, 1));
+    CHECK(roomy.admit(48 * gib, 1));
+    Budget scarce(Budget::reserve + 8192, 1LL << 20);
+    CHECK(!scarce.admit(8193, 1));
+    CHECK(scarce.admit(4096, 2));
   }
   // With only 1 MiB free, reject before extraction and leave no partial mod.
   {
@@ -1619,18 +1638,41 @@ void testWinRAR()
   // none installed
   CHECK(e.install(a, "Rar").result() == R::RESULT_NOTATTEMPTED);
   CHECK(logged("WinRAR is not installed"));
-  // installed, up to date, the user says yes
+  // A legacy remembered Yes must not answer the prompt. With no explicit
+  // choice, BoxCloser selects the default button, which must decline.
   e.host.winrar    = "C:/WinRAR/WinRAR.exe";
   e.host.winrarRun = extracts;
+  // Declining the fallback leaves the archive unhandled, so install() also
+  // displays its normal error after the one and only WinRAR question.
+  const auto checkDeclined = [] {
+    const auto& texts = g_closer->texts;
+    CHECK(g_closer->answers.empty());
+    CHECK(texts.size() == 2);
+    if (texts.size() == 2) {
+      CHECK(texts[0].contains("can't open rar.zip") && texts[0].contains("WinRAR"));
+      CHECK(texts[1].startsWith("None of the available installer plugins"));
+    }
+  };
   memory()["winrarFallback"] = QDialogButtonBox::Yes;
+  g_closer->texts.clear();
+  CHECK(e.install(a, "DefaultNo").result() == R::RESULT_NOTATTEMPTED);
+  CHECK(e.host.winrarArchives.empty());
+  checkDeclined();
+  // An explicit choice applies only to this extraction, even if a legacy
+  // answer exists in the opposite direction.
+  memory()["winrarFallback"] = QDialogButtonBox::No;
+  g_closer->answers.push_back(QMessageBox::Yes);
   const auto r = e.install(a, "Rar");
   CHECK(r && e.read(e.mod("Rar/readme.txt")) == "from winrar" && exists(e.mod("Rar/sub/file.txt")));
   CHECK(e.host.winrarArchives.size() == 1);
-  // no
-  memory()["winrarFallback"] = QDialogButtonBox::No;
+  CHECK(memory()["winrarFallback"] == QDialogButtonBox::No);
+  g_closer->texts.clear();
+  g_closer->answers.push_back(QMessageBox::No);
   CHECK(e.install(a, "Rar2").result() == R::RESULT_NOTATTEMPTED);
+  checkDeclined();
+  CHECK(e.host.winrarArchives.size() == 1);
 
-  // A remembered answer only applies to an eligible version.
+  // The extractor version is checked before a prompt can be shown.
   e.host.winrarOk = false;
   memory()["winrarFallback"] = QDialogButtonBox::NoButton;
   CHECK(e.install(a, "Rar4").result() == R::RESULT_NOTATTEMPTED);
@@ -1650,8 +1692,8 @@ void testWinRAR()
                        FILE_ATTRIBUTE_NORMAL, nullptr);
     return true;
   };
-  memory()["winrarFallback"] = QDialogButtonBox::Yes;
-  e.host.winrarOk            = true;
+  e.host.winrarOk = true;
+  g_closer->answers.push_back(QMessageBox::Yes);
   CHECK(ok(e.install(a, "Rar7")));
   release(kept);
   CHECK(logged("could not remove the WinRAR folder"));
@@ -1663,16 +1705,17 @@ void testWinRAR()
   Env f("im-winrar2");
   f.host.script.failOpen = true;
   write(f.downloads + "/rar.zip", "not a zip at all");
-  f.host.winrar              = "C:/WinRAR/WinRAR.exe";
-  memory()["winrarFallback"] = QDialogButtonBox::Yes;
+  f.host.winrar = "C:/WinRAR/WinRAR.exe";
   f.host.winrarRun = [](const QString&, const QString& dest, QString& error, bool&) {
     write(dest + "/partial.txt", "x");
     error = "disk on fire";
     return false;
   };
+  g_closer->answers.push_back(QMessageBox::Yes);
   CHECK(f.install(f.downloads + "/rar.zip", "Rar").result() == R::RESULT_CANCELED);
   CHECK(logged("disk on fire"));
   f.host.winrarRun = [](const QString&, const QString&, QString&, bool&) { return false; };
+  g_closer->answers.push_back(QMessageBox::Yes);
   CHECK(f.install(f.downloads + "/rar.zip", "Rar").result() == R::RESULT_CANCELED);
   // with errors: said, and the files that came are installed
   f.host.winrarRun = [](const QString&, const QString& dest, QString&, bool& incomplete) {
@@ -1681,14 +1724,17 @@ void testWinRAR()
     return true;
   };
   g_closer->texts.clear();
+  g_closer->answers.push_back(QMessageBox::Yes);
   CHECK(ok(f.install(f.downloads + "/rar.zip", "Rar")));
-  CHECK(!g_closer->texts.empty());
+  CHECK(g_closer->texts.size() >= 2);  // question followed by the warning
   // no folder to install from
   f.host.winrarRun = [](const QString&, const QString& dest, QString&, bool&) {
     QDir(dest).removeRecursively();
     return true;
   };
+  g_closer->answers.push_back(QMessageBox::Yes);
   CHECK(f.install(f.downloads + "/rar.zip", "Rar").result() == R::RESULT_NOTATTEMPTED);
+  CHECK(g_closer->answers.empty());
 
   // not worth trying: the file isn't there, a format it doesn't read, a password was asked
   Env g("im-winrar3");

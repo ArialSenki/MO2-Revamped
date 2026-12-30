@@ -31,7 +31,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "iplugininstallercustom.h"
 #include "iplugininstallersimple.h"
 #include "shared/util.h"
-#include "questionboxmemory.h"
 #include "report.h"
 #include <scopeguard.h>
 #include <utility.h>
@@ -241,7 +240,7 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
     probe.setPath(parent);
   }
   QStorageInfo volume(probe.absolutePath());
-  Revamped::ExtractionBudget budget(volume.bytesAvailable());
+  Revamped::ExtractionBudget budget(volume.bytesAvailable(), m_ArchiveBytes);
   const auto ceiling = budget.remaining;
   const auto spaceError = tr("Not enough free space or extraction limit exceeded "
                              "(128 GiB, with 512 MiB left free).");
@@ -1244,8 +1243,7 @@ InstallationManager::tryWinRARFallback(const QString& fileName)
   // the main window, also when MO2 isn't in front (a download finishing
   // while the game runs)
   QWidget* parent = m_ParentWidget != nullptr ? m_ParentWidget : qApp->activeWindow();
-  // Check before consulting the ordinary, remembered fallback choice.
-  // Never run an unverified extractor, including in unattended installs.
+  // Never offer an unverified extractor, including in unattended installs.
   if (!m_Host->winrarPatched(winrar)) {
     const QString version = m_Host->winrarVersion(winrar);
     log::warn("WinRAR {} skipped. MO2 requires a verified version of 7.13 or later.",
@@ -1254,14 +1252,19 @@ InstallationManager::tryWinRARFallback(const QString& fileName)
                    "or later before trying again."));
     return WinRARResult::NotTried;
   }
-  const auto answer = QuestionBoxMemory::query(
-      parent, "winrarFallback", tr("Open with WinRAR"),
+  // One decision per extraction. A stored answer from an earlier version of
+  // MO2 cannot authorize this archive or a different copy of WinRAR.
+  QMessageBox prompt(QMessageBox::Question, tr("Open with WinRAR"), {},
+                     QMessageBox::Yes | QMessageBox::No, parent);
+  prompt.setTextFormat(Qt::PlainText);
+  prompt.setText(
       tr("7-Zip, which MO2 uses for archives, can't open %1.\n\nWinRAR is "
          "installed on this PC and may be able to. Extract the archive with WinRAR "
          "and install it from there?")
-          .arg(QFileInfo(fileName).fileName()),
-      QDialogButtonBox::Yes | QDialogButtonBox::No, QDialogButtonBox::Yes);
-  if (answer != QDialogButtonBox::Yes) {
+          .arg(QFileInfo(fileName).fileName()));
+  prompt.setDefaultButton(QMessageBox::No);
+  prompt.setEscapeButton(QMessageBox::No);
+  if (prompt.exec() != QMessageBox::Yes) {
     return WinRARResult::NotTried;
   }
 
@@ -1318,6 +1321,7 @@ void InstallationManager::postInstallCleanup()
   // Close the archive:
   m_ArchiveHandler->close();
   endWinRARFallback();
+  m_ArchiveBytes = -1;
 
   m_WizardDirectory.reset();
 }
@@ -1545,6 +1549,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
     return m_Password.toStdWString();
   };
 
+  m_ArchiveBytes = fileInfo.isFile() ? fileInfo.size() : -1;
   bool archiveOpen = InstallDecisions::openWithPasswordRetries(
       m_PasswordAsked, m_PasswordCancelled, m_PasswordRejected,
       [&] {

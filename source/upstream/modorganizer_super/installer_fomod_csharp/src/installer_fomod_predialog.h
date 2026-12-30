@@ -26,8 +26,9 @@ public:
                                    QWidget* parent = nullptr)
       : RevampedFluent::ContentDialog(
             parent, QStringLiteral("FomodCSharpPredialog"), tr("FOMOD C# installer"),
-            tr("This mod's installer is a C# script. MO2 runs it when you choose "
-               "Install; it may ask you questions in its own windows."))
+            tr("This C# script runs with your Windows account's permissions. "
+               "It can read or change your files. Choose Install only if you "
+               "trust the mod's author."))
   {
     setHeading(tr("Install this mod"));
     setMinimumWidth(460);

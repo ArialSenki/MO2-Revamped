@@ -4284,6 +4284,10 @@ Are you absolutely sure you want to proceed?</source>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>Завантаження зупинено. Перевірте максимально допустимий розмір файлу та вільне місце на диску.</translation>
+    </message>
+    <message>
       <source>Optional</source>
       <translation>Додаткова</translation>
     </message>
@@ -10938,8 +10942,8 @@ If the game needs that version (another edition or game version), restore them f
       <translation>Інсталятор FOMOD C#</translation>
     </message>
     <message>
-      <source>This mod&apos;s installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>Інсталятор цієї модифікації — скрипт C#. MO2 запускає його, коли ви вибираєте «Встановити»; він може ставити запитання у власних вікнах.</translation>
+      <source>This C# script runs with your Windows account&apos;s permissions. It can read or change your files. Choose Install only if you trust the mod&apos;s author.</source>
+      <translation>Цей скрипт C# виконується з правами вашого облікового запису Windows. Він може читати або змінювати ваші файли. Вибирайте «Встановити», лише якщо довіряєте автору модифікації.</translation>
     </message>
     <message>
       <source>Run the mod&apos;s installer script</source>

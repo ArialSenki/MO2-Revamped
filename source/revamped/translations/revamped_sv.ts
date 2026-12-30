@@ -4602,6 +4602,10 @@ Are you absolutely sure you want to proceed?</source>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>Hämtningen har stoppats. Kontrollera den högsta tillåtna filstorleken och hur mycket ledigt diskutrymme som finns.</translation>
+    </message>
+    <message>
       <source>Cancel</source>
       <translation>Avbryt</translation>
     </message>
@@ -11800,8 +11804,8 @@ Om spelet behöver den versionen (en annan utgåva eller spelversion) kan du åt
       <translation>FOMOD C#-installationsprogram</translation>
     </message>
     <message>
-      <source>This mod&apos;s installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>Den här modens installationsprogram är ett C#-skript. MO2 kör det när du väljer Installera; det kan ställa frågor i sina egna fönster.</translation>
+      <source>This C# script runs with your Windows account&apos;s permissions. It can read or change your files. Choose Install only if you trust the mod&apos;s author.</source>
+      <translation>Det här C#-skriptet körs med behörigheterna för ditt Windows-konto. Det kan läsa eller ändra dina filer. Välj bara ”Installera” om du litar på moddens skapare.</translation>
     </message>
     <message>
       <source>Run the mod&apos;s installer script</source>

@@ -4280,6 +4280,10 @@ Czy na pewno chcesz kontynuować?</translation>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>Pobieranie zostało zatrzymane. Sprawdź maksymalny rozmiar pliku i ilość wolnego miejsca na dysku.</translation>
+    </message>
+    <message>
       <source>Query info</source>
       <translation>Zapytaj o informacje</translation>
     </message>
@@ -10860,8 +10864,8 @@ Jeśli gra potrzebuje tej wersji (inna edycja lub wersja gry), przywróć je z K
       <translation>Instalator FOMOD C#</translation>
     </message>
     <message>
-      <source>This mod&apos;s installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>Instalatorem tego moda jest skrypt C#. MO2 uruchamia go po wybraniu Zainstaluj; może zadawać pytania we własnych oknach.</translation>
+      <source>This C# script runs with your Windows account&apos;s permissions. It can read or change your files. Choose Install only if you trust the mod&apos;s author.</source>
+      <translation>Ten skrypt C# działa z uprawnieniami Twojego konta w systemie Windows. Może odczytywać lub zmieniać Twoje pliki. Wybierz „Instaluj” tylko wtedy, gdy ufasz autorowi moda.</translation>
     </message>
     <message>
       <source>Run the mod&apos;s installer script</source>

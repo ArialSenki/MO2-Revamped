@@ -4608,6 +4608,10 @@ Biztosan folytatja?</translation>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>A letöltés leállt. Ellenőrizd a megengedett legnagyobb fájlméretet és a lemezen lévő szabad helyet.</translation>
+    </message>
+    <message>
       <source>Cancel</source>
       <translation>Mégse</translation>
     </message>
@@ -11880,8 +11884,8 @@ Ha a játéknak arra a verzióra van szüksége (másik kiadás vagy játékverz
       <translation>FOMOD C#-telepítő</translation>
     </message>
     <message>
-      <source>This mod&apos;s installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>Ennek a modnak a telepítője egy C#-szkript. Az MO2 a Telepítés választásakor futtatja; saját ablakaiban kérdéseket tehet fel.</translation>
+      <source>This C# script runs with your Windows account&apos;s permissions. It can read or change your files. Choose Install only if you trust the mod&apos;s author.</source>
+      <translation>Ez a C#-szkript a Windows-fiókod jogosultságaival fut. Olvashatja vagy módosíthatja a fájljaidat. Csak akkor válaszd a „Telepítés” lehetőséget, ha megbízol a mod szerzőjében.</translation>
     </message>
     <message>
       <source>Run the mod&apos;s installer script</source>

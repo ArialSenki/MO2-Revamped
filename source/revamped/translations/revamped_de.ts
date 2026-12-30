@@ -16859,6 +16859,10 @@ Prüfe die Optionen des Spiels, bevor du spielst.</translation>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>Der Download wurde gestoppt. Prüfe die maximale Dateigröße und den freien Speicherplatz auf dem Laufwerk.</translation>
+    </message>
+    <message>
       <source>This download can't be resumed: its address isn't a web address.</source>
       <translation>Dieser Download kann nicht fortgesetzt werden: Seine Adresse ist keine Webadresse.</translation>
     </message>
@@ -18059,8 +18063,8 @@ Datei %3:	%4</translation>
       <translation>FOMOD-C#-Installer</translation>
     </message>
     <message>
-      <source>This mod's installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>Der Installer dieser Mod ist ein C#-Skript. MO2 führt es aus, wenn du Installieren wählst; es kann dir in eigenen Fenstern Fragen stellen.</translation>
+      <source>This C# script runs with your Windows account's permissions. It can read or change your files. Choose Install only if you trust the mod's author.</source>
+      <translation>Dieses C#-Skript wird mit den Berechtigungen deines Windows-Kontos ausgeführt. Es kann deine Dateien lesen oder ändern. Wähle „Installieren“ nur, wenn du dem Autor der Mod vertraust.</translation>
     </message>
     <message>
       <source>Install this mod</source>

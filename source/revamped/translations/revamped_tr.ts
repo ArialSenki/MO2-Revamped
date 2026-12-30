@@ -4160,6 +4160,10 @@ Devam etmek istediğinizden kesinlikle emin misiniz?</translation>
   <context>
     <name>DownloadManager</name>
     <message>
+      <source>Download stopped. Check the maximum file size and free disk space.</source>
+      <translation>İndirme durduruldu. İzin verilen en büyük dosya boyutunu ve diskteki boş alanı kontrol edin.</translation>
+    </message>
+    <message>
       <source>Query info</source>
       <translation>Bilgiyi sorgula</translation>
     </message>
@@ -10637,8 +10641,8 @@ Oyun o sürümü gerektiriyorsa (başka bir sürüm veya oyun sürümü) onları
       <translation>FOMOD C# yükleyicisi</translation>
     </message>
     <message>
-      <source>This mod&apos;s installer is a C# script. MO2 runs it when you choose Install; it may ask you questions in its own windows.</source>
-      <translation>Bu modun yükleyicisi bir C# betiğidir. MO2, Yükle&apos;yi seçtiğinizde onu çalıştırır; kendi pencerelerinde size sorular sorabilir.</translation>
+      <source>This C# script runs with your Windows account&apos;s permissions. It can read or change your files. Choose Install only if you trust the mod&apos;s author.</source>
+      <translation>Bu C# betiği Windows hesabınızın izinleriyle çalışır. Dosyalarınızı okuyabilir veya değiştirebilir. Yalnızca modun yazarına güveniyorsanız “Yükle” seçeneğini seçin.</translation>
     </message>
     <message>
       <source>Run the mod&apos;s installer script</source>
