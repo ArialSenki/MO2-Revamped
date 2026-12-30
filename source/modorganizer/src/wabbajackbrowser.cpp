@@ -125,30 +125,22 @@ public:
 
 // Only fetch the gallery's GitHub data and first-party assets in the
 // background. Lists can still have external, user-activated web links.
-bool isGallerySource(const QUrl& url)
-{
-  return url.isValid() && url.scheme() == u"https" && url.port(443) == 443 &&
-         !url.authority().contains(u'@') &&
-         (url.host() == u"raw.githubusercontent.com" || isWabbajackCdnHost(url));
-}
-
-QNetworkRequest request(const QUrl& url)
+QNetworkReply* getGallery(QNetworkAccessManager& network, const QUrl& url)
 {
   QNetworkRequest r(url);
   r.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                 QNetworkRequest::SameOriginRedirectPolicy);
+                 QNetworkRequest::UserVerifiedRedirectPolicy);
   r.setHeader(QNetworkRequest::UserAgentHeader,
               QStringLiteral("MO2-Revamped/%1").arg(QApplication::applicationVersion()));
   r.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
   r.setRawHeader("Accept-Encoding", "identity");
   r.setTransferTimeout(60000);
-  return r;
+  return guardGalleryRedirects(network.get(r), url);
 }
 
 bool isWebAddress(const QString& text)
 {
-  const QUrl u(text);
-  return u.isValid() && (u.scheme() == u"https" || u.scheme() == u"http");
+  return isManualWebLink(QUrl(text));
 }
 
 // the list's file name from its address on Wabbajack's servers
@@ -453,7 +445,7 @@ void ListBrowser::loadGallery(bool fresh)
   m_refresh->setEnabled(false);
   m_status->setText(tr("Reading Wabbajack's gallery…"));
 
-  QNetworkReply* summary = m_network.get(request(QUrl(QString::fromLatin1(SummaryUrl))));
+  QNetworkReply* summary = getGallery(m_network, QUrl(QString::fromLatin1(SummaryUrl)));
   limitReply(summary, MaxGalleryJsonBytes);
   connect(summary, &QNetworkReply::finished, this, [this, summary, generation] {
     summary->deleteLater();
@@ -466,7 +458,7 @@ void ListBrowser::loadGallery(bool fresh)
     galleryDone(generation);
   });
 
-  QNetworkReply* index = m_network.get(request(QUrl(QString::fromLatin1(RepositoriesUrl))));
+  QNetworkReply* index = getGallery(m_network, QUrl(QString::fromLatin1(RepositoriesUrl)));
   limitReply(index, MaxGalleryJsonBytes);
   connect(index, &QNetworkReply::finished, this, [this, index, generation] {
     index->deleteLater();
@@ -487,7 +479,7 @@ void ListBrowser::loadGallery(bool fresh)
         continue;
       }
       ++m_pending;
-      QNetworkReply* repo = m_network.get(request(url));
+      QNetworkReply* repo = getGallery(m_network, url);
       limitReply(repo, MaxGalleryJsonBytes);
       connect(repo, &QNetworkReply::finished, this, [this, repo, name, generation] {
         repo->deleteLater();
@@ -738,17 +730,7 @@ void ListBrowser::loadImage(QTreeWidgetItem* item, const QString& url)
   if (!isGallerySource(source)) {
     return;
   }
-  QNetworkRequest imageRequest = request(source);
-  imageRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                            QNetworkRequest::UserVerifiedRedirectPolicy);
-  QNetworkReply* reply = m_network.get(imageRequest);
-  connect(reply, &QNetworkReply::redirected, this, [reply, source](const QUrl& to) {
-    if (!isGallerySource(to) || to.host() != source.host()) {
-      reply->abort();
-      return;
-    }
-    emit reply->redirectAllowed();
-  });
+  QNetworkReply* reply = getGallery(m_network, source);
   // stopped as soon as it is too large, not read whole first
   connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received, qint64) {
     if (received > MaxImageBytes) {
@@ -957,7 +939,7 @@ void ListBrowser::startDownload(const Entry& e, const QString& target)
 
   QUrl definition = m_download->base;
   definition.setPath(definition.path() + QStringLiteral("/definition.json.gz"));
-  QNetworkReply* reply = m_network.get(request(definition));
+  QNetworkReply* reply = getGallery(m_network, definition);
   m_download->reply    = reply;
   connect(reply, &QNetworkReply::finished, this, [this, reply] {
     reply->deleteLater();
@@ -1081,7 +1063,7 @@ void ListBrowser::nextPart()
   const QJsonObject part = d.parts[d.index];
   QUrl url               = d.base;
   url.setPath(url.path() + QStringLiteral("/parts/%1").arg(part.value("Index").toInt()));
-  QNetworkReply* reply = m_network.get(request(url));
+  QNetworkReply* reply = getGallery(m_network, url);
   d.reply              = reply;
   connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64) {
     if (m_download && m_download->total > 0) {

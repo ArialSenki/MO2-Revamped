@@ -138,6 +138,31 @@ int main(int argc, char** argv)
   QTemporaryDir tmp;
   CHECK(tmp.isValid());
   {
+    const QUrl index("https://raw.githubusercontent.com/repository/index.json");
+    const QUrl image("https://raw.githubusercontent.com:443/repository/logo.png");
+    const QUrl mirror("https://mirror.wabbajack.org/list");
+    CHECK(isGallerySource(index) && isGallerySource(image) && isGallerySource(mirror));
+    CHECK(!isWabbajackCdnHost(index));
+    CHECK(!isGallerySource(QUrl("https://files.example.org/list")));
+    CHECK(!isGallerySource(QUrl("https://mirror.wabbajack.org:8443/list")));
+    CHECK(!isGallerySource(QUrl("https://user@mirror.wabbajack.org/list")));
+    CHECK(!isGallerySource(QUrl("http://raw.githubusercontent.com/repository/index.json")));
+    CHECK(isManualWebLink(QUrl("http://example.org/doc")));
+    CHECK(!isManualWebLink(QUrl("https://user@example.org/doc")));
+    CHECK(!isManualWebLink(QUrl("http://localhost/doc")));
+    CHECK(!isManualWebLink(QUrl("file:///guide.txt")));
+
+    Reply reply{QNetworkRequest(index)};
+    int allowed = 0;
+    QObject::connect(&reply, &QNetworkReply::redirectAllowed, &reply, [&] { ++allowed; });
+    guardGalleryRedirects(&reply, index);
+    emit reply.redirected(image);
+    emit reply.redirected(index);
+    CHECK(!reply.aborted && allowed == 2);
+    emit reply.redirected(mirror);  // allowed to fetch, but a different origin
+    CHECK(reply.aborted && allowed == 2);
+  }
+  {
     Host host;
     auto list = std::make_shared<ModList>();
     list->archives = {file("manual.zip", "https://files.example.org/manual.zip"),
@@ -196,7 +221,15 @@ int main(int argc, char** argv)
     CHECK(host.replies[1]->url() ==
           QUrl("https://authored-files.wabbajack.org/parts/definition.json.gz"));
     CHECK(host.replies[1]->request().attribute(QNetworkRequest::RedirectPolicyAttribute)
-              .toInt() == QNetworkRequest::SameOriginRedirectPolicy);
+              .toInt() == QNetworkRequest::UserVerifiedRedirectPolicy);
+    auto* definition = host.replies[1].get();
+    int allowed = 0;
+    QObject::connect(definition, &QNetworkReply::redirectAllowed, definition,
+                     [&] { ++allowed; });
+    emit definition->redirected(QUrl("https://authored-files.wabbajack.org/new"));
+    CHECK(!definition->aborted && allowed == 1);
+    emit definition->redirected(QUrl("https://authored-files.wabbajack.org:8443/new"));
+    CHECK(definition->aborted && allowed == 1);
     CHECK(host.apiPath ==
           "/v1/games/skyrimspecialedition/mods/123/files/456/download_link.json");
     const QString link = "https://downloads.example.org/nexus.zip";
@@ -206,6 +239,25 @@ int main(int argc, char** argv)
     CHECK(host.opened.isEmpty());
     queue.pause();
     CHECK(!queue.isRunning());
+  }
+  // Only an HTTPS server name from the Nexus API can start a transfer.
+  for (const char* uri : {"https://192.0.2.1/example", "https://[2001:db8::1]/example",
+                          "https://intranet/example", "https://user@files.example.org/a",
+                          "https://files.example.org:8443/a", "http://files.example.org/a"}) {
+    Host host;
+    auto list = std::make_shared<ModList>();
+    auto nexus = file("link.zip", {}, Source::Nexus);
+    nexus.nexusGame = "skyrimspecialedition";
+    nexus.modId = 123;
+    nexus.fileId = 456;
+    list->archives = {nexus};
+    DownloadQueue queue(list, {}, &host, nullptr);
+    CHECK(queue.setFolder(tmp.path()));
+    queue.start();
+    CHECK(queue.entry(0).status == Status::Requesting);
+    host.result({}, QVariantList{QVariantMap{{"URI", QString::fromLatin1(uri)}}}, 42);
+    CHECK(host.replies.empty() && host.opened.isEmpty());
+    CHECK(queue.entry(0).status == Status::Failed);
   }
   const QString cdn = "https://mirror.wabbajack.org/";
   {

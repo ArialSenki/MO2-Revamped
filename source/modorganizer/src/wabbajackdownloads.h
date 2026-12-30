@@ -50,6 +50,12 @@ namespace Wabbajack
 // address is one of Wabbajack's
 QUrl cdnUrl(const QString& url);
 bool isWabbajackCdnHost(const QUrl& url);
+// The gallery may also read GitHub's raw files. Its background requests
+// and the CDN's multipart replies may only redirect within their origin.
+bool isGallerySource(const QUrl& url);
+QNetworkReply* guardGalleryRedirects(QNetworkReply* reply, const QUrl& origin);
+// A user's explicit browser action is separate from an automatic GET.
+bool isManualWebLink(const QUrl& url);
 // an address on this computer or its local network, by the name or number it
 // is written with (a list's downloads and gallery images never go there)
 bool isLocalNetworkAddress(const QUrl& url);

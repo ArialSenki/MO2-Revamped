@@ -127,12 +127,49 @@ QUrl cdnUrl(const QString& url)
   return u;
 }
 
+namespace
+{
+
+// Keep the original URL for Qt's TLS, proxy and redirect handling. This is
+// a check on the supplied name, not a check on the remote socket address.
+bool isHttpsServer(const QUrl& url)
+{
+  if (!url.isValid() || url.scheme() != u"https" || url.port(443) != 443 ||
+      url.authority().contains(u'@') || isLocalNetworkAddress(url)) {
+    return false;
+  }
+  const QString host = url.host();
+  QHostAddress literal;
+  return host.contains(u'.') && !host.endsWith(u'.') && !literal.setAddress(host);
+}
+
+}  // namespace
+
 bool isWabbajackCdnHost(const QUrl& url)
 {
-  const QString host = url.host().toLower();
-  return url.isValid() && url.scheme() == u"https" && url.port(443) == 443 &&
-         !url.authority().contains(u'@') &&
-         (host == u"authored-files.wabbajack.org" || host == u"mirror.wabbajack.org");
+  return isHttpsServer(url) && (url.host() == u"authored-files.wabbajack.org" ||
+                               url.host() == u"mirror.wabbajack.org");
+}
+
+bool isGallerySource(const QUrl& url)
+{
+  return url.host() == u"raw.githubusercontent.com" ? isHttpsServer(url)
+                                                   : isWabbajackCdnHost(url);
+}
+
+QNetworkReply* guardGalleryRedirects(QNetworkReply* reply, const QUrl& origin)
+{
+  // Capture the initial name. The reply URL can already have changed when
+  // the redirected signal fires. Check every hop before allowing Qt to send it.
+  QObject::connect(reply, &QNetworkReply::redirected, reply,
+                   [reply, host = origin.host()](const QUrl& to) {
+    if (!isGallerySource(to) || to.host() != host) {
+      reply->abort();
+      return;
+    }
+    emit reply->redirectAllowed();
+  });
+  return reply;
 }
 
 // a gzip stream, whole; nullopt when damaged or larger than a definition can be
@@ -292,13 +329,13 @@ bool isLocalAddressImpl(const QUrl& url)
          (v6[0] & 0xfe) == 0xfc;                       // fc00::/7, the local ones
 }
 
+}  // namespace
+
 bool isManualWebLink(const QUrl& url)
 {
   return url.isValid() && (url.scheme() == u"http" || url.scheme() == u"https") &&
          !url.authority().contains(u'@') && !isLocalAddress(url);
 }
-
-}  // namespace
 
 bool isLocalNetworkAddress(const QUrl& url)
 {
@@ -1322,7 +1359,7 @@ void DownloadQueue::onApiResult(QVariant, QVariant resultData, int requestId)
     }
   }
   const QUrl url(link);
-  if (!isManualWebLink(url) || url.scheme() != u"https" || url.port(443) != 443) {
+  if (!isHttpsServer(url)) {
     failDownload(i, tr("Nexus gave no link to download it."), false);
     return;
   }
@@ -1376,9 +1413,10 @@ QNetworkRequest DownloadQueue::request(const QUrl& url) const
   r.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
                  QNetworkRequest::AlwaysNetwork);
   r.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
-  // Also applies to the CDN definition and each of its parts.
+  // downloadUrl checks direct transfers. guardGalleryRedirects checks the
+  // CDN definition and each of its parts.
   r.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                 QNetworkRequest::SameOriginRedirectPolicy);
+                 QNetworkRequest::UserVerifiedRedirectPolicy);
   // the bytes as they are: a server that compresses (GitHub does) would send a
   // resumed download as a piece of a gzip stream, which can't be unpacked
   r.setRawHeader("Accept-Encoding", "identity");
@@ -1458,11 +1496,6 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
   if (have > 0) {
     r.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(have) + "-");
   }
-  // Keep the original HTTPS origin through every hop. Capture it here:
-  // reply->url() can already refer to the new location when redirected fires.
-  r.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                 QNetworkRequest::UserVerifiedRedirectPolicy);
-
   const quint64 id     = job->id;
   QNetworkReply* reply = m_host->get(r);
   job->reply           = reply;
@@ -1490,8 +1523,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
                    false);
       return;
     }
-    if (!to.isValid() || to.host() != origin || to.port(443) != 443 ||
-        to.authority().contains(u'@')) {
+    if (!isHttpsServer(to) || to.host() != origin) {
       failDownload(i, tr("MO2 Revamped doesn't download from this address."), false);
       return;
     }
@@ -1666,8 +1698,8 @@ void DownloadQueue::downloadCdn(int i)
   job->shown.start();
   job->speedAt.start();
   const quint64 id = job->id;
-  QNetworkReply* reply =
-      m_host->get(request(QUrl(job->cdnBase + QStringLiteral("/definition.json.gz"))));
+  const QUrl definition(job->cdnBase + QStringLiteral("/definition.json.gz"));
+  QNetworkReply* reply = guardGalleryRedirects(m_host->get(request(definition)), base);
   job->reply = reply;
   m_jobs[i]  = std::move(job);
   setStatus(i, Status::Requesting);
@@ -1855,7 +1887,7 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
   if (j->partFailed || m_entries[std::size_t(i)].retries > 0) {
     r.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
   }
-  QNetworkReply* reply = m_host->get(r);
+  QNetworkReply* reply = guardGalleryRedirects(m_host->get(r), r.url());
   j->reply = reply;
   j->partData.clear();
 
