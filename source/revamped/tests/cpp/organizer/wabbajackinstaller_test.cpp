@@ -142,7 +142,7 @@ void testZip()
   d.append(fromArchive(zip, {"dir/b.txt"}, "mods\\B\\again.txt", b));  // the same file twice
   d.append(fromArchive(zip, {"/dir\\sub\\c.txt"}, "mods/C/c.txt", c));
   d.append(fromArchive(zip, {}, "mods\\Whole\\mods.zip", zip));       // the archive file itself
-  d.append(fromArchive(zip, {}, "mods\\Whole\\wrong.zip", "another"));  // the wrong hash
+  d.append(fromArchive(zip, {}, "mods\\Whole\\wrong.zip", QByteArray(zip.size(), 'w')));  // the wrong hash
   QDir().mkpath(env.at("mods/Whole/blocked.zip"));
   d.append(fromArchive(zip, {}, "mods\\Whole\\blocked.zip", zip));      // a folder in the way
   d.append(inlineFile("meta", "downloads\\mods.zip.meta", "[General]"));
@@ -195,7 +195,7 @@ void testZipFailures()
 
   auto& d = env.spec.directives;
   d.append(fromArchive(zip, {"a.txt"}, "ok\\a.txt", a));
-  d.append(fromArchive(zip, {"a.txt"}, "bad\\hash.txt", "different content"));
+  d.append(fromArchive(zip, {"a.txt"}, "bad\\hash.txt", QByteArray(a.size(), 'w')));
   d.append(fromArchive(zip, {"b.txt"}, "bad\\hash2.txt", "different"));
   d.append(fromArchive(zip, {"nothere.txt"}, "bad\\missing.txt", "x"));
   d.append(fromArchive(zip, {"a.txt"}, "..\\outside.txt", a));
@@ -220,7 +220,7 @@ void testZipFailures()
   CHECK(failedWith(r, "its path leads out of the install folder"));
   CHECK(failedWith(r, "its archive lost.zip isn't there"));
   CHECK(failedWith(r, "its archive vanished.zip isn't there"));
-  CHECK(failedWith(r, "its archive can't be opened") || failedWith(r, "isn't in its archive"));
+  CHECK(failedWith(r, "its archive empty.zip can't be verified"));
   CHECK(failedWith(r, "a hash that isn't one"));
   CHECK(!wj::isFinishedInstall(env.install));
   CHECK(!QFileInfo::exists(env.install + "/../outside.txt"));
@@ -300,7 +300,7 @@ void testInline()
   d.append(inlineFile("id-plain", "mods\\P\\plain.txt", plain));
   // no hash given: accepted as it is
   env.spec.blob("id-nohash", "no hash");
-  d.append(QJsonObject{{"$type", "InlineFile"}, {"Size", 6}, {"To", "mods\\P\\nohash.txt"}, {"SourceDataID", "id-nohash"}});
+  d.append(QJsonObject{{"$type", "InlineFile"}, {"Size", 7}, {"To", "mods\\P\\nohash.txt"}, {"SourceDataID", "id-nohash"}});
   // the wrong hash
   env.spec.blob("ID-WRONG", "wrong");
   d.append(inlineFile("id-wrong", "mods\\P\\wrong.txt", "not wrong"));
@@ -348,7 +348,7 @@ void testInline()
   CHECK(r.ok);
   CHECK(env.got("mods/P/plain.txt") == plain);
   CHECK(env.got("mods/P/nohash.txt") == "no hash");
-  CHECK(!env.has("mods/P/wrong.txt") || env.got("mods/P/wrong.txt") == "wrong");
+  CHECK(!env.has("mods/P/wrong.txt"));
   CHECK(env.got("profiles/Default/modlist.txt") == "known" && env.got("profiles/Default/SkyrimPrefs.ini") == "known");
   CHECK(env.got("sub/helper.exe") == plain);
   const QString game = QDir::toNativeSeparators(env.game), mo2 = QDir::toNativeSeparators(env.install);
@@ -829,8 +829,8 @@ void testBsaSource()
     d.append(fromArchive(archive, {"meshes\\one.nif"}, "m\\one.nif", one));
     d.append(fromArchive(archive, {"meshes/ONE.nif"}, "m\\one-copy.nif", one));
     d.append(fromArchive(archive, {"meshes\\one.nif"}, "m\\one-nohash.nif", one));
-    d.append(fromArchive(archive, {"scripts\\two.pex"}, "m\\two.pex", "wrong"));
-    d.append(fromArchive(archive, {"scripts\\two.pex"}, "m\\two-copy.pex", "wrong again"));
+    d.append(fromArchive(archive, {"scripts\\two.pex"}, "m\\two.pex", QByteArray(two.size(), 'w')));
+    d.append(fromArchive(archive, {"scripts\\two.pex"}, "m\\two-copy.pex", QByteArray(two.size(), 'x')));
     d.append(fromArchive(archive, {"misc\\three.txt"}, "m\\three.txt", three));
     // a copy that can't be made (a folder is in the way) and a first one that can't be written
     QDir().mkpath(env.at("m/blocked.txt"));
@@ -1257,6 +1257,139 @@ void testEarly()
   }
 }
 
+// Use tiny files and a synthetic free-space probe, never a full drive.
+void testInstallBudget()
+{
+  struct ResetProbe {
+    ~ResetProbe() { wj::testing::setFreeSpace({}); }
+  } reset;
+  constexpr qint64 reserve = wj::DownloadLimits::reserve;
+  const QByteArray text = "sample";
+  const QByteArray zip = zipOf({{"item.txt", text}, {"unused.txt", QByteArray(12000, 'u')}});
+  {
+    Env env("budget-empty");
+    const QByteArray files = zipOf({{"empty.txt", {}}, {"basis.txt", text}});
+    env.archive(files, "local.zip");
+    auto& d = env.spec.directives;
+    auto empty = fromArchive(files, {"empty.txt"}, "m\\empty.txt", {});
+    empty.remove("Hash");
+    d.append(empty);
+    empty.remove("Size");
+    empty["To"] = "m\\unsized.txt";
+    d.append(empty);
+    env.spec.blob("empty", octoDelta(text, {}));
+    env.spec.blob("one", octoDelta(text, "x"));
+    auto patched = fromArchive(files, {"basis.txt"}, "m\\patched.txt", {},
+                               "PatchedFromArchive, Wabbajack.Lib");
+    patched["PatchID"] = "empty";
+    d.append(patched);
+    patched["PatchID"] = "one";
+    patched["To"] = "m\\previous.txt";
+    write(env.at("m/previous.txt"), "keep");
+    d.append(patched);
+    patched["PatchID"] = "empty";
+    patched["To"] = "m\\missing.txt";
+    patched.remove("Size");
+    d.append(patched);
+    const auto r = env.run();
+    CHECK(r.ok && r.written == 2 && r.failed == 3);
+    CHECK(env.has("m/empty.txt") && env.got("m/empty.txt").isEmpty());
+    CHECK(!env.has("m/unsized.txt"));
+    CHECK(env.has("m/patched.txt") && env.got("m/patched.txt").isEmpty());
+    CHECK(env.got("m/previous.txt") == "keep");
+    CHECK(!env.has("m/missing.txt"));
+  }
+  {
+    Env env("budget-sizes");
+    env.archive(zip, "local.zip");
+    QJsonObject noHash = fromArchive(zip, {"item.txt"}, "m\\manual.txt", text);
+    noHash.remove("Hash");
+    auto& d = env.spec.directives;
+    d.append(noHash);
+    noHash.insert("Size", 1);
+    noHash.insert("To", "m\\mismatch.txt");
+    d.append(noHash);
+    noHash.remove("Size");
+    noHash.insert("To", "m\\unknown.txt");
+    d.append(noHash);
+    d.append(fromArchive(zip, {}, "m\\whole.zip", text));
+    env.spec.blob("data", text);
+    d.append(QJsonObject{{"$type", "InlineFile"}, {"Size", 2},
+                         {"To", "m\\inline.txt"}, {"SourceDataID", "data"}});
+    QDir().mkpath(env.at("m"));
+    write(env.at("m/mismatch.txt"), "keep");
+    const auto r = env.run();
+    CHECK(r.ok && r.failed == 4 && r.written == 1);
+    CHECK(env.got("m/manual.txt") == text);
+    CHECK(env.got("m/mismatch.txt") == "keep");
+    CHECK(!env.has("m/unknown.txt") && !env.has("m/whole.zip") && !env.has("m/inline.txt"));
+    CHECK(failedWith(r, "m\\mismatch.txt: its size isn't the list's"));
+    CHECK(failedWith(r, "m\\unknown.txt: its size isn't the list's"));
+  }
+  {
+    Env env("budget-archive");
+    const auto source = env.archive(zip, "local.zip");
+    auto directive = fromArchive(zip, {"item.txt"}, "m\\test.txt", text);
+    directive.remove("Hash");
+    env.spec.directives.append(directive);
+    write(source, QByteArray(zip.size(), 'z'));
+    const auto r = env.run();
+    CHECK(r.failed == 1 && failedWith(r, "its archive local.zip can't be verified"));
+    CHECK(!env.has("m/test.txt"));
+  }
+  {
+    Env env("budget-manual");
+    env.archive(zip, "manual.zip");
+    auto metadata = env.spec.archives.at(0).toObject();
+    metadata.remove("Size");
+    env.spec.archives[0] = metadata;
+    auto item = fromArchive(zip, {"item.txt"}, "m\\manual.txt", text);
+    item.remove("Hash");
+    env.spec.directives.append(item);
+    const auto r = env.run();
+    CHECK(r.ok && r.written == 1 && r.failed == 0);
+    CHECK(env.got("m/manual.txt") == text);
+  }
+  {
+    Env env("budget-copies");
+    env.archive(zip, "copies.zip");
+    auto& d = env.spec.directives;
+    d.append(fromArchive(zip, {"item.txt"}, "m\\a.txt", text));
+    d.append(fromArchive(zip, {"item.txt"}, "m\\b.txt", text));
+    wj::testing::setFreeSpace([](const QString&) { return reserve + 8191; });
+    const auto stopped = env.run();
+    CHECK(!stopped.ok && !stopped.cancelled && !stopped.error.isEmpty());
+    CHECK(!env.has("m/a.txt") && !env.has("m/b.txt"));
+    wj::testing::setFreeSpace([](const QString&) { return reserve + 8192; });
+    const auto allowed = env.run();
+    CHECK(allowed.ok && allowed.written == 2);
+    CHECK(env.got("m/a.txt") == text && env.got("m/b.txt") == text);
+  }
+  {
+    Env env("budget-inline");
+    env.spec.blob("data", text);
+    env.spec.directives.append(inlineFile("data", "m\\settings.txt", text));
+    int probes = 0;
+    wj::testing::setFreeSpace([&](const QString&) {
+      return ++probes == 1 ? reserve + 4096 : reserve - 1;
+    });
+    const auto stopped = env.run();
+    CHECK(!stopped.ok && !stopped.cancelled && !stopped.error.isEmpty());
+    CHECK(probes > 1 && !env.has("m/settings.txt"));
+    CHECK(!QDir(wj::installStateFolder(env.install) + "/inline").exists());
+    wj::testing::setFreeSpace({});
+  }
+  {
+    Env env("budget-unknown");
+    env.archive(zip, "unknown.zip");
+    env.spec.directives.append(fromArchive(zip, {"item.txt"}, "m\\item.txt", text));
+    wj::testing::setFreeSpace([](const QString&) { return qint64(-1); });
+    const auto r = env.run();
+    CHECK(!r.ok && !r.error.isEmpty());
+    CHECK(!env.has("m/item.txt"));
+  }
+}
+
 // a full drive stops the install; many failures are counted, not all kept
 void testDrive()
 {
@@ -1425,6 +1558,7 @@ int main(int argc, char** argv)
   run("testNotes", testNotes);
   run("testEarly", testEarly);
   run("testDrive", testDrive);
+  run("testInstallBudget", testInstallBudget);
   run("testCancel", testCancel);
   run("testCancelBsa", testCancelBsa);
   return kit::finish("wabbajackinstaller_test");

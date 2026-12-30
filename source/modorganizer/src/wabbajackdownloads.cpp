@@ -23,6 +23,7 @@
 #include <QUrlQuery>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <limits>
 #include <zlib.h>
 
 using namespace MOBase;
@@ -44,9 +45,37 @@ constexpr int MaxPartRetries = 4;
 constexpr qint64 MaxCdnPart = 64LL * 1024 * 1024;
 // a Nexus link not answered in this time is given up (the request was lost)
 constexpr qint64 NexusAnswerMs = 180000;
-// a direct download whose size the list doesn't give stops here (no archive
-// of a real list is near it)
-constexpr qint64 MaxUnsizedDownload = qint64(64) << 30;
+
+bool boundedSize(const Archive& archive)
+{
+  return archive.size > 0 && archive.size <= DownloadLimits::maxArchiveBytes;
+}
+
+// Zero is allowed in the list for a file supplied by hand, but not on disk.
+// Keep the download, hash cache and file picker in step with the installer.
+QString archiveSizeProblem(qint64 bytes)
+{
+  if (bytes > DownloadLimits::maxArchiveBytes) {
+    return QCoreApplication::translate("Wabbajack::DownloadQueue",
+                                       "This archive exceeds the size limit of %1.")
+        .arg(localizedByteSize(DownloadLimits::maxArchiveBytes));
+  }
+  if (bytes <= 0) {
+    return QCoreApplication::translate("Wabbajack::DownloadQueue",
+                                       "The archive is empty.");
+  }
+  return {};
+}
+
+qint64 addPending(qint64 pending, qint64 size, qint64 received)
+{
+  if (size <= 0 || received >= size) {
+    return pending;
+  }
+  const qint64 extra = size - qMax<qint64>(received, 0);
+  const qint64 limit = std::numeric_limits<qint64>::max();
+  return extra > limit - pending ? limit : pending + extra;
+}
 
 constexpr char PartSuffix[]  = ".mo2r-part";
 constexpr char StateFolder[] = ".mo2r";
@@ -465,6 +494,9 @@ DownloadQueue::Job* DownloadQueue::jobOf(int i, quint64 id) const
 QString DownloadQueue::pathOf(int i) const
 {
   const Archive& a = m_list->archives[std::size_t(i)];
+  if (a.size > DownloadLimits::maxArchiveBytes) {
+    return {};
+  }
   if (a.source == Source::GameFile) {
     const QString relative = QDir::fromNativeSeparators(a.gameFile);
     if (m_gameDirectory.isEmpty() || relative.isEmpty() || QDir::isAbsolutePath(relative) ||
@@ -534,7 +566,7 @@ bool DownloadQueue::isAutomaticSource(const Archive& a) const
 bool DownloadQueue::canDownload(int i) const
 {
   const Archive& a = m_list->archives[std::size_t(i)];
-  if (a.isModOrganizer || !m_badName[std::size_t(i)].isEmpty()) {
+  if (a.isModOrganizer || !boundedSize(a) || !m_badName[std::size_t(i)].isEmpty()) {
     return false;
   }
   switch (a.source) {
@@ -580,11 +612,19 @@ void DownloadQueue::scanFolder()
       e.status = Status::NotNeeded;
       continue;
     }
+    if (a.size > DownloadLimits::maxArchiveBytes) {
+      e.status = Status::Unsupported;
+      e.reason = archiveSizeProblem(a.size);
+      continue;
+    }
     if (a.source == Source::GameFile) {
       const QString path = pathOf(i);
       const QFileInfo fi(path);
       if (path.isEmpty() || !fi.isFile()) {
         e.status = Status::GameMissing;
+      } else if (const auto why = archiveSizeProblem(fi.size()); !why.isEmpty()) {
+        e.status = Status::GameDiffers;
+        e.reason = why;
       } else if (a.size > 0 && fi.size() != a.size) {
         e.status = Status::GameDiffers;
       } else if (const auto h = m_cache->find(path)) {
@@ -602,6 +642,11 @@ void DownloadQueue::scanFolder()
 
     const auto it = present.constFind(a.name.toLower());
     if (it != present.constEnd() && (a.size <= 0 || it->size() == a.size)) {
+      if (const auto why = archiveSizeProblem(it->size()); !why.isEmpty()) {
+        e.status = Status::Failed;
+        e.reason = why;
+        continue;
+      }
       // one that couldn't be read stays failed until it changes
       const QString key = QDir::cleanPath(pathOf(i)).toLower();
       if (const auto u = m_unreadable.find(key); u != m_unreadable.end()) {
@@ -621,7 +666,11 @@ void DownloadQueue::scanFolder()
     } else if (a.source == Source::Unknown) {
       e.status = Status::Unsupported;
     } else if (!canDownload(i)) {
-      if (a.source == Source::Http && isManualWebLink(QUrl(a.url))) {
+      if (!boundedSize(a) && isAutomaticSource(a)) {
+        e.status = Status::ByHand;
+        e.reason = tr("This archive has no valid size for an automatic download. "
+                      "Choose the downloaded file to verify it.");
+      } else if (a.source == Source::Http && isManualWebLink(QUrl(a.url))) {
         e.status = Status::ByHand;
       } else if (isAutomaticSource(a)) {
         // a source MO2 Revamped downloads from, but not this address
@@ -635,8 +684,8 @@ void DownloadQueue::scanFolder()
       // what a stopped download left (a Wabbajack-server one is made at its
       // full size: its parts say what is there, when it goes on)
       const QFileInfo part(partPath(i));
-      e.received = part.isFile() && a.source != Source::WabbajackCdn
-                       ? qMin(part.size(), a.size)
+      e.received = part.isFile() && part.size() <= a.size && a.source != Source::WabbajackCdn
+                       ? part.size()
                        : 0;
     }
   }
@@ -766,6 +815,9 @@ void DownloadQueue::hashJobs(std::vector<std::pair<int, QString>> jobs, bool the
                           "have it open.");
             } else if (!hash) {
               s = game ? Status::GameMissing : Status::Missing;
+            } else if (const auto why = archiveSizeProblem(fi.size()); !why.isEmpty()) {
+              s = game ? Status::GameDiffers : Status::Failed;
+              reason = why;
             } else {
               queue->m_cache->store(path, *hash);
               s = *hash == a.hash ? (game ? Status::GameFound : Status::Verified)
@@ -795,7 +847,8 @@ bool DownloadQueue::belongsInFolder(int i) const
 {
   // what the downloads folder has to hold: downloaded here or in the browser
   const Archive& a = m_list->archives[std::size_t(i)];
-  return !a.isModOrganizer && a.source != Source::GameFile && a.source != Source::Unknown &&
+  return !a.isModOrganizer && a.size <= DownloadLimits::maxArchiveBytes &&
+         a.source != Source::GameFile && a.source != Source::Unknown &&
          m_badName[std::size_t(i)].isEmpty();
 }
 
@@ -805,7 +858,7 @@ qint64 DownloadQueue::remaining() const
   for (std::size_t n = 0; n < m_entries.size(); ++n) {
     const Entry& e = m_entries[n];
     if (belongsInFolder(int(n)) && e.status != Status::Verified) {
-      left += qMax<qint64>(0, m_list->archives[n].size - e.received);
+      left = addPending(left, m_list->archives[n].size, e.received);
     }
   }
   return left;
@@ -824,11 +877,11 @@ qint64 DownloadQueue::spaceNeeded() const
     if (a.source == Source::WabbajackCdn) {
       // made at its full size when it began, whatever came of it
       const QFileInfo part(partPath(int(n)));
-      if (part.isFile()) {
+      if (part.isFile() && part.size() == a.size) {
         have = qMax(have, part.size());
       }
     }
-    left += qMax<qint64>(0, a.size - have);
+    left = addPending(left, a.size, have);
   }
   return left;
 }
@@ -889,6 +942,26 @@ void DownloadQueue::start()
     return;
   }
 
+  // Count each automatic archive in full. An existing part may be discarded
+  // during a retry, so only the free-space estimate gives credit for it.
+  if (m_entries.size() > DownloadLimits::maxArchives) {
+    emit message(tr("The list has too many archives."));
+    return;
+  }
+  qint64 budget = DownloadLimits::maxBytes;
+  for (std::size_t n = 0; n < m_entries.size(); ++n) {
+    if (!canDownload(int(n))) {
+      continue;
+    }
+    const qint64 size = m_list->archives[n].size;
+    if (size > budget) {
+      emit message(tr("The automatic downloads exceed the limit of %1.")
+                       .arg(localizedByteSize(DownloadLimits::maxBytes)));
+      return;
+    }
+    budget -= size;
+  }
+
   // what is in the folder now: a file the user put there since counts
   scanFolder();
 
@@ -913,10 +986,16 @@ void DownloadQueue::start()
 
   const qint64 free   = freeSpace();
   const qint64 needed = spaceNeeded();
-  if (free >= 0 && needed > free) {
-    emit message(tr("Not enough free space: the downloads need %1 and the drive has %2.")
+  if (needed > 0 && free < 0) {
+    emit message(tr("Can't check free space in the downloads folder."));
+    return;
+  }
+  if (needed > 0 && !DownloadLimits::fits(free, needed)) {
+    emit message(tr("Not enough free space: the downloads need %1, %2 is free and "
+                    "%3 must remain free.")
                      .arg(localizedByteSize(needed))
-                     .arg(localizedByteSize(free)));
+                     .arg(localizedByteSize(free))
+                     .arg(localizedByteSize(DownloadLimits::reserve)));
     return;
   }
 
@@ -932,6 +1011,7 @@ void DownloadQueue::start()
     }
     e.retries   = 0;
     e.restarted = false;
+    e.createdPart = false;
     e.reason.clear();
     e.status = (a.source == Source::Nexus && !premium) ? Status::NeedsClick : Status::Queued;
     ++queued;
@@ -949,6 +1029,7 @@ void DownloadQueue::start()
     emit changed();
     return;
   }
+  m_writeRemaining = DownloadLimits::maxBytes;
   m_running = true;
   m_pump.start();
   log::info("wabbajack: downloading {} archives of '{}' to {}", queued, m_list->name,
@@ -977,8 +1058,9 @@ void DownloadQueue::pause()
         e.status == Status::Verifying) {
       e.status = Status::Missing;
       const QFileInfo part(partPath(int(n)));
-      e.received = part.isFile() && m_list->archives[n].source != Source::WabbajackCdn
-                       ? qMin(part.size(), m_list->archives[n].size)
+      const Archive& a = m_list->archives[n];
+      e.received = part.isFile() && part.size() <= a.size && a.source != Source::WabbajackCdn
+                       ? part.size()
                        : 0;
     }
   }
@@ -1121,6 +1203,9 @@ bool DownloadQueue::openNext()
 void DownloadQueue::openPage(int i) const
 {
   const Archive& a = m_list->archives[std::size_t(i)];
+  if (a.size > DownloadLimits::maxArchiveBytes) {
+    return;
+  }
   if (a.source == Source::Nexus) {
     const QString domain = nexusDomain(a);
     if (a.modId <= 0 || domain.isEmpty()) {
@@ -1303,7 +1388,7 @@ QNetworkRequest DownloadQueue::request(const QUrl& url) const
 void DownloadQueue::downloadUrl(int i, const QUrl& url)
 {
   const Archive& a = m_list->archives[std::size_t(i)];
-  if (a.source != Source::Nexus && !isWabbajackCdnHost(url)) {
+  if (!boundedSize(a) || (a.source != Source::Nexus && !isWabbajackCdnHost(url))) {
     setStatus(i, Status::ByHand);
     return;
   }
@@ -1318,25 +1403,30 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
   auto job = std::make_unique<Job>();
   job->id  = m_nextJob++;
   job->file.setFileName(part);
-  qint64 have = job->file.exists() ? job->file.size() : 0;
-  if (a.size > 0 && have > a.size) {
+  const bool existed = job->file.exists();
+  qint64 have = existed ? job->file.size() : 0;
+  if (have > a.size) {
     have = 0;  // not this file
   }
-  if (!job->file.open(have > 0 ? QIODevice::Append : QIODevice::WriteOnly)) {
+  QIODevice::OpenMode mode = have > 0 ? QIODevice::Append : QIODevice::WriteOnly;
+  mode |= existed ? QIODevice::ExistingOnly : QIODevice::NewOnly;
+  if (!job->file.open(mode)) {
+    if (!DownloadLimits::fits(freeSpace(), 1)) {
+      stopForStorage(i);
+      return;
+    }
     failDownload(i, tr("%1 can't be written.").arg(QDir::toNativeSeparators(part)), false);
     return;
-  }
-  if (have == 0) {
-    job->file.resize(0);
   }
   job->offset = have;
 
   Entry& e   = m_entries[std::size_t(i)];
+  e.createdPart = e.createdPart || !existed;
   e.received = have;
   e.total    = a.size;
   e.resumed  = have > 0;  // the part holds an earlier try's bytes
 
-  if (a.size > 0 && have == a.size) {
+  if (have == a.size) {
     // all here already: only its hash is left
     job->file.close();
     m_jobs[i] = std::move(job);
@@ -1425,17 +1515,16 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
       bool known         = false;
       const qint64 length =
           reply->header(QNetworkRequest::ContentLengthHeader).toLongLong(&known);
-      if ((known && size > 0 && length != size) || type.startsWith(u"text/") ||
+      if ((known && length != size) || type.startsWith(u"text/") ||
           type.startsWith(u"application/json")) {
-        const QString part = j->file.fileName();
-        cancelJob(i);
-        QFile::remove(part);
-        m_entries[std::size_t(i)].received = 0;
+        discardPart(i);
         failDownload(i, tr("The server didn't go on from where the download stopped."));
         return;
       }
-      j->file.resize(0);
-      j->file.seek(0);
+      if (!j->file.resize(0) || !j->file.seek(0)) {
+        stopForStorage(i);
+        return;
+      }
       j->offset    = 0;
       j->speedFrom = 0;
       Entry& e     = m_entries[std::size_t(i)];
@@ -1447,10 +1536,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
       const auto m = range.match(QString::fromLatin1(reply->rawHeader("Content-Range")));
       if (!m.hasMatch() || m.captured(1).toLongLong() != j->offset) {
         // the job closes the part file first: it can't be removed while open
-        const QString part = j->file.fileName();
-        cancelJob(i);
-        QFile::remove(part);
-        m_entries[std::size_t(i)].received = 0;
+        discardPart(i);
         failDownload(i, tr("The server sent another part of the file than the one asked for."));
       }
     }
@@ -1469,27 +1555,18 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
       return;
     }
     Entry& e = m_entries[std::size_t(i)];
-    const qint64 size      = m_list->archives[std::size_t(i)].size;
-    // MO2 Revamped: a list that gives no size gets a ceiling no real archive
-    // reaches, so a server can't fill the disk
-    if (size <= 0 && e.received + chunk.size() > MaxUnsizedDownload) {
-      failDownload(i, tr("The download is larger than %1 and the list doesn't give its size.")
-                          .arg(localizedByteSize(MaxUnsizedDownload)),
-                   false);
+    const qint64 size = m_list->archives[std::size_t(i)].size;
+    if (chunk.size() > size - e.received) {
+      // more than the file the list names: not it
+      discardPart(i);
+      failDownload(i, tr("The download has another size than the list's."), false);
       return;
     }
-    if (size > 0 && e.received + chunk.size() > size) {
-      // more than the file the list names: not it
-      failDownload(i, tr("The download has another size than the list's (%1 instead of %2).")
-                          .arg(localizedByteSize(e.received + chunk.size()))
-                          .arg(localizedByteSize(size)),
-                   false);
+    if (!admitWrite(i, chunk.size())) {
       return;
     }
     if (j->file.write(chunk) != chunk.size()) {
-      failDownload(i, tr("The disk is full, or %1 can't be written.")
-                          .arg(QDir::toNativeSeparators(j->file.fileName())),
-                   false);
+      stopForStorage(i);
       return;
     }
     e.received += chunk.size();
@@ -1514,8 +1591,10 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
       const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
       j->file.close();
       if (code == 416 && j->offset > 0) {
-        // the part is complete, or the server has another file: its hash says
-        verifyDownload(i);
+        // A complete part was already verified before making the request.
+        // A refused range must restart, not accept a mismatched size.
+        discardPart(i);
+        failDownload(i, tr("The server didn't go on from where the download stopped."));
         return;
       }
       failDownload(i, networkErrorText(reply),
@@ -1529,9 +1608,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
     j->file.close();
     if (!flushed || j->file.error() != QFileDevice::NoError) {
       // cov-exclude-begin: QFile writes without a buffer: a write that fails already failed in write(), above, and flush() has nothing left to fail on
-      failDownload(i, tr("The disk is full, or %1 can't be written.")
-                          .arg(QDir::toNativeSeparators(j->file.fileName())),
-                   false);
+      stopForStorage(i);
       return;
       // cov-exclude-end
     }
@@ -1540,7 +1617,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
     const QString type = reply->header(QNetworkRequest::ContentTypeHeader).toString().toLower();
     // a page or an error in JSON: not the file
     const bool notFile = type.startsWith(u"text/") || type.startsWith(u"application/json");
-    if (a.size > 0 && size < a.size && !notFile) {
+    if (size < a.size && !notFile) {
       // the connection ended before the end, "without error" (a reset HTTP/2
       // stream): what came stays, and the next try goes on from there
       log::warn("wabbajack: '{}' ended at {} of {} bytes (HTTP/2 {})", a.name, size, a.size,
@@ -1549,7 +1626,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
       failDownload(i, tr("The connection ended before the whole file came."));
       return;
     }
-    if (a.size > 0 && size != a.size) {
+    if (size != a.size) {
       QFile::remove(j->file.fileName());
       m_entries[std::size_t(i)].received = 0;
       // what came isn't the file: asking again brings the same
@@ -1616,9 +1693,9 @@ void DownloadQueue::downloadCdn(int i)
     const auto json     = gunzip(reply->readAll());
     const QJsonObject d = json ? QJsonDocument::fromJson(*json).object() : QJsonObject();
     const Archive& a    = m_list->archives[std::size_t(i)];
-    const qint64 size   = qint64(d.value("Size").toDouble());
+    const qint64 size   = d.value("Size").toInteger(-1);
     const QString wrong = tr("Wabbajack's servers describe another file than the list's.");
-    if (d.isEmpty() || size <= 0 || (a.size > 0 && size != a.size) ||
+    if (d.isEmpty() || !boundedSize(a) || size != a.size ||
         hashFromBase64(d.value("Hash").toString()) != a.hash) {
       failDownload(i, wrong, false);
       return;
@@ -1627,9 +1704,10 @@ void DownloadQueue::downloadCdn(int i)
     qint64 covered = 0;
     for (const QJsonValue& v : d.value("Parts").toArray()) {
       const QJsonObject p = v.toObject();
-      const qint64 offset = qint64(p.value("Offset").toDouble());
-      const qint64 psize  = qint64(p.value("Size").toDouble());
-      if (offset < 0 || psize <= 0 || psize > MaxCdnPart || offset + psize > size) {
+      const qint64 offset = p.value("Offset").toInteger(-1);
+      const qint64 psize  = p.value("Size").toInteger(-1);
+      if (offset < 0 || psize <= 0 || psize > MaxCdnPart ||
+          offset > size - psize || covered > size - psize) {
         failDownload(i, wrong, false);
         return;
       }
@@ -1666,15 +1744,22 @@ void DownloadQueue::startCdnParts(int i, quint64 id)
       return;  // cov-exclude: only called with the id of a job that is there
     }
     const Archive& a = m_list->archives[std::size_t(i)];
-    if (!j->file.open(QIODevice::ReadWrite)) {
+    const bool present = j->file.exists();
+    if (!j->file.open(QIODevice::ReadWrite |
+                      (present ? QIODevice::ExistingOnly : QIODevice::NewOnly))) {
+      if (!DownloadLimits::fits(freeSpace(), 1)) {
+        stopForStorage(i);
+        return;
+      }
       failDownload(i, tr("%1 can't be written.").arg(QDir::toNativeSeparators(j->file.fileName())),
                    false);
       return;
     }
-    if (j->file.size() != a.size && !j->file.resize(a.size)) {
-      failDownload(i, tr("The disk is full, or %1 can't be written.")
-                          .arg(QDir::toNativeSeparators(j->file.fileName())),
-                   false);
+    Entry& current = m_entries[std::size_t(i)];
+    current.createdPart = current.createdPart || !present;
+    if (j->file.size() != a.size &&
+        (!DownloadLimits::fits(freeSpace(), a.size) || !j->file.resize(a.size))) {
+      stopForStorage(i);
       return;
     }
     j->speedFrom = m_entries[std::size_t(i)].received;
@@ -1755,9 +1840,7 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
     j->file.close();
     if (!flushed || j->file.error() != QFileDevice::NoError) {
       // cov-exclude-begin: QFile writes without a buffer: a write that fails already failed in write(), and flush() has nothing left to fail on
-      failDownload(i, tr("The disk is full, or %1 can't be written.")
-                          .arg(QDir::toNativeSeparators(j->file.fileName())),
-                   false);
+      stopForStorage(i);
       return;
       // cov-exclude-end
     }
@@ -1830,12 +1913,11 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
       });
       return;
     }
-    j->file.seek(p.offset);
-    if (j->file.write(j->partData) != p.size) {
-      j->file.close();
-      failDownload(i, tr("The disk is full, or %1 can't be written.")
-                          .arg(QDir::toNativeSeparators(j->file.fileName())),
-                   false);
+    if (!admitWrite(i, p.size)) {
+      return;
+    }
+    if (!j->file.seek(p.offset) || j->file.write(j->partData) != p.size) {
+      stopForStorage(i);
       return;
     }
     p.done         = true;
@@ -1911,6 +1993,8 @@ void DownloadQueue::verifyDownload(int i)
 void DownloadQueue::finishDownload(int i)
 {
   m_jobs.erase(i);
+  // Keep the verified file if the final rename has to be retried.
+  m_entries[std::size_t(i)].createdPart = false;
   const QString problem = putInPlace(i);
   if (!problem.isEmpty()) {
     failDownload(i, problem, false);
@@ -2096,6 +2180,13 @@ void DownloadQueue::adoptFile(int i, const QString& path)
   if (!canAdopt(i)) {
     return;
   }
+  const QFileInfo candidate(path);
+  if (candidate.isFile()) {
+    if (const auto why = archiveSizeProblem(candidate.size()); !why.isEmpty()) {
+      emit message(why);
+      return;
+    }
+  }
   // the archive's own file, or MO2 Revamped's unfinished download of it
   const QString canonical = QFileInfo(path).canonicalFilePath();
   const QString target    = QFileInfo(pathOf(i)).canonicalFilePath();
@@ -2235,8 +2326,15 @@ void DownloadQueue::copyAdopted(Adoption job, int row)
   // copied again at every tick (a full disk filled again and again) until
   // the file changes or the user takes it by hand
   const qint64 size = QFileInfo(job.path).size();
+  if (const auto why = archiveSizeProblem(size); !why.isEmpty()) {
+    m_adopting = false;
+    setStatus(row, Status::Failed, why);
+    emit changed();
+    nextAdoption();
+    return;
+  }
   const qint64 free = freeSpace();
-  if (free >= 0 && free < size) {
+  if (!DownloadLimits::fits(free, size)) {
     m_adopting = false;
     setStatus(row, Status::Failed,
               tr("%1 is in %2, but the downloads folder's drive has no room for it (%3 "
@@ -2352,6 +2450,62 @@ void DownloadQueue::copyAdopted(Adoption job, int row)
   }));
 }
 
+// Calls from network replies run on the queue's thread. Charge a single
+// budget across concurrent jobs and retries, and sample the drive again
+// before each write (including a write into a pre-sized CDN file).
+bool DownloadQueue::admitWrite(int i, qint64 bytes)
+{
+  if (bytes < 0 || bytes > m_writeRemaining) {
+    stopForStorage(i, true);
+    return false;
+  }
+  if (!DownloadLimits::fits(freeSpace(), bytes)) {
+    stopForStorage(i);
+    return false;
+  }
+  m_writeRemaining -= bytes;
+  return true;
+}
+
+void DownloadQueue::discardPart(int i)
+{
+  Entry& e = m_entries[std::size_t(i)];
+  const auto it = m_jobs.find(i);
+  if (it == m_jobs.end() && !e.createdPart) {
+    return;
+  }
+  const QString part = it == m_jobs.end() ? partPath(i) : it->second->file.fileName();
+  cancelJob(i);  // close the file before trying to remove it on Windows
+  const QFileInfo info(part);
+  if (!part.isEmpty() && part == partPath(i) && info.isFile() && !info.isSymLink()) {
+    QFile::remove(part);
+  }
+  e.received = 0;
+  e.createdPart = false;
+}
+
+void DownloadQueue::stopForStorage(int i, bool limitReached)
+{
+  // Don't let a failed write advance to the next archive. Keep valid
+  // concurrent downloads resumable, just as on a user-initiated pause.
+  m_running = false;
+  discardPart(i);
+  const QString reason = limitReached
+      ? tr("The automatic downloads exceed the limit of %1.")
+            .arg(localizedByteSize(DownloadLimits::maxBytes))
+      : tr("Downloads stopped. Keep %1 free on the drive. The disk is full, "
+           "its free space is unknown or %2 can't be written.")
+            .arg(localizedByteSize(DownloadLimits::reserve),
+                 QDir::toNativeSeparators(partPath(i)));
+  Entry& e = m_entries[std::size_t(i)];
+  e.status = Status::Failed;
+  e.reason = reason;
+  pause();
+  emit entryChanged(i);
+  emit message(reason);
+  emit runFinished();
+}
+
 void DownloadQueue::cancelJob(int i)
 {
   auto it = m_jobs.find(i);
@@ -2372,10 +2526,15 @@ void DownloadQueue::cancelJob(int i)
 
 void DownloadQueue::failDownload(int i, const QString& reason, bool retry)
 {
-  cancelJob(i);
   Entry& e = m_entries[std::size_t(i)];
+  const bool again = retry && m_running && e.retries < MaxRetries;
+  if (!again && e.createdPart) {
+    discardPart(i);
+  } else {
+    cancelJob(i);
+  }
   log::warn("wabbajack: '{}' failed: {}", m_list->archives[std::size_t(i)].name, reason);
-  if (retry && m_running && e.retries < MaxRetries) {
+  if (again) {
     ++e.retries;
     e.retryAt.start();
     setStatus(i, Status::Queued, reason);
@@ -2432,7 +2591,7 @@ QString DownloadQueue::statusText(int i) const
   case Status::Failed:
     return tr("Failed: %1").arg(e.reason);
   case Status::ByHand:
-    return tr("Download it in the browser (double-click)");
+    return e.reason.isEmpty() ? tr("Download it in the browser (double-click)") : e.reason;
   case Status::NotNeeded:
     return tr("Not needed");
   case Status::Unsupported:

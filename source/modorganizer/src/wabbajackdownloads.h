@@ -119,6 +119,7 @@ public:
     // join, so the file is downloaded once more from the start
     bool resumed   = false;
     bool restarted = false;  // that new start was made, in this run
+    bool createdPart = false;  // this run created the file, not just resumed it
   };
 
   // with the host of the running program (organizerwabbajackdownloadhost.cpp)
@@ -213,6 +214,7 @@ private:
   std::map<int, std::unique_ptr<Job>> m_jobs;  // by archive
   quint64 m_nextJob = 1;
   bool m_running    = false;
+  qint64 m_writeRemaining = 0;  // includes bytes written on retries
 
   QFutureWatcher<void>* m_hasher = nullptr;
   std::shared_ptr<std::atomic_bool> m_cancelHash;
@@ -286,6 +288,9 @@ private:
   void adoptHashed(Adoption job, std::optional<uint64_t> hash);
   void copyAdopted(Adoption job, int row);
   void failDownload(int i, const QString& reason, bool retry = true);
+  void stopForStorage(int i, bool limitReached = false);
+  bool admitWrite(int i, qint64 bytes);
+  void discardPart(int i);
   void verifyDownload(int i);
   void cancelJob(int i);
   QString partPath(int i) const;

@@ -60,7 +60,7 @@ bool readValue(QFile& f, T* v)
 // "OCTODELTA", version 1, the hash's algorithm and the basis' hash, ">>>",
 // then until the end copy(start, length) from the basis or data(length)
 bool applyOctoDiff(const QString& basisPath, QFile& delta, const QString& outPath,
-                   qint64 expected, QString* error)
+                   qint64 expected, QString* error, PatchSize mode)
 {
   QFile basis(basisPath);
   if (!basis.open(QIODevice::ReadOnly)) {
@@ -90,7 +90,7 @@ bool applyOctoDiff(const QString& basisPath, QFile& delta, const QString& outPat
   }
   QByteArray buffer;
   // never more than the file the list names: a damaged patch can't fill the disk
-  if (expected <= 0) {
+  if (expected <= 0 && mode == PatchSize::Limit) {
     expected = Collections::MaxPatchedSize;
   }
   qint64 written = 0;
@@ -139,6 +139,10 @@ bool applyOctoDiff(const QString& basisPath, QFile& delta, const QString& outPat
       return false;
     }
   }
+  if (mode == PatchSize::Exact && written != expected) {
+    *error = tr("its size isn't the list's");
+    return false;
+  }
   if (!out.commit()) {
     *error = tr("the patched file can't be written");
     return false;
@@ -149,8 +153,12 @@ bool applyOctoDiff(const QString& basisPath, QFile& delta, const QString& outPat
 }  // namespace
 
 bool applyPatch(const QString& basisPath, const QString& patchPath, const QString& outPath,
-                qint64 expected, QString* error)
+                qint64 expected, QString* error, PatchSize mode)
 {
+  if (mode == PatchSize::Exact && expected < 0) {
+    *error = tr("its size isn't the list's");
+    return false;
+  }
   QFile delta(patchPath);
   if (!delta.open(QIODevice::ReadOnly)) {
     *error = tr("the list's patch isn't in it");
@@ -158,7 +166,7 @@ bool applyPatch(const QString& basisPath, const QString& patchPath, const QStrin
   }
   const QByteArray head = delta.peek(9);
   if (head.startsWith("OCTODELTA")) {
-    return applyOctoDiff(basisPath, delta, outPath, expected, error);
+    return applyOctoDiff(basisPath, delta, outPath, expected, error, mode);
   }
   if (head.startsWith("BSDIFF40")) {
     // old lists: the collections' bspatch, whole files in memory
@@ -175,6 +183,10 @@ bool applyPatch(const QString& basisPath, const QString& patchPath, const QStrin
     QString why;
     if (!Collections::bspatch(basis.readAll(), delta.readAll(), result, &why)) {
       *error = why;
+      return false;
+    }
+    if (mode == PatchSize::Exact && result.size() != expected) {
+      *error = tr("its size isn't the list's");
       return false;
     }
     QSaveFile out(outPath);

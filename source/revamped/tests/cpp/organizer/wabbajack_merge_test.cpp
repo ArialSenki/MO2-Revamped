@@ -641,6 +641,53 @@ QByteArray octoHead(const QByteArray& algorithmBytes = QByteArray("\x04SHA1", 5)
   return out;
 }
 
+void testExactPatchSize(const QString& work)
+{
+  const QString dir = QDir(work).filePath("exact-patch-size");
+  QDir().mkpath(dir);
+  const QString basis = dir + "/basis.bin";
+  const QString patch = dir + "/patch.bin";
+  const QString out   = dir + "/out.bin";
+  QString error;
+  auto exact = [&](qint64 size) {
+    error.clear();
+    return applyPatch(basis, patch, out, size, &error, PatchSize::Exact);
+  };
+  write(basis, "basis");
+  write(patch, octoHead() + ">>>");
+  write(out, "previous");
+  CHECK(!exact(1) && read(out) == "previous");
+  CHECK(exact(0) && QFileInfo(out).isFile() && read(out).isEmpty());
+
+  QByteArray one = octoHead() + ">>>";
+  one.append(char(0x80));
+  const qint64 length = 1;
+  one.append(reinterpret_cast<const char*>(&length), 8);
+  one.append('x');
+  write(patch, one);
+  write(out, "previous");
+  CHECK(!exact(0) && read(out) == "previous");
+  CHECK(!exact(2) && read(out) == "previous");
+  CHECK(!exact(-1) && read(out) == "previous");
+  CHECK(exact(1) && read(out) == "x");
+  // The legacy caller uses 0 to mean that no size was supplied.
+  CHECK(applyPatch(basis, patch, out, 0, &error) && read(out) == "x");
+
+  QByteArray old(1024, Qt::Uninitialized);
+  for (int i = 0; i < old.size(); ++i) {
+    old[i] = static_cast<char>((i * 7 + 3) & 0xFF);
+  }
+  write(basis, old);
+  write(patch, QByteArray::fromHex(kPatch_ok));
+  CHECK(applyPatch(basis, patch, out, 0, &error));
+  const auto expected = read(out);
+  CHECK(!expected.isEmpty() && Collections::crc32(expected) == kPatch_ok_crc);
+  write(out, "previous");
+  CHECK(!exact(0) && read(out) == "previous");
+  CHECK(!exact(expected.size() + 1) && read(out) == "previous");
+  CHECK(exact(expected.size()) && read(out) == expected);
+}
+
 void testPatchErrors(const QString& work)
 {
   const QString dir = QDir(work).filePath("patcherrors");
@@ -960,6 +1007,7 @@ int main(int argc, char** argv)
   testHashStreaming();
   testLowPriority(work);
   testCopyAndHash(work);
+  testExactPatchSize(work);
   testPatchErrors(work);
   testMergeFailures(work);
   testSourcesTooBig(work);

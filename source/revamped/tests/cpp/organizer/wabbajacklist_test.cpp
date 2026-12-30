@@ -300,6 +300,45 @@ void testZip()
 
 // ---- the top of the list -----------------------------------------------------------------
 
+void testListLimits()
+{
+  QString error;
+  const auto invalid = readRaw(
+      R"({"Archives":[{"Size":-5},{"Size":1.5},{"Size":"bad"},{"Size":1e30}]})",
+      &error);
+  CHECK(invalid && invalid->archives.size() == 4);
+  if (invalid) {
+    for (const auto& a : invalid->archives) {
+      CHECK(a.size == 0);
+    }
+  }
+  CHECK(!readRaw(R"({"Archives":[{"Size":9223372036854775807},{"Size":1}]})",
+                 &error));
+  CHECK(!readRaw(R"({"Directives":[{"Size":-1}]})", &error));
+  CHECK(!readRaw(R"({"Directives":[{"Size":true}]})", &error));
+  CHECK(!readRaw(R"({"Directives":[{"Size":"invalid"}]})", &error));
+  const auto sizes = readRaw(
+      R"({"Directives":[{},{"Size":null},{"Size":0},{"Size":"0"},{"Size":12}]})",
+      &error);
+  CHECK(sizes && sizes->directives.size() == 5);
+  if (sizes && sizes->directives.size() == 5) {
+    CHECK(!sizes->directives[0].hasSize && !sizes->directives[1].hasSize);
+    CHECK(sizes->directives[2].hasSize && sizes->directives[2].size == 0);
+    CHECK(sizes->directives[3].hasSize && sizes->directives[3].size == 0);
+    CHECK(sizes->directives[4].hasSize && sizes->directives[4].size == 12);
+  }
+  CHECK(!readRaw(R"({"Directives":[{"Size":68719476737}]})", &error));
+  const QByteArray directives = "{\"Directives\":[" +
+      QByteArray("{\"Size\":68719476736},").repeated(16);
+  const auto exact = readRaw(directives + "{\"Size\":0}]}", &error);
+  CHECK(exact && exact->installSize == wj::DownloadLimits::maxBytes);
+  CHECK(!readRaw(directives + "{\"Size\":1}]}", &error, false));
+  CHECK(!readRaw("{\"Archives\":[" +
+                     QByteArray("{},").repeated(wj::DownloadLimits::maxArchives) + "{}]}",
+                 &error, false));
+  CHECK(error.contains("too many archives"));
+}
+
 void testTop()
 {
   QString error;
@@ -734,6 +773,7 @@ int main(int argc, char** argv)
   testListFile();
   testGames();
   testZip();
+  testListLimits();
   testTop();
   testArchives();
   testDirectives();

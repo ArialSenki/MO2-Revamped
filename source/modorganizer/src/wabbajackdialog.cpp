@@ -761,7 +761,8 @@ QFrame* WabbajackDialog::createArchives()
     }
     const int row = item->data(ColName, RowRole).toInt();
     const auto& a = m_list->archives[std::size_t(row)];
-    if (a.source == Source::GameFile || a.isModOrganizer) {
+    if (a.source == Source::GameFile || a.isModOrganizer ||
+        a.size > Wabbajack::DownloadLimits::maxArchiveBytes) {
       return;
     }
     QMenu menu(this);
@@ -997,11 +998,20 @@ void WabbajackDialog::showList()
   addLink(tr("Community"), l.community);
 
   // what it needs
-  int nexus = 0, cdn = 0, http = 0, game = 0, manual = 0, other = 0;
+  int nexus = 0, cdn = 0, http = 0, game = 0, manual = 0, other = 0, oversized = 0;
   qint64 nexusSize = 0, cdnSize = 0, httpSize = 0, gameSize = 0, manualSize = 0;
   QString gameVersion;
   for (const WjArchive& a : l.archives) {
     if (a.isModOrganizer) {
+      continue;
+    }
+    if (a.size > Wabbajack::DownloadLimits::maxArchiveBytes) {
+      ++oversized;
+      continue;
+    }
+    if ((a.source == Source::Nexus || a.source == Source::WabbajackCdn ||
+         a.source == Source::Http) && a.size <= 0) {
+      ++manual;
       continue;
     }
     switch (a.source) {
@@ -1043,7 +1053,8 @@ void WabbajackDialog::showList()
   const qint64 download = [&] {
     qint64 total = 0;
     for (const WjArchive& a : l.archives) {
-      if (a.source != Source::GameFile && !a.isModOrganizer) {
+      if (a.source != Source::GameFile && !a.isModOrganizer &&
+          a.size <= Wabbajack::DownloadLimits::maxArchiveBytes) {
         total += a.size;
       }
     }
@@ -1063,6 +1074,11 @@ void WabbajackDialog::showList()
   line(http, httpSize, tr("%n direct downloads (%1)", nullptr, http));
   line(manual, manualSize, tr("%n files to download in the browser (%1)", nullptr, manual));
   line(game, gameSize, tr("%n files taken from the game's own folder (%1)", nullptr, game));
+  if (oversized > 0) {
+    lines << QStringLiteral("• %1").arg(
+        tr("%n files exceed the size limit of %1 and cannot be installed.", nullptr, oversized)
+            .arg(localizedByteSize(Wabbajack::DownloadLimits::maxArchiveBytes)));
+  }
   if (other > 0) {
     lines << QStringLiteral("• %1").arg(tr("%n files from sources MO2 Revamped doesn't know",
                                            nullptr, other));
@@ -1523,8 +1539,10 @@ void WabbajackDialog::startInstall()
   // the room the install takes: its files (the BSAs' gathered files and the
   // BSAs built from them both count), plus the temporary ones it unpacks on
   // the way (the list's own files, archives inside archives): 5%, at least 1 GB
-  const qint64 needed =
-      m_list->installSize + qMax<qint64>(m_list->installSize / 20, 1024ll * 1024 * 1024);
+  const bool validSize = m_list->installSize >= 0 &&
+                         m_list->installSize <= Wabbajack::DownloadLimits::maxBytes;
+  const qint64 needed = validSize ? m_list->installSize +
+      qMax<qint64>(m_list->installSize / 20, 1024ll * 1024 * 1024) : 0;
 
   // why the name or the folder can't be used, empty when they can
   auto problemOf = [&]() -> QString {
@@ -1594,6 +1612,9 @@ void WabbajackDialog::startInstall()
     }
     if (withoutInstance(f, *m_list)) {
       return {};  // nothing more to write there
+    }
+    if (!validSize) {
+      return tr("The list's installation size is invalid or too large.");
     }
     const QDir dir(f);
     if (dir.exists()) {

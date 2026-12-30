@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 
 #include <cstring>
+#include <limits>
 
 // boost::json, header-only: its sources are compiled here, once. It uses only
 // Boost.Container's memory_resource class, which needs none of that library's
@@ -358,13 +359,17 @@ qint64 num(const json::object& o, std::string_view key)
     return v->get_int64();
   }
   if (v->is_uint64()) {
-    return qint64(v->get_uint64());
+    const uint64_t n = v->get_uint64();
+    return n <= uint64_t(std::numeric_limits<qint64>::max()) ? qint64(n) : -1;
   }
   if (v->is_double()) {
-    return qint64(v->get_double());
+    const double n = v->get_double();
+    return n >= 0 && n < 0x1p63 && double(qint64(n)) == n ? qint64(n) : -1;
   }
   if (v->is_string()) {
-    return str(o, key).toLongLong();
+    bool ok = false;
+    const qint64 n = str(o, key).toLongLong(&ok);
+    return ok ? n : -1;
   }
   return 0;
 }
@@ -409,7 +414,8 @@ Archive toArchive(const json::object& o)
   Archive a;
   a.hash = hashOf(o, "Hash", &a.badHash);
   a.name = str(o, "Name");
-  a.size = num(o, "Size");
+  // Unknown sizes remain usable for local/manual files verified by hash.
+  a.size = qMax<qint64>(0, num(o, "Size"));
   a.meta = str(o, "Meta");
 
   const json::value* sv = o.if_contains("State");
@@ -481,7 +487,11 @@ Directive toDirective(const json::object& o)
   Directive d;
   d.type = directiveType(baseType(str(o, "$type")));
   d.hash = hashOf(o, "Hash", &d.badHash);
-  d.size = num(o, "Size");
+  const json::value* size = o.if_contains("Size");
+  d.hasSize = size != nullptr && !size->is_null();
+  if (d.hasSize) {
+    d.size = size->is_number() || size->is_string() ? num(o, "Size") : -1;
+  }
   d.to   = str(o, "To");
   d.to.replace(u'/', u'\\');
 
@@ -667,6 +677,7 @@ std::optional<ModList> readModList(const QString& path, QString* error,
   {
     uint64_t archive;
     qint64 size;
+    bool installed;
   };
   std::vector<Use> uses;
   QSet<uint64_t> modOrganizerArchives;
@@ -718,11 +729,25 @@ std::optional<ModList> readModList(const QString& path, QString* error,
     }
   };
 
+  QString limitError;
+  qint64 archiveBytes   = 0;
+  qint64 directiveBytes = 0;
   handler->onArchive = [&](json::value&& v) {
-    if (!v.is_object()) {
+    if (!limitError.isEmpty() || !v.is_object()) {
+      return;
+    }
+    if (list.archives.size() >= DownloadLimits::maxArchives) {
+      limitError = QCoreApplication::translate("Wabbajack", "The list has too many archives.");
       return;
     }
     Archive a = toArchive(v.get_object());
+    // The summary adds sizes by source, including manual and game files.
+    // The smaller automatic-transfer budget is applied by DownloadQueue.
+    if (a.size > std::numeric_limits<qint64>::max() - archiveBytes) {
+      limitError = QCoreApplication::translate("Wabbajack", "The archive sizes are too large.");
+      return;
+    }
+    archiveBytes += a.size;
     if (a.source == Source::Unknown) {
       unknown.insert(a.sourceType.isEmpty() ? QStringLiteral("?") : a.sourceType);
     }
@@ -731,11 +756,17 @@ std::optional<ModList> readModList(const QString& path, QString* error,
   };
 
   handler->onDirective = [&](json::value&& v) {
-    if (!v.is_object()) {
+    if (!limitError.isEmpty() || !v.is_object()) {
       return;
     }
     const json::object& o = v.get_object();
     Directive d           = toDirective(o);
+    if (d.size < 0 || d.size > DownloadLimits::maxArchiveBytes ||
+        d.size > DownloadLimits::maxBytes - directiveBytes) {
+      limitError = QCoreApplication::translate("Wabbajack", "The list has invalid or excessive file sizes.");
+      return;
+    }
+    directiveBytes += d.size;
     if (d.type == DirectiveType::Unknown) {
       const QString type = baseType(str(o, "$type"));
       unknown.insert(type.isEmpty() ? QStringLiteral("?") : type);
@@ -747,7 +778,7 @@ std::optional<ModList> readModList(const QString& path, QString* error,
     c.size += d.size;
 
     if (d.archiveHash != 0) {
-      uses.push_back({d.archiveHash, d.size});
+      uses.push_back({d.archiveHash, d.size, d.type != DirectiveType::ArchiveMeta});
       if (d.to.compare(u"ModOrganizer.exe", Qt::CaseInsensitive) == 0) {
         modOrganizerArchives.insert(d.archiveHash);
       }
@@ -823,6 +854,10 @@ std::optional<ModList> readModList(const QString& path, QString* error,
     }
     const bool more = n > 0;
     parser.write_some(more, data, size, ec);
+    if (!limitError.isEmpty()) {
+      *error = limitError;
+      return std::nullopt;
+    }
     if (ec) {
       *error = QCoreApplication::translate("Wabbajack", "its modlist is not valid JSON (%1)")
                    .arg(QString::fromStdString(ec.message()));
@@ -856,7 +891,9 @@ std::optional<ModList> readModList(const QString& path, QString* error,
     if (modOrganizerArchives.contains(u.archive)) {
       ++list.modOrganizerFiles.count;
       list.modOrganizerFiles.size += u.size;
-      list.installSize -= u.size;
+      if (u.installed) {
+        list.installSize -= u.size;
+      }
     }
   }
   if (keepDirectives) {

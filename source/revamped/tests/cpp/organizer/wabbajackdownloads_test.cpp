@@ -1078,9 +1078,9 @@ void testResume()
     CHECK(f->status(0) == S::Verified);
     CHECK(f->server.hits("/r.7z") == 2);
   }
-  // "range not satisfiable" on a part that is the whole file (a list that gives no size)
+  // a complete part can be verified without a network request
   {
-    auto f = make("wjd-resume8", 0);
+    auto f = make("wjd-resume8");
     write(f->path("r.7z.mo2r-part"), data);
     serveFile(*f, "/r.7z", data);
     f->q->setFolder(f->dl);
@@ -1088,13 +1088,18 @@ void testResume()
     CHECK(f->waitFinished());
     CHECK(f->status(0) == S::Verified);
     CHECK(f->file("r.7z") == data);
+    CHECK(f->host.sent.empty());
   }
-  // the same, and it isn't the list's file: from the start once, then failed for good
+  // a rejected partial range: retry from the start once, then fail on the hash
   {
-    auto f = make("wjd-resume9", 0);
-    write(f->path("r.7z.mo2r-part"), blob(60000, 14));
+    auto f = make("wjd-resume9");
+    write(f->path("r.7z.mo2r-part"), blob(30000, 14));
     f->server.routes["/r.7z"] = [&](QTcpSocket* socket, const HttpRequest& request) {
-      FakeServer::file(socket, request, blob(60000, 15));
+      if (request.rangeStart() > 0) {
+        FakeServer::send(socket, 416, {});
+      } else {
+        FakeServer::file(socket, request, blob(60000, 15));
+      }
     };
     f->q->setFolder(f->dl);
     f->q->start();
@@ -1104,35 +1109,29 @@ void testResume()
     CHECK(!f->has("r.7z.mo2r-part"));
     CHECK(f->server.hits("/r.7z") == 2);
   }
-  // a list that gives no size takes what comes; a download that fills the file is checked
+  // a missing size requires manual verification; don't append to a partial
   {
     auto f = make("wjd-resume10", 0);
-    serveFile(*f, "/r.7z", data);
+    write(f->path("r.7z.mo2r-part"), data.left(500));
     f->q->start();
-    CHECK(f->waitFinished());
-    CHECK(f->status(0) == S::Verified);
+    CHECK(!f->q->isRunning());
+    CHECK(f->status(0) == S::ByHand);
+    CHECK(f->host.sent.empty());
+    CHECK(f->file("r.7z.mo2r-part") == data.left(500));
   }
-  // but not without end: past 64 GiB it stops (the part is a sparse file, which takes
-  // no room on the disk)
+  // beyond the per-file limit the queue never makes an automatic request
   {
-    auto f              = make("wjd-resume11", 0);
-    const qint64 ceiling = qint64(64) << 30;
-    CHECK(makeSparse(f->path("r.7z.mo2r-part"), ceiling));
-    f->server.routes["/r.7z"] = [&](QTcpSocket* socket, const HttpRequest&) {
-      FakeServer::send(socket, 206, data.left(100),
-                       {{"Content-Range", "bytes " + QByteArray::number(ceiling) + "-" +
-                                              QByteArray::number(ceiling + 99) + "/*"}});
-    };
-    f->q->setFolder(f->dl);
+    auto f = make("wjd-resume11", DownloadLimits::maxArchiveBytes + 1);
+    f->host.free = DownloadLimits::maxBytes;
     f->q->start();
-    CHECK(f->waitFinished());
-    CHECK(header(f->server.last("/r.7z"), "range") ==
-          "bytes=" + QByteArray::number(ceiling) + "-");
-    CHECK(f->status(0) == S::Failed);
-    CHECK(f->q->statusText(0).contains("doesn't give its size"));
-    CHECK(QFileInfo(f->path("r.7z.mo2r-part")).size() == ceiling);
-    f->q.reset();
-    CHECK(QFile::remove(f->path("r.7z.mo2r-part")));
+    CHECK(!f->q->isRunning());
+    CHECK(f->status(0) == S::Unsupported);
+    CHECK(f->q->statusText(0).contains("size limit"));
+    CHECK(!f->q->canAdopt(0) && f->q->byHandCount() == 0);
+    f->q->openPage(0);
+    CHECK(f->host.opened.empty());
+    CHECK(f->host.sent.empty());
+    CHECK(!f->has("r.7z.mo2r-part"));
   }
 }
 
@@ -1264,15 +1263,15 @@ void testHttpErrors()
     CHECK(!f->has("e.7z.mo2r-part"));
     CHECK(f->server.hits("/e.7z") == 1);
   }
-  // a list that gives no length and a page
+  // without a size the page can only be opened by the user
   {
     auto f = make("wjd-err-nosize", 0);
-    f->server.routes["/e.7z"] = [](QTcpSocket* socket, const HttpRequest&) {
-      FakeServer::send(socket, 200, "<html>x</html>", {{"Content-Type", "text/html"}});
-    };
     f->q->start();
-    CHECK(f->waitFinished());
-    CHECK(f->status(0) == S::Failed);
+    CHECK(!f->q->isRunning());
+    CHECK(f->status(0) == S::ByHand);
+    CHECK(f->host.sent.empty() && f->host.opened.empty());
+    f->q->openPage(0);
+    CHECK(f->host.opened.size() == 1);
   }
   // the part file is locked: the bytes can't be written
   {
@@ -1306,7 +1305,11 @@ void testHttpErrors()
     f->q->start();
     CHECK(f->said("Not enough free space"));
     CHECK(!f->q->isRunning());
-    f->host.free = -1;  // not known: tried
+    f->host.free = -1;
+    f->q->start();
+    CHECK(!f->q->isRunning() && f->host.sent.empty());
+    CHECK(f->said("Can't check free space"));
+    f->host.free = DownloadLimits::reserve + data.size();
     f->q->start();
     CHECK(f->waitFinished());
     CHECK(f->status(0) == S::Verified);
@@ -1845,7 +1848,8 @@ void testCdn()
     f->q->start();
     CHECK(f->waitFinished());
     CHECK(f->status(0) == S::Failed);
-    CHECK(f->q->statusText(0).contains("The disk is full, or"));
+    CHECK(f->q->statusText(0).contains("The disk is full"));
+    CHECK(!f->has("c.7z.mo2r-part"));
     CHECK(f->server.hits("/cdn/definition.json.gz") == 1);
     CHECK(f->server.hits("/cdn/parts/0") == 0);
   }

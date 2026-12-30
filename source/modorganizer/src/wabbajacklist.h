@@ -21,6 +21,7 @@
 #include <QStringList>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -95,6 +96,21 @@ std::optional<uint64_t> copyFile(const QString& source, const QString& target,
                                  const std::atomic_bool* cancel = nullptr);
 
 // ---- the list -------------------------------------------------------------
+
+// Bound automatic transfers even when the drive has much more room. Leave
+// the same margin for the system as the extraction budget.
+struct DownloadLimits
+{
+  static constexpr std::size_t maxArchives = 65536;
+  static constexpr qint64 maxArchiveBytes  = qint64(64) << 30;
+  static constexpr qint64 maxBytes         = qint64(1) << 40;
+  static constexpr qint64 reserve          = qint64(512) << 20;
+
+  static constexpr bool fits(qint64 available, qint64 bytes)
+  {
+    return available >= reserve && bytes >= 0 && bytes <= available - reserve;
+  }
+};
 
 // a path to a .wabbajack file that exists (from the command line, say)
 bool isListFile(const QString& path);
@@ -197,6 +213,10 @@ struct Directive
 
   // a file of Mod Organizer itself: never installed (see Archive::isModOrganizer)
   bool modOrganizerFile = false;
+
+  // An explicitly empty output is different from a missing Size. Directives
+  // built in memory carry their size directly; the parser records omissions.
+  bool hasSize = true;
 };
 
 struct TypeCount

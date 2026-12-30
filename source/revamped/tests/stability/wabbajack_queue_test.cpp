@@ -5,11 +5,13 @@
 
 #include <QDateTime>
 #include <QFile>
+#include <QFileInfo>
 #include <QNetworkReply>
 #include <QTemporaryDir>
 #include <QThread>
 
 #include <cstdio>
+#include <cstring>
 
 using namespace Wabbajack;
 using Status = DownloadQueue::Status;
@@ -34,13 +36,41 @@ int checks = 0;
 
 struct Reply final : QNetworkReply
 {
+  QByteArray pending;
+  bool aborted = false;
   explicit Reply(const QNetworkRequest& request)
   {
     setRequest(request);
     setUrl(request.url());
+    open(QIODevice::ReadOnly);
   }
-  void abort() override {}
-  qint64 readData(char*, qint64) override { return -1; }
+  void abort() override { aborted = true; }
+  void send(const QByteArray& chunk)
+  {
+    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+    pending.append(chunk);
+    emit readyRead();
+  }
+  void notFound()
+  {
+    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 404);
+    setError(QNetworkReply::ContentNotFoundError, QStringLiteral("Not found"));
+    setFinished(true);
+    emit finished();
+  }
+  qint64 bytesAvailable() const override
+  {
+    return pending.size() + QNetworkReply::bytesAvailable();
+  }
+  qint64 readData(char* destination, qint64 capacity) override
+  {
+    const qint64 n = qMin<qint64>(pending.size(), capacity);
+    if (n > 0) {
+      std::memcpy(destination, pending.constData(), std::size_t(n));
+      pending.remove(0, n);
+    }
+    return n;
+  }
 };
 
 struct Host final : IWabbajackDownloadHost
@@ -50,7 +80,9 @@ struct Host final : IWabbajackDownloadHost
   QList<QUrl> opened;
   std::vector<std::unique_ptr<Reply>> replies;
   Account type = Account::Premium;
+  qint64 available = DownloadLimits::maxBytes + DownloadLimits::reserve;
 
+  qint64 freeSpace(const QString&) const override { return available; }
   QNetworkReply* get(const QNetworkRequest& request) override
   {
     replies.push_back(std::make_unique<Reply>(request));
@@ -174,6 +206,123 @@ int main(int argc, char** argv)
     CHECK(host.opened.isEmpty());
     queue.pause();
     CHECK(!queue.isRunning());
+  }
+  const QString cdn = "https://mirror.wabbajack.org/";
+  {
+    Host host;
+    auto list = std::make_shared<ModList>();
+    auto missing = file("unsized.zip", cdn + "unsized");
+    missing.size = 0;
+    auto negative = file("negative.zip", cdn + "negative", Source::WabbajackCdn);
+    negative.size = -1;
+    auto excessive = file("manual-large.zip", cdn + "large");
+    excessive.size = DownloadLimits::maxArchiveBytes + 1;
+    list->archives = {missing, negative, excessive};
+    DownloadQueue queue(list, {}, &host, nullptr);
+    CHECK(queue.setFolder(tmp.path()));
+    queue.start();
+    CHECK(!queue.isRunning() && queue.byHandCount() == 2);
+    CHECK(host.replies.empty() && host.apiPath.isEmpty() && host.opened.isEmpty());
+    CHECK(queue.entry(2).status == Status::Unsupported);
+    CHECK(queue.statusText(2).contains("size limit"));
+    CHECK(!queue.canAdopt(2) && queue.pathOf(2).isEmpty());
+    CHECK(queue.downloadable() == 2 && queue.spaceNeeded() == 0);
+    queue.openPage(2);
+    CHECK(host.opened.isEmpty());
+    CHECK(queue.entry(0).status == Status::ByHand && queue.canAdopt(0));
+    CHECK(save(queue.pathOf(0), {}, 30));
+    queue.start();
+    CHECK(queue.entry(0).status == Status::Failed && queue.canAdopt(0));
+    CHECK(queue.statusText(0).contains("empty"));
+    CHECK(save(queue.pathOf(0), "ABCD", 30));
+    queue.adoptFile(2, queue.pathOf(0));
+    CHECK(queue.entry(2).status == Status::Unsupported && !queue.isChecking());
+    queue.start();
+    CHECK(waitForHash(queue));
+    CHECK(queue.entry(0).status == Status::Verified);
+    CHECK(queue.entry(2).status == Status::Unsupported && queue.done() == 1);
+    CHECK(host.replies.empty());
+  }
+  {
+    // Simulate large sizes only in memory. An oversized plan can't start
+    // even on a drive with more room than the automatic-transfer budget.
+    Host host;
+    host.available = 2 * DownloadLimits::maxBytes;
+    auto list = std::make_shared<ModList>();
+    for (int i = 0; i < 17; ++i) {
+      auto item = file(QString::number(i) + ".zip", cdn + QString::number(i));
+      item.size = DownloadLimits::maxArchiveBytes;
+      list->archives.push_back(item);
+    }
+    DownloadQueue queue(list, {}, &host, nullptr);
+    CHECK(queue.setFolder(tmp.path()));
+    queue.start();
+    CHECK(!queue.isRunning());
+    CHECK(host.replies.empty());
+  }
+  {
+    Host host;
+    auto list = std::make_shared<ModList>();
+    list->archives = {file("limited.zip", cdn + "one"), file("later.zip", cdn + "two"),
+                      file("third.zip", cdn + "three"), file("last.zip", cdn + "four")};
+    DownloadQueue queue(list, {}, &host, nullptr);
+    CHECK(queue.setFolder(tmp.path()));
+    host.available = -1;
+    queue.start();
+    CHECK(!queue.isRunning() && host.replies.empty());
+    host.available = DownloadLimits::reserve + 15;
+    queue.start();
+    CHECK(!queue.isRunning() && host.replies.empty());
+    host.available += 1;
+    queue.start();
+    CHECK(queue.isRunning() && host.replies.size() == 3);
+    const QString part = queue.pathOf(0) + ".mo2r-part";
+    host.replies[0]->send("AB");
+    CHECK(queue.entry(0).received == 2 && QFile::exists(part));
+    // The volume fills up externally between two valid writes.
+    host.available = DownloadLimits::reserve + 1;
+    host.replies[0]->send("CD");
+    CHECK(!queue.isRunning() && host.replies.size() == 3);
+    CHECK(queue.entry(0).status == Status::Failed && queue.entry(0).received == 0);
+    CHECK(!QFile::exists(part) && !QFile::exists(queue.pathOf(0)));
+    CHECK(host.replies[1]->aborted && host.replies[2]->aborted);
+    CHECK(queue.entry(3).status == Status::Missing);
+  }
+  {
+    Host host;
+    auto list = std::make_shared<ModList>();
+    list->archives = {file("over.zip", cdn + "over")};
+    DownloadQueue queue(list, {}, &host, nullptr);
+    CHECK(queue.setFolder(tmp.path()));
+    const QString part = queue.pathOf(0) + ".mo2r-part";
+    CHECK(save(part, "ABCDE", 5));
+    host.available = DownloadLimits::reserve + 3;
+    queue.start();
+    CHECK(!queue.isRunning() && queue.spaceNeeded() == 4);
+    CHECK(host.replies.empty());
+    host.available += 1;
+    queue.start();
+    CHECK(host.replies.size() == 1);
+    host.replies[0]->send("AB");
+    host.replies[0]->send("CDE");
+    CHECK(queue.entry(0).status == Status::Failed);
+    CHECK(!QFile::exists(part));
+  }
+  {
+    Host host;
+    auto list = std::make_shared<ModList>();
+    list->archives = {file("fresh.zip", cdn + "fresh"), file("resume.zip", cdn + "resume")};
+    DownloadQueue queue(list, {}, &host, nullptr);
+    CHECK(queue.setFolder(tmp.path()));
+    const QString fresh = queue.pathOf(0) + ".mo2r-part";
+    const QString resume = queue.pathOf(1) + ".mo2r-part";
+    CHECK(save(resume, "AB", 30));
+    queue.start();
+    CHECK(host.replies.size() == 2 && QFile::exists(fresh));
+    host.replies[0]->notFound();
+    host.replies[1]->notFound();
+    CHECK(queue.entry(0).status == Status::Failed && !QFile::exists(fresh));
+    CHECK(queue.entry(1).status == Status::Failed && QFileInfo(resume).size() == 2);
   }
   std::printf("Wabbajack offline queue: %d checks passed\n", checks);
   return 0;

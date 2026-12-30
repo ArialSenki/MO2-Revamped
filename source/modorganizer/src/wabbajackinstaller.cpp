@@ -1,5 +1,6 @@
 #include "wabbajackinstaller.h"
 
+#include "archivebudget.h"
 #include "collectionfiles.h"
 
 #include <DirectXTex.h>
@@ -42,7 +43,8 @@ constexpr int ListedFailures = 200;
 // fails every file, and hundreds of thousands of lines help nobody
 constexpr int KeptFailures = 5000;
 // under this much free space the install folder's drive counts as full
-constexpr qint64 FullDrive = 64ll * 1024 * 1024;
+constexpr qint64 FullDrive = Revamped::ExtractionBudget::reserve;
+constexpr qint64 SpaceCheckInterval = 8LL << 20;
 // a list's own file read whole (an InlineFile or RemappedInlineFile)
 constexpr qint64 MaxInlineFileSize = qint64(2) << 30;
 
@@ -104,6 +106,13 @@ struct BsaEntries
 {
   bsa_entry_list_t list = bsa_entry_list_create();
   ~BsaEntries() { bsa_entry_list_free(list); }
+};
+
+struct BsaData
+{
+  bsa_archive_t archive;
+  bsa_result_buffer_t bytes;
+  ~BsaData() { bsa_file_data_free(archive, bytes); }
 };
 
 bool isBethesdaArchive(const QString& path)
@@ -419,17 +428,26 @@ private:
   // the install folder's drive filled up: everything stops as for a cancel,
   // with m_result.error saying why
   bool m_driveFull = false;
+  // Count each destination and staged file once, including nested archives.
+  // A list can span many archives, so the 128 GiB extraction cap also applies
+  // independently to each batch.
+  quint64 m_remaining = DownloadLimits::maxBytes;
 
   bool cancelled() const { return m_cancel.load() || m_driveFull; }
   // after a failure: a full drive stops the install instead of failing every
   // file that is left, for hours
   void checkDrive();
+  bool stopForSpace();
+  bool charge(Revamped::ExtractionBudget& batch, quint64 size, quint64 copies = 1);
+  bool chargeFile(quint64 size, quint64 copies = 1);
+  bool extract(::Archive& archive, const QString& dir);
   void report(const QString& text, bool force = false);
   void fail(const Directive& d, const QString& why);
   QString stageFile();
   // the folder a file goes into, made once
   void makeFolderFor(const QString& file);
-  // a file copied whole and checked on the way; the bad copy removed
+  bool writeBuffer(const QString& target, const char* data, qint64 size);
+  // A file copied whole and checked before replacing a previous copy.
   bool copyChecked(const Directive& d, const QString& source, const QString& target);
 
   // where a directive's file goes; empty when it isn't written (Mod
@@ -494,6 +512,79 @@ void Installer::checkDrive()
              m_plan.installFolder);
 }
 
+bool Installer::stopForSpace()
+{
+  checkDrive();
+  if (!m_driveFull) {
+    m_driveFull = true;
+    m_result.error = tr("Not enough free space or extraction limit exceeded. "
+                        "Leave at least 512 MiB free on the install drive.");
+  }
+  return false;
+}
+
+bool Installer::charge(Revamped::ExtractionBudget& batch, quint64 size, quint64 copies)
+{
+  const quint64 before = batch.remaining;
+  if (size > quint64(DownloadLimits::maxArchiveBytes) ||
+      !batch.admit(size, copies) || before - batch.remaining > m_remaining) {
+    return stopForSpace();
+  }
+  m_remaining -= before - batch.remaining;
+  return true;
+}
+
+bool Installer::chargeFile(quint64 size, quint64 copies)
+{
+  Revamped::ExtractionBudget budget(freeSpaceOf(m_plan.installFolder));
+  return charge(budget, size, copies);
+}
+
+bool Installer::extract(::Archive& archive, const QString& dir)
+{
+  Revamped::ExtractionBudget batch(freeSpaceOf(m_plan.installFolder));
+  quint64 expected = 0;
+  bool selected = false;
+  for (const FileData* f : archive.getFileList()) {
+    const auto copies = f->getOutputFilePaths().size();
+    if (!copies) {
+      continue;
+    }
+    if (!charge(batch, f->getSize(), copies)) {
+      return false;
+    }
+    // Archive reports each source stream once even when writing several copies.
+    expected += f->getSize();
+    selected = true;
+  }
+  if (!selected) {
+    return true;
+  }
+  std::atomic_bool outOfSpace{false};
+  quint64 nextProbe = 0;
+  auto progress = [&](::Archive::ProgressType type, uint64_t current, uint64_t) {
+    if (type == ::Archive::ProgressType::EXTRACTION) {
+      if (current > expected ||
+          (current >= nextProbe && freeSpaceOf(m_plan.installFolder) < FullDrive)) {
+        outOfSpace = true;
+      }
+      if (current >= nextProbe) {
+        nextProbe = current + SpaceCheckInterval;
+      }
+    }
+    if (cancelled() || outOfSpace) {
+      archive.cancel();
+    }
+  };
+  const bool ok =
+      archive.extract(QDir::toNativeSeparators(dir).toStdWString(), progress, {}, {});
+  if (!m_cancel.load() &&
+      (outOfSpace || freeSpaceOf(m_plan.installFolder) < FullDrive)) {
+    return stopForSpace();
+  }
+  return ok;
+}
+
 QString Installer::stageFile()
 {
   return QDir(m_stage).filePath(QString::number(++m_staged));
@@ -507,27 +598,65 @@ void Installer::makeFolderFor(const QString& file)
   }
 }
 
-bool Installer::copyChecked(const Directive& d, const QString& source, const QString& target)
+bool Installer::writeBuffer(const QString& target, const char* data, qint64 size)
 {
-  const auto hash = copyFile(source, target, &m_cancel);
-  if (!hash) {
-    QFile::remove(target);
-    if (!cancelled()) {
-      fail(d, tr("it can't be copied"));
-    }
+  QSaveFile out(target);
+  if ((size > 0 && !data) || !out.open(QIODevice::WriteOnly)) {
     return false;
   }
-  if (d.hash != 0 && *hash != d.hash) {
-    QFile::remove(target);
+  for (qint64 pos = 0; pos < size;) {
+    if (cancelled()) {
+      return false;
+    }
+    if (pos && !DownloadLimits::fits(freeSpaceOf(m_plan.installFolder), size - pos)) {
+      return stopForSpace();
+    }
+    const qint64 n = qMin(SpaceCheckInterval, size - pos);
+    if (out.write(data + pos, n) != n) {
+      return false;
+    }
+    pos += n;
+  }
+  return out.size() == size && out.commit();
+}
+
+bool Installer::copyChecked(const Directive& d, const QString& source, const QString& target)
+{
+  QFile in(source);
+  QSaveFile out(target);
+  if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly)) {
+    fail(d, tr("it can't be copied"));
+    return false;
+  }
+  XxHash64 hash;
+  QByteArray buffer(qMin(SpaceCheckInterval, d.size), Qt::Uninitialized);
+  for (qint64 pos = 0; pos < d.size;) {
+    if (cancelled()) {
+      return false;
+    }
+    if (pos && !DownloadLimits::fits(freeSpaceOf(m_plan.installFolder), d.size - pos)) {
+      return stopForSpace();
+    }
+    const qint64 n = in.read(buffer.data(), qMin(SpaceCheckInterval, d.size - pos));
+    if (n <= 0 || out.write(buffer.constData(), n) != n) {
+      fail(d, tr("it can't be copied"));
+      return false;
+    }
+    hash.update(buffer.constData(), std::size_t(n));
+    pos += n;
+  }
+  if (d.hash != 0 && hash.digest() != d.hash) {
     fail(d, tr("its hash isn't the list's"));
     return false;
   }
-  // cov-exclude-begin: copyFile() returned a hash, so it wrote the file
-  if (d.hash == 0 && !QFileInfo(target).isFile()) {
-    fail(d, tr("it wasn't written"));
+  if (in.size() != d.size || out.size() != d.size) {
+    fail(d, tr("its size isn't the list's"));
     return false;
   }
-  // cov-exclude-end
+  if (!out.commit()) {
+    fail(d, tr("it can't be copied"));
+    return false;
+  }
   return true;
 }
 
@@ -576,11 +705,17 @@ QString Installer::placeOf(const QString& relative, bool* skipped, QString* plug
 
 bool Installer::verify(const Directive& d, const QString& path)
 {
+  const QFileInfo written(path);
+  if (!written.isFile()) {
+    fail(d, tr("it wasn't written"));
+    return false;
+  }
+  if (written.size() != d.size) {
+    QFile::remove(path);
+    fail(d, tr("its size isn't the list's"));
+    return false;
+  }
   if (d.hash == 0) {
-    if (!QFileInfo(path).isFile()) {
-      fail(d, tr("it wasn't written"));
-      return false;
-    }
     return true;
   }
   const auto hash = hashFile(path, &m_cancel);
@@ -635,14 +770,7 @@ bool Installer::extractInline()
           QDir::toNativeSeparators(QDir(m_inline).filePath(name.toLower())).toStdWString());
     }
   }
-  ::Archive* raw = archive.get();
-  auto progress  = [this, raw](::Archive::ProgressType, uint64_t, uint64_t) {
-    if (cancelled()) {
-      raw->cancel();
-    }
-  };
-  const bool ok =
-      archive->extract(QDir::toNativeSeparators(m_inline).toStdWString(), progress, {}, {});
+  const bool ok = extract(*archive, m_inline);
   archive->close();
   if (cancelled()) {
     return false;
@@ -726,6 +854,26 @@ void Installer::installArchives()
       }
       continue;
     }
+    // A manually supplied archive without a declared size is usable only by
+    // verified identity. Recheck that identity here when there is no output
+    // hash to authenticate a leaf independently of the download queue.
+    const qint64 sourceSize = QFileInfo(source).size();
+    const qint64 declared = index >= 0 ? m_list->archives[std::size_t(index)].size : -1;
+    const bool needHash = declared == 0 ||
+        std::any_of(items.begin(), items.end(), [](const Item& i) { return !i.d->hash; });
+    if (hash == 0 || declared < 0 || sourceSize <= 0 ||
+        sourceSize > DownloadLimits::maxArchiveBytes ||
+        (declared != 0 && sourceSize != declared) ||
+        (needHash && hashFile(source, &m_cancel) != hash)) {
+      for (const Item& item : items) {
+        if (cancelled()) {
+          return;
+        }
+        fail(*item.d, tr("its archive %1 can't be verified").arg(name));
+        m_done += item.d->size;
+      }
+      continue;
+    }
     report(tr("Installing from %1…").arg(name), true);
     // the game's own BSAs are taken by their name; downloads too
     processArchive(source, std::move(items), 0);
@@ -772,8 +920,16 @@ void Installer::processArchive(const QString& path, std::vector<Item> items, int
       finishItem(Item{item->d, {}, path});
       continue;
     }
+    const qint64 actual = QFileInfo(path).size();
+    if (!item->d->hasSize || actual <= 0 || item->d->size != actual) {
+      fail(*item->d, tr("its size isn't the list's"));
+      m_done += item->d->size;
+      continue;
+    }
+    if (!chargeFile(actual)) {
+      return;
+    }
     makeFolderFor(item->out);
-    QFile::remove(item->out);
     if (copyChecked(*item->d, path, item->out)) {
       ++m_result.written;
     }
@@ -806,6 +962,27 @@ void Installer::processArchive(const QString& path, std::vector<Item> items, int
   QSet<QString> found;
   QHash<QString, QString> reasons;  // why an entry couldn't be taken out
   bool extractFailed = false;       // 7z said something went wrong
+  // Keep the remaining copies and nested archives even if one directive
+  // disagrees with the entry. Patches and resized textures describe their
+  // result, not the staging file.
+  auto matchSizes = [this](Need& n, quint64 actual) {
+    std::size_t keep = 0;
+    for (Item* leaf : n.leaves) {
+      if (leaf->d->type == DirectiveType::FromArchive &&
+          (!leaf->d->hasSize || leaf->d->size < 0 || actual != quint64(leaf->d->size))) {
+        fail(*leaf->d, tr("its size isn't the list's"));
+        m_done += leaf->d->size;
+        continue;
+      }
+      n.leaves[keep] = leaf;
+      n.outputs[keep++] = leaf->out;
+    }
+    n.leaves.resize(keep);
+    n.outputs.resize(keep);
+    if (!n.deeper.empty()) {
+      n.outputs.push_back(n.innerArchive);
+    }
+  };
   if (isBethesdaArchive(path)) {
     BsaHandle handle;
     bsa_archive_t archive = handle.archive;
@@ -827,29 +1004,49 @@ void Installer::processArchive(const QString& path, std::vector<Item> items, int
       const std::wstring inner = QString(n.name).replace(u'/', u'\\').toStdWString();
       // libbsarch crashes (an access violation) extracting a file the archive
       // doesn't hold: the list names one a game update moved or removed, say
-      if (bsa_find_file_record(archive, inner.c_str()) == nullptr) {
+      const auto record = bsa_find_file_record(archive, inner.c_str());
+      if (!record) {
         continue;
       }
-      const std::wstring first = QDir::toNativeSeparators(n.outputs.front()).toStdWString();
+      // libbsarch exposes an entry's expanded size with its data. Check it
+      // before writing the first copy, including patched and nested inputs.
+      const auto r = bsa_extract_file_data_by_record(archive, record);
+      if (r.message.code != BSA_RESULT_NONE) {
+        reasons.insert(key, bsaMessage(r.message));
+        continue;
+      }
+      const BsaData data{archive, r.buffer};
+      matchSizes(n, data.bytes.size);
+      if (n.outputs.empty()) {
+        continue;
+      }
+      if (cancelled() || !chargeFile(data.bytes.size, n.outputs.size())) {
+        break;
+      }
       makeFolderFor(n.outputs.front());
-      const bsa_result_message_t r = bsa_extract_file(archive, inner.c_str(), first.c_str());
-      if (r.code != BSA_RESULT_NONE) {
-        reasons.insert(key, bsaMessage(r));
+      const auto bytes = static_cast<const char*>(data.bytes.data);
+      if (!writeBuffer(n.outputs.front(), bytes, data.bytes.size)) {
+        reasons.insert(key, tr("it can't be written"));
         continue;
       }
-      // the other outputs are copies, hashed on the way: the hash of the
-      // extracted file, so the files taken as they are need no second read.
+      // Reuse the same bytes and hash for each destination.
       // outputs[i] is leaves[i]'s, the archive inside comes last
       std::optional<uint64_t> content;
       for (std::size_t i = 1; i < n.outputs.size(); ++i) {
+        if (cancelled() || !DownloadLimits::fits(freeSpaceOf(m_plan.installFolder),
+                                                data.bytes.size)) {
+          if (!cancelled()) {
+            stopForSpace();
+          }
+          break;
+        }
         makeFolderFor(n.outputs[i]);
-        QFile::remove(n.outputs[i]);
-        const auto hash = copyFile(n.outputs.front(), n.outputs[i], &m_cancel);
-        if (hash) {
-          content = hash;
+        if (writeBuffer(n.outputs[i], bytes, data.bytes.size)) {
+          if (!content) {
+            content = XxHash64::of(bytes ? bytes : "", data.bytes.size);
+          }
           continue;
         }
-        QFile::remove(n.outputs[i]);
         if (i < n.leaves.size() && !cancelled()) {
           fail(*n.leaves[i]->d, tr("it can't be copied"));
           m_done += n.leaves[i]->d->size;
@@ -861,7 +1058,8 @@ void Installer::processArchive(const QString& path, std::vector<Item> items, int
         if (leaf->done || leaf->d->type != DirectiveType::FromArchive) {
           continue;  // a staged file is patched or made into a texture first
         }
-        if (leaf->d->hash == 0 || *content == leaf->d->hash) {
+        if ((leaf->d->hash == 0 || *content == leaf->d->hash) &&
+            QFileInfo(leaf->out).size() == leaf->d->size) {
           leaf->verified = true;
         } else {
           // the copies of it were made above: a wrong file doesn't stay as
@@ -895,20 +1093,16 @@ void Installer::processArchive(const QString& path, std::vector<Item> items, int
       if (it == needs.end() || found.contains(key)) {
         continue;
       }
+      matchSizes(it->second, f->getSize());
+      if (cancelled()) {
+        return;
+      }
       for (const QString& out : it->second.outputs) {
         f->addOutputFilePath(QDir::toNativeSeparators(out).toStdWString());
       }
       found.insert(key);
     }
-    ::Archive* raw = archive.get();
-    auto progress  = [this, raw](::Archive::ProgressType, uint64_t, uint64_t) {
-      // a large archive takes minutes: stopping doesn't wait for its end
-      if (cancelled()) {
-        raw->cancel();
-      }
-    };
-    if (!archive->extract(QDir::toNativeSeparators(m_plan.installFolder).toStdWString(),
-                          progress, {}, {})) {
+    if (!extract(*archive, m_plan.installFolder)) {
       log::warn("wabbajack install: extracting {} reported an error", path);
       extractFailed = true;
     }
@@ -975,14 +1169,20 @@ void Installer::finishItem(const Item& item)
     QString why;
     makeFolderFor(target);
     const bool patched =
-        isPlainId(d.dataId) &&
-        applyPatch(item.out, QDir(m_inline).filePath(d.dataId.toLower()), target, d.size, &why);
+        isPlainId(d.dataId) && d.hasSize && d.size >= 0 && chargeFile(d.size) &&
+        applyPatch(item.out, QDir(m_inline).filePath(d.dataId.toLower()), target, d.size,
+                   &why, PatchSize::Exact);
     if (!isPlainId(d.dataId)) {
       why = tr("the list's patch isn't in it");
+    } else if (!d.hasSize || d.size < 0) {
+      why = tr("its size isn't the list's");
     }
     // the temporary copy only: a whole game file patched stays as it is
     if (item.out.startsWith(m_stage)) {
       QFile::remove(item.out);
+    }
+    if (cancelled()) {
+      return;
     }
     if (!patched) {
       fail(d, why);
@@ -1149,21 +1349,25 @@ void Installer::installInline()
       fail(d, tr("its path leads out of the install folder"));
       continue;
     }
+    if (d.type == DirectiveType::InlineFile && !isKnownModified(d.to) &&
+        d.hash && XxHash64::of(data.constData(), std::size_t(data.size())) != d.hash) {
+      fail(d, tr("its hash isn't the list's"));
+      continue;
+    }
+    if (d.type == DirectiveType::InlineFile && !isKnownModified(d.to) &&
+        (!d.hasSize || d.size != data.size())) {
+      fail(d, tr("its size isn't the list's"));
+      continue;
+    }
+    if (!chargeFile(data.size())) {
+      return;
+    }
     makeFolderFor(target);
-    QSaveFile out(target);
-    if (!out.open(QIODevice::WriteOnly) || out.write(data) != data.size() || !out.commit()) {
+    if (!writeBuffer(target, data.constData(), data.size())) {
       fail(d, tr("it can't be written"));
       continue;
     }
-    // remapped files hold this install's paths: no hash of the list's fits
-    if (d.type == DirectiveType::RemappedInlineFile) {
-      ++m_result.written;
-    } else if (d.hash == 0 || isKnownModified(d.to) ||
-               XxHash64::of(data.constData(), std::size_t(data.size())) == d.hash) {
-      ++m_result.written;
-    } else {
-      fail(d, tr("its hash isn't the list's"));
-    }
+    ++m_result.written;
     m_done += d.size;
     report(QFileInfo(target).fileName());
   }

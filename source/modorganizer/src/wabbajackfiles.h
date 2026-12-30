@@ -27,10 +27,11 @@ QString installStateFolder(const QString& installFolder);
 
 // a patch the list carries applied to basisPath, written to outPath: OctoDiff
 // (Octopus Deploy's format, which Wabbajack uses) or BSDiff (old lists).
-// expected is the size the list gives the result, never written past (0: the
-// collections' cap); false and the reason in *error when it can't
+// A legacy call with no size (0) uses the collections' cap. An explicitly
+// declared size must match before the target is committed, including zero.
+enum class PatchSize { Limit, Exact };
 bool applyPatch(const QString& basisPath, const QString& patchPath, const QString& outPath,
-                qint64 expected, QString* error);
+                qint64 expected, QString* error, PatchSize mode = PatchSize::Limit);
 
 // ---- zEdit merges (MergedPatch) ---------------------------------------------
 //
