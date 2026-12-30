@@ -4767,7 +4767,7 @@ namespace Mo2RevampedSetup
                     {
                         string staged = Path.Combine(workspace, "shortcut.lnk");
                         ShellLink.Create(staged, target, request.TargetDirectory, "MO2 Revamped", iconPath, 0);
-                        CopyFileAtomically(staged, link, InputHash(staged), true);
+                        CopyFileAtomically(staged, link, InputHash(staged), replace: true, migration: false);
                     }
                     finally { DeleteDirectory(workspace, true); }
                 }
