@@ -27,6 +27,7 @@ using namespace cli;
 #include "implementations/CodeProgress.h"
 #include "implementations/Logger.h"
 #include "implementations/ScriptFunctions.h"
+#include "omodimages.h"
 
 #include "interop/QtDotNetConverters.h"
 #include "interop/StdDotNetConverters.h"
@@ -274,8 +275,6 @@ OMODFrameworkWrapper::EInstallResult OMODFrameworkWrapper::install(MOBase::Guess
       if (omod.HasScript)
       {
         MOBase::log::debug("Mod has script. Run it.");
-        OMODFramework::Scripting::IScriptFunctions^ scriptFunctions = gcnew ScriptFunctions(mParentWidget, mMoInfo);
-
         System::Collections::Generic::List<System::String^>^ activeBSAs = gcnew System::Collections::Generic::List<System::String^>();
         {
           // Hopefully some other part of MO2 also knows this and this can be refactored
@@ -311,6 +310,11 @@ OMODFrameworkWrapper::EInstallResult OMODFrameworkWrapper::install(MOBase::Guess
 
         System::String^ dataPath = omod.GetDataFiles();
         System::String^ pluginsPath = omod.GetPlugins();
+        const QString imageRoot = tempPath.isValid()
+            ? OmodImages::dataRoot(tempPath.path(), toQString(dataPath))
+            : QString();
+        OMODFramework::Scripting::IScriptFunctions^ scriptFunctions =
+            gcnew ScriptFunctions(mParentWidget, mMoInfo, imageRoot);
         OMODFramework::ScriptReturnData^ scriptData = OMODFramework::Scripting::ScriptRunner::RunScript(%omod, scriptFunctions, dataPath, pluginsPath);
         if (!scriptData)
           throw std::runtime_error("OMOD script returned no result. This isn't supposed to happen.");

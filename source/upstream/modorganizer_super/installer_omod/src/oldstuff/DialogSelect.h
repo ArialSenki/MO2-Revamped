@@ -8,7 +8,7 @@
 
 std::optional<QVector<int>> DialogSelect(QWidget* parent, const QString& title, const QVector<QString>& items,
                                          const QVector<QString>& descriptions, const QVector<QString>& pixmaps,
-                                         bool multiSelect);
+                                         bool multiSelect, const QString& imageRoot);
 
 
 // For some reason, this can be resized bigger but not smaller.

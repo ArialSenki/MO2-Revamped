@@ -6,8 +6,7 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDebug>
-#include <QImageReader>
-#include <utility.h>
+#include "../omodimages.h"
 #include <QPlainTextEdit>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -87,8 +86,10 @@ bool FixedAspectRatioImageLabel::hasHeightForWidth() const
 
 int FixedAspectRatioImageLabel::heightForWidth(int width) const
 {
+  if (mUnscaledPixmap.isNull())
+    return QLabel::heightForWidth(width);
   // this ignores the difference between size and contentsRect size
-  return mUnscaledPixmap.height() * width / (double)mUnscaledPixmap.width();
+  return int(double(mUnscaledPixmap.height()) * width / mUnscaledPixmap.width());
 }
 
 void FixedAspectRatioImageLabel::resizeEvent(QResizeEvent* resizeEvent)
@@ -99,6 +100,10 @@ void FixedAspectRatioImageLabel::resizeEvent(QResizeEvent* resizeEvent)
 
 void FixedAspectRatioImageLabel::rescalePixmap(const QSize& size)
 {
+  if (mUnscaledPixmap.isNull() || size.isEmpty()) {
+    clear();
+    return;
+  }
   setPixmap(mUnscaledPixmap.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 
@@ -106,7 +111,7 @@ void FixedAspectRatioImageLabel::rescalePixmap(const QSize& size)
 std::optional<QVector<int>> DialogSelect(
   QWidget* parent, const QString& title, const QVector<QString>& items,
   const QVector<QString>& descriptions, const QVector<QString>& pixmaps,
-  bool multiSelect)
+  bool multiSelect, const QString& imageRoot)
 {
   // MO2 Revamped: the OMOD script's question as a Windows 11 content dialog:
   // its options on the left (check boxes when several can be chosen), the
@@ -180,16 +185,11 @@ std::optional<QVector<int>> DialogSelect(
     if (hasPixmaps) {
       if (i < pixmaps.size() && !tried[i]) {
         tried[i] = true;
-        // the format from the content: QPixmap goes by the extension, which
-        // OMODs get wrong. Never SVG or PDF (see restrictImageReader)
-        QImageReader reader(pixmaps[i]);
-        MOBase::restrictImageReader(reader, true);
-        const QImage image = reader.read();
+        const QImage image = OmodImages::read(imageRoot, pixmaps[i]);
         if (!image.isNull()) {
           loaded[i] = QPixmap::fromImage(image);
-        } else {
-          MOBase::log::warn("OMOD picture '{}' couldn't be read: {}", pixmaps[i],
-                            reader.errorString());
+        } else if (!pixmaps[i].isEmpty()) {
+          MOBase::log::warn("Unable to display OMOD preview for option {}", i);
         }
       }
       const QPixmap pixmap = i < loaded.size() ? loaded[i] : QPixmap();

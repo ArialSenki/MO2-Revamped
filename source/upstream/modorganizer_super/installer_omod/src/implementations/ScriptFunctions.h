@@ -16,7 +16,7 @@ class ScriptFunctionsHelper : public QObject
   Q_OBJECT
 
 public:
-  ScriptFunctionsHelper();
+  explicit ScriptFunctionsHelper(const QString& imageRoot);
 
   // don't bother with std::forward and decltype(auto) as we know everything is fine being copied
   // in fact, as some stuff lives on the managed heap, we can't take a reference anyway
@@ -56,13 +56,14 @@ public slots:
   void DisplayTextSlot(QWidget* parentWidget, const QString& path, const QString& title);
 
 private:
+  const QString mImageRoot;
   QObject_unique_ptr<MessageBoxHelper> mMessageBoxHelper;
 };
 
 ref class ScriptFunctions : OMODFramework::Scripting::IScriptFunctions
 {
 public:
-  ScriptFunctions(QWidget* parentWidget, MOBase::IOrganizer* moInfo);
+  ScriptFunctions(QWidget* parentWidget, MOBase::IOrganizer* moInfo, const QString& imageRoot);
   ~ScriptFunctions();
   !ScriptFunctions();
 

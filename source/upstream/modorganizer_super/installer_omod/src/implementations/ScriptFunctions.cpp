@@ -4,8 +4,7 @@
 #include <QDir>
 #include <QGridLayout>
 #include <QInputDialog>
-#include <QImageReader>
-#include <utility.h>
+#include "../omodimages.h"
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -20,7 +19,8 @@
 #include "../oldstuff/DialogSelect.h"
 #include "fluentcontentdialog.h"
 
-ScriptFunctionsHelper::ScriptFunctionsHelper() : mMessageBoxHelper(make_unique<MessageBoxHelper>())
+ScriptFunctionsHelper::ScriptFunctionsHelper(const QString& imageRoot)
+    : mImageRoot(imageRoot), mMessageBoxHelper(make_unique<MessageBoxHelper>())
 {
   moveToThread(QApplication::instance()->thread());
   
@@ -80,11 +80,7 @@ void ScriptFunctionsHelper::InputStringSlot(QString& textOut, QWidget* parentWid
 
 void ScriptFunctionsHelper::DisplayImageSlot(QWidget* parentWidget, const QString& path, const QString& title)
 {
-  QImageReader reader(path);
-  // MO2 Revamped: from the content (OMODs name pictures wrong), never SVG or
-  // PDF (see restrictImageReader)
-  MOBase::restrictImageReader(reader, true);
-  QImage image = reader.read();
+  const QImage image = OmodImages::read(mImageRoot, path);
   if (!image.isNull())
   {
     QPixmap pixmap = QPixmap::fromImage(image);
@@ -118,7 +114,7 @@ void ScriptFunctionsHelper::DisplayImageSlot(QWidget* parentWidget, const QStrin
     popup.exec();
   }
   else
-    MOBase::log::error("Unable to display {}. Error was {}: {}", path, reader.error(), reader.errorString());
+    MOBase::log::warn("Unable to display an OMOD image from the extracted data folder");
 }
 
 void ScriptFunctionsHelper::DisplayTextSlot(QWidget* parentWidget, const QString& path, const QString& title)
@@ -133,10 +129,11 @@ void ScriptFunctionsHelper::DisplayTextSlot(QWidget* parentWidget, const QString
 void ScriptFunctionsHelper::DialogSelectSlot(std::optional<QVector<int>>& resultOut, QWidget* parent, const QString& title, const QVector<QString>& items,
                                              const QVector<QString>& descriptions, const QVector<QString>& pixmaps, bool multiSelect)
 {
-  resultOut = ::DialogSelect(parent, title, items, descriptions, pixmaps, multiSelect);
+  resultOut = ::DialogSelect(parent, title, items, descriptions, pixmaps, multiSelect, mImageRoot);
 }
 
-ScriptFunctions::ScriptFunctions(QWidget* parentWidget, MOBase::IOrganizer* moInfo) : mParentWidget(parentWidget), mMoInfo(moInfo), mHelper(new ScriptFunctionsHelper) {}
+ScriptFunctions::ScriptFunctions(QWidget* parentWidget, MOBase::IOrganizer* moInfo, const QString& imageRoot)
+    : mParentWidget(parentWidget), mMoInfo(moInfo), mHelper(new ScriptFunctionsHelper(imageRoot)) {}
 
 ScriptFunctions::~ScriptFunctions()
 {
