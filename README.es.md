@@ -4,9 +4,11 @@
 
 Gestiona los mods de varios juegos desde una sola instalación. Prueba otro orden de carga en un perfil aparte, compara archivos en conflicto y abre el juego con los mods que elijas.
 
-**[Descargar la 2.0.0 estable para Windows x64](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Novedades en español](docs/Windows-2.0.0.es.md) · [Guía de uso](docs/user-guide/es/README.md)
+**[Windows x64 · 2.0.0 estable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** · **[Linux x86-64 · 1.0.0 RC.1 en pruebas](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Guía de uso](docs/user-guide/es/README.md)
 
-## Qué cambia en la 2.0.0
+La candidata para Linux usa Steam nativo y Proton Experimental. Tiene su propio instalador y sus propias actualizaciones. En Nexus la encontrarás en **Optional files**. [Instalación, actualización y restauración en Linux](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/es/linux-wine-proton.md)
+
+## [Qué cambia en la 2.0.0 para Windows](docs/Windows-2.0.0.es.md)
 
 - Los enlaces de colecciones de Nexus abren la instancia del juego que corresponde y respetan la revisión que elegiste.
 - Puedes pausar una colección u omitir un mod antes de instalarlo. Si pausas una descarga, puedes continuar donde lo dejaste si el servidor lo permite.
@@ -32,7 +34,7 @@ Para volver atrás, abre el instalador y elige **Restaurar copia anterior** ante
 ## Otras versiones
 
 - [RC.7 para Windows](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Historial de versiones](HISTORY.md).
-- [Linux RC.6 Dev Preview 1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) sigue en pruebas y conserva su [instalador independiente](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.6/source/revamped/installer/linux/README.md).
+- [Linux Dev Preview 1 de RC.6](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6). Si usaste su instalador, haz una copia de tus datos y elige **Actualizar** en el instalador de la RC.1.
 
 ## Ayuda
 

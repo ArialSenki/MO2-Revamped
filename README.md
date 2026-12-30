@@ -4,15 +4,15 @@
 
 Manage mods for several games from one installation. Try a new load order in a separate profile, compare file conflicts and launch the game with the mods you choose.
 
-**[Download 2.0.0 for Windows x64](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [What's new](docs/Windows-2.0.0.md) · [Get help](#help)
+**[Windows x64 · 2.0.0 stable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** · **[Linux x86-64 · 1.0.0 RC.1 preview](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Get help](#help)
 
 ## Which version should I use?
 
 | Platform | Download | When to use it |
 | --- | --- | --- |
-| Windows x64 | **[2.0.0 stable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** | New installations and updates, including RC.7. |
+| Windows x64 | **[2.0.0 stable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** · [What's new](docs/Windows-2.0.0.md) | New installations and updates, including RC.7. |
+| Linux x86-64 | **[1.0.0 RC.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1)** · [Linux guide](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/linux-wine-proton.md) | Release candidate for testing with native Steam and Proton Experimental. Look under Optional files on Nexus. |
 | Windows x64 | [RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Earlier builds](HISTORY.md) | If you need a specific older version. Back up your data first. |
-| Linux x86-64 | [RC.6 Dev Preview 1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) | Experimental Steam and Proton build with a separate installer. |
 
 ### What's new in 2.0.0
 
@@ -84,9 +84,9 @@ Check the requirements of each mod before adding a framework.
 
 </details>
 
-### Linux · Dev Preview 1
+### Linux · 1.0.0 RC.1
 
-Use native Steam, Python 3.9+ and Zenity. Extract the Linux archive and open **Instalar MO2 Revamped**. The installer can request Proton Experimental if needed. [Installation, updates and rollback](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.6/source/revamped/installer/linux/README.md)
+Linux has its own installer and update channel. Back up your profiles, mods, downloads and saves. Extract the archive and run **Instalar MO2 Revamped** without sudo. If you installed [Dev Preview 1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) with the managed installer, choose **Update**. [Requirements, installation and rollback](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/linux-wine-proton.md)
 
 ## Help
 
