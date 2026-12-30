@@ -46,6 +46,7 @@ internal static partial class UninstallTest
         Run("payload", Payload);
         Run("copies", Copies);
         Run("migration data", MigrationData);
+        Run("migration approvals", MigrationApprovals);
         Run("restore files", RestoreFilesGroup);
         Run("permissions", Permissions);
         Run("records", Records);
@@ -793,10 +794,11 @@ internal static partial class UninstallTest
     }
 
     // ---- 3. the data a migration copies and the ModOrganizer.ini it writes
-    private static object Migration(string data, bool all)
+    private static object Migration(string data, bool all, params string[] approvedRoots)
     {
         object request = Req(P("m", "unused"), "Migrate");
         Set(request, "SourceDataDirectory", data);
+        if (approvedRoots.Length > 0) Set(request, "ApprovedMigrationRoots", approvedRoots);
         foreach (string option in new[] { "CopyProfiles", "CopyMods", "CopyDownloads", "CopyOverwrite", "CopySettings", "CopyCategories" })
             Set(request, option, all);
         return request;
@@ -827,9 +829,9 @@ internal static partial class UninstallTest
     private static void MigrationData()
     {
         string data = P("m", "data");
-        SourceData(data);
+        string elsewhere = SourceData(data);
         if (!Symlink(P("m", "elsewhere mods", @"A\linked.esp"), P("m", "outside", "o.esp"))) log.WriteLine("note: no file symbolic link (developer mode off)");
-        IList copies = (IList)Call("EnumerateMigrationFiles", Migration(data, true));
+        IList copies = (IList)Call("EnumerateMigrationFiles", Migration(data, true, elsewhere));
         List<string> names = new List<string>();
         foreach (object copy in copies) names.Add((string)Get(copy, "RelativePath"));
         string[] expected = { @"profiles\Default\modlist.txt", @"Elden Ring Shared Saves\ER0000.sl2", @"mods\A\a.esp", @"mods\B\textures\t.dds",
@@ -847,7 +849,7 @@ internal static partial class UninstallTest
         Expect(((IList)Call("EnumerateMigrationFiles", Migration(data, false))).Count == 0, "nothing selected: nothing copied");
 
         // the mods not copied: the copied settings point at them where they are
-        object inPlace = Migration(data, true);
+        object inPlace = Migration(data, true, elsewhere);
         Set(inPlace, "CopyMods", false);
         names.Clear();
         ini = null;
@@ -928,6 +930,72 @@ internal static partial class UninstallTest
         iniPath = Write(P("m", "ini", "read.ini"), "x=outside\r\n[Settings]\r\n\r\n#x=comment\r\n=empty\r\nnoequals\r\nx = \"C:/a b\" \r\n");
         Expect((string)Call("ReadIniSetting", iniPath, "x") == "C:/a b" && Call("ReadIniSetting", iniPath, "y") == null, "a setting of the section, quotes off");
         Expect(PathsEqual((string)Call("ResolveIniPath", "sub", P("m"), P("x")), P("m", "sub")) && PathsEqual((string)Call("ResolveIniPath", "sub", "relbase", P("x")), P("x", "relbase", "sub")), "a relative folder is below the base, a relative base below the data");
+    }
+
+    // The window asks about the selected folders before the actual copy.
+    // Keep every source, including the two external mod roots, in the test.
+    private static void MigrationApprovals()
+    {
+        string data = P("approval", "instance");
+        string first = P("approval", "mods 1");
+        string next = P("approval", "mods 2");
+        string downloads = P("approval", "archives");
+        string ini = Path.Combine(data, "ModOrganizer.ini");
+        string target = P("approval", "new");
+        Expect(PathsEqual((string)Call("CanonicalMigrationPath", @".\profiles", data), Path.Combine(data, "profiles")) &&
+            PathsEqual((string)Call("CanonicalMigrationPath", first, null), first), "local migration paths are normalized");
+        // Pure path classification, never open these names or look for a server.
+        foreach (string unsupported in new[] { "C:mods", @"\mods", @"\\host\share", @"\\?\C:\mods", @"C:\" })
+            Expect(Throws("CanonicalMigrationPath", unsupported, data) is InvalidOperationException,
+                "migration needs a local folder with an unambiguous base: " + unsupported);
+        Expect(Throws("CanonicalMigrationPath", "mods", null) is InvalidOperationException,
+            "a relative migration folder needs a base");
+        Action<string> configure = folder => Write(ini, "[Settings]\r\nmod_directory=" +
+            folder.Replace('\\', '/') + "\r\ndownload_directory=" + downloads.Replace('\\', '/') + "\r\n");
+        Write(Path.Combine(first, @"First\one.esp"), "one");
+        Write(Path.Combine(next, @"Second\two.esp"), "two");
+        Write(Path.Combine(downloads, "archive.7z"), "download");
+        Write(Path.Combine(data, @"profiles\Default\modlist.txt"), "+Second");
+        configure(first);
+
+        object request = Migration(data, false);
+        Set(request, "TargetDirectory", target);
+        Set(request, "InstanceKind", Kind("Portable"));
+        Set(request, "SourceInstallDirectory", P("approval", "old MO2"));
+        Set(request, "CopyProfiles", true);
+        Func<string[]> roots = () => (string[])Call("ExternalMigrationRoots", request);
+        Expect(roots().Length == 0, "only local profiles selected, no external folders requested");
+        Set(request, "CopyMods", true);
+        string[] selected = roots();
+        Expect(selected.Length == 1 && PathsEqual(selected[0], first),
+            "only the selected external mods folder needs approval");
+        Expect((bool)Call("HasSelectedMigrationData", request), "selection preview needs no approval");
+        Expect(Throws("EnumerateMigrationFiles", request) is UnauthorizedAccessException && !Directory.Exists(target),
+            "an external folder awaits approval before the copy");
+        Set(request, "ApprovedMigrationRoots", new[] { first });
+        IList copies = (IList)Call("EnumerateMigrationFiles", request);
+        Expect(copies.Cast<object>().Any(item => (string)Get(item, "RelativePath") == @"mods\First\one.esp"),
+            "the explicitly approved mods folder supplies the selected file");
+
+        configure(next);
+        selected = roots();
+        Expect(selected.Length == 1 && PathsEqual(selected[0], next), "the preview follows a new setting");
+        Expect(Throws("EnumerateMigrationFiles", request) is UnauthorizedAccessException && !Directory.Exists(target),
+            "a changed setting needs a new approval");
+        Set(request, "CopyDownloads", true);
+        selected = roots();
+        Expect(selected.Length == 2 && selected.Any(path => PathsEqual(path, next)) &&
+            selected.Any(path => PathsEqual(path, downloads)), "both selected external folders are named");
+        Set(request, "ApprovedMigrationRoots", new[] { next, downloads });
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(request), "Success") &&
+            Text(Path.Combine(target, @"mods\Second\two.esp")) == "two" &&
+            Text(Path.Combine(target, @"downloads\archive.7z")) == "download" &&
+            Text(Path.Combine(target, @"profiles\Default\modlist.txt")) == "+Second" &&
+            !Directory.Exists(Path.Combine(target, @"mods\First")), "only the current approved sources were copied");
+        Expect(Text(Path.Combine(first, @"First\one.esp")) == "one" &&
+            Text(Path.Combine(next, @"Second\two.esp")) == "two" &&
+            Text(Path.Combine(downloads, "archive.7z")) == "download", "migration preserves all original files");
     }
 
     // ---- 4. what goes back after a failed run or a restore
@@ -2092,7 +2160,7 @@ internal static partial class UninstallTest
         Dictionary<string, string> source = Snapshot(data);
         Dictionary<string, string> sourceMods = Snapshot(Path.Combine(elsewhere, "A"));
         string target = P("g", "new");
-        object request = Migration(data, true);
+        object request = Migration(data, true, elsewhere);
         Set(request, "TargetDirectory", target);
         Set(request, "InstanceKind", Kind("Portable"));
         Set(request, "SourceInstallDirectory", P("g", "old MO2"));
@@ -2138,7 +2206,7 @@ internal static partial class UninstallTest
         foreach (bool removeAll in new[] { false, true })
         {
             string target = P("gm", removeAll ? "all" : "keep");
-            object request = Migration(data, true);
+            object request = Migration(data, true, elsewhere);
             Set(request, "CopyMods", false);
             Set(request, "TargetDirectory", target);
             Set(request, "InstanceKind", Kind("Portable"));
@@ -2170,7 +2238,7 @@ internal static partial class UninstallTest
         foreach (bool removeAll in new[] { false, true })
         {
             string target = P("gm", removeAll ? "dl-all" : "dl-keep");
-            object request = Migration(data, true);
+            object request = Migration(data, true, elsewhere);
             Set(request, "CopyDownloads", false);
             Set(request, "TargetDirectory", target);
             Set(request, "InstanceKind", Kind("Portable"));
@@ -2189,7 +2257,7 @@ internal static partial class UninstallTest
         // neither copied: both are named
         {
             string target = P("gm", "neither");
-            object request = Migration(data, true);
+            object request = Migration(data, true, elsewhere);
             Set(request, "CopyDownloads", false);
             Set(request, "CopyMods", false);
             Set(request, "TargetDirectory", target);
@@ -2215,7 +2283,7 @@ internal static partial class UninstallTest
         foreach (bool removeAll in new[] { false, true })
         {
             string target = P("gj", removeAll ? "all" : "keep");
-            object request = Migration(linkedData, true);
+            object request = Migration(linkedData, true, Path.Combine(linkedData, "mods"));
             Set(request, "TargetDirectory", target);
             Set(request, "InstanceKind", Kind("Portable"));
             Set(request, "SourceInstallDirectory", P("gj", "old MO2"));

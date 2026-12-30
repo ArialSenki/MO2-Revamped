@@ -146,6 +146,9 @@ internal static partial class UninstallTest
             Run("shortcuts COM", BkShortcuts);
             BkRun("wine host", BkWine);
             BkRun("command line", BkCommandLine);
+            BkRun("migration preview", BkMigrationPreview);
+            BkRun("backend request", BkReadBackendRequest);
+            BkRun("shortcut staging", BkShortcutStaging);
             BkRun("backend", BkBackend);
             BkRun("silent", BkSilent);
             BkRun("protected staging", BkProtectedStaging);
@@ -612,6 +615,111 @@ internal static partial class UninstallTest
 
     private static string Serialized(object request) { return new JavaScriptSerializer().Serialize(request); }
 
+    private static void BkMigrationPreview()
+    {
+        SetWine(false);
+        string source = P("preview", "source");
+        string mods = P("preview", "external mods");
+        string output = P("preview", "data.json");
+        Write(Path.Combine(source, @"profiles\Default\modlist.txt"), "+A");
+        Write(Path.Combine(mods, @"A\a.esp"), "x");
+        Write(Path.Combine(source, "ModOrganizer.ini"), "[Settings]\r\nmod_directory=" + mods.Replace('\\', '/') + "\r\n");
+        Expect(Cmd("TryHandleCommandLine", "--migration-data", source, "1", output, "es") && (bool)Json(output)["hasData"] &&
+            ((ArrayList)Json(output)["externalRoots"]).Count == 0, "local profiles preview includes an empty approval list");
+        Expect(Cmd("TryHandleCommandLine", "--migration-data", source, "2", output, "es") && (bool)Json(output)["hasData"],
+            "preview lists selected mods before approval");
+        ArrayList roots = (ArrayList)Json(output)["externalRoots"];
+        Expect(roots.Count == 1 && PathsEqual((string)roots[0], mods), "preview names the external folder for the installer window");
+    }
+
+    // The window's JSON is checked and read from one open file, which the
+    // worker holds while using the request. No operation is dispatched here.
+    private static void BkReadBackendRequest()
+    {
+        SetWine(false);
+        Type backend = SetupType("InstallerBackend");
+        string target = P("read-request", "MO2 edición portátil");
+        object request = Fresh(target, "Portable");
+        Set(request, "CopyProfiles", true);
+        string encoded = Serialized(request);
+        string path = Write(P("read-request", "work", "request.json"), encoded);
+        foreach (bool bom in new[] { false, true })
+        {
+            File.WriteAllText(path, encoded, new UTF8Encoding(bom));
+            using (IDisposable locks = (IDisposable)New("SafeFiles+Staging"))
+            {
+                object parsed = CallOn(backend, "ReadBackendRequest", path, locks, Hash(path).ToLowerInvariant());
+                Expect((string)Get(parsed, "TargetDirectory") == target &&
+                    Get(parsed, "Mode").ToString() == "Fresh" && Get(parsed, "InstanceKind").ToString() == "Portable" &&
+                    (bool)Get(parsed, "CopyProfiles") && !(bool)Get(parsed, "CopyDownloads"),
+                    "the window's UTF-8 request preserves the path and settings, BOM=" + bom);
+                Expect(HeldForReading(path) && OpenAccessError(Path.GetDirectoryName(path), DeleteAccess) == SharingViolation,
+                    "the request and its working folder are held through use, BOM=" + bom);
+            }
+            Expect(OpenAccessError(path, WriteDataAccess) == 0 && OpenAccessError(path, DeleteAccess) == 0 &&
+                OpenAccessError(Path.GetDirectoryName(path), DeleteAccess) == 0,
+                "the request and working folder are released together, BOM=" + bom);
+        }
+        using (IDisposable locks = (IDisposable)New("SafeFiles+Staging"))
+            Expect(ThrowsOn(backend, "ReadBackendRequest", path, locks, HashOf(Encoding.UTF8.GetBytes(encoded))) is InvalidDataException,
+                "even without elevation the supplied checksum must cover the BOM too");
+        using (IDisposable locks = (IDisposable)New("SafeFiles+Staging"))
+            Expect(ThrowsOn(backend, "ReadBackendRequest", path, locks, "") is InvalidDataException,
+                "an empty checksum is not an omitted checksum");
+        using (IDisposable locks = (IDisposable)New("SafeFiles+Staging"))
+            Expect((string)Get(CallOn(backend, "ReadBackendRequest", path, locks, null), "TargetDirectory") == target,
+                "without elevation an older caller may omit the checksum");
+        try
+        {
+            elevated = true;
+            using (IDisposable locks = (IDisposable)New("SafeFiles+Staging"))
+                Expect(ThrowsOn(backend, "ReadBackendRequest", path, locks, null) is InvalidDataException,
+                    "the elevated worker refuses an omitted checksum before opening the request");
+        }
+        finally { elevated = false; }
+        Expect(started.Count == 0 && !Directory.Exists(target), "reading a request by itself starts no work");
+    }
+
+    // The test changes only the engine's elevation flag. Both destinations
+    // and the unprivileged Program Files fixture belong to this test.
+    private static void BkShortcutStaging()
+    {
+        SetWine(false);
+        string target = P("shortcut-job", "app");
+        Write(Path.Combine(target, "ModOrganizer.exe"), "program");
+        string desktop = P("shortcut-job", "desktop");
+        string menu = P("shortcut-job", "menu");
+        string programFiles = P("shortcut-job", "ProgramFiles");
+        UserOwnedFolder(programFiles);
+        string rules = OwnerAndAccess(programFiles);
+        object request = Fresh(target, "Standard");
+        Set(request, "DesktopShortcut", true);
+        Set(request, "StartMenuShortcut", true);
+        try
+        {
+            folderOverride[Environment.SpecialFolder.DesktopDirectory] = desktop;
+            folderOverride[Environment.SpecialFolder.StartMenu] = menu;
+            folderOverride[Environment.SpecialFolder.ProgramFiles] = programFiles;
+            List<string> paths = (List<string>)Call("GetShortcutPaths", request);
+            if (paths.Count != 2 || !paths.All(Inside)) Abort("shortcut paths outside the test folders");
+            Expect(paths.Contains(Path.Combine(menu, "Programs", "MO2 Revamped", "MO2 Revamped.lnk")) &&
+                paths.Contains(Path.Combine(desktop, "MO2 Revamped.lnk")), "the two requested shortcut locations");
+            elevated = true;
+            List<string> failures = (List<string>)Call("CreateShortcuts", request, New("InstallState"));
+            Expect(failures.SequenceEqual(paths) && !paths.Any(File.Exists),
+                "without protected staging neither shortcut is published");
+            Expect(OwnerAndAccess(programFiles) == rules && !Directory.Exists(Path.Combine(programFiles, "MO2 Revamped Setup")),
+                "refusing the shortcut staging area leaves its parent untouched");
+        }
+        finally
+        {
+            elevated = false;
+            folderOverride.Remove(Environment.SpecialFolder.DesktopDirectory);
+            folderOverride.Remove(Environment.SpecialFolder.StartMenu);
+            folderOverride.Remove(Environment.SpecialFolder.ProgramFiles);
+        }
+    }
+
     // ---- --inspect of folders in every state, and the backend the elevated window runs
     private static void BkBackend()
     {
@@ -802,10 +910,25 @@ internal static partial class UninstallTest
         elevated = true;
         string safe = P("sys", "ProgramFiles", "MO2 Revamped Setup", "run");
         Directory.CreateDirectory(safe);
-        File.WriteAllText(Path.Combine(safe, "request.json"), Serialized(Fresh(P("bk", "backend", "three"), "Portable")));
-        Expect(Cmd("TryHandleCommandLine", "--backend", Path.Combine(safe, "request.json"), Path.Combine(safe, "events.txt"), Path.Combine(safe, "result.json"), "en") && (bool)Json(Path.Combine(safe, "result.json"))["success"], "an elevated backend inside the protected folder");
+        string safeRequest = Path.Combine(safe, "request.json"), safeEvents = Path.Combine(safe, "events.txt");
+        string safeResult = Path.Combine(safe, "result.json"), safeTarget = P("bk", "backend", "three");
+        string approved = Serialized(Fresh(safeTarget, "Portable"));
+        File.WriteAllText(safeRequest, approved);
+        string approvedHash = Hash(safeRequest).ToLowerInvariant();
+        Expect(Cmd("TryHandleCommandLine", "--backend", safeRequest, safeEvents, safeResult, "en") &&
+            !(bool)Json(safeResult)["success"] && Contains((string)Json(safeResult)["error"], "request.json") &&
+            !File.Exists(safeEvents) && !Directory.Exists(safeTarget), "the elevated backend requires the window's checksum before starting");
+        File.Delete(safeResult);
+        File.AppendAllText(safeRequest, "\n");
+        Expect(Cmd("TryHandleCommandLine", "--backend", safeRequest, safeEvents, safeResult, "en", approvedHash) &&
+            !(bool)Json(safeResult)["success"] && Contains((string)Json(safeResult)["error"], "request.json") &&
+            !File.Exists(safeEvents) && !Directory.Exists(safeTarget), "a change to the bytes alone is refused before starting");
+        File.WriteAllText(safeRequest, approved);
+        Expect(Cmd("TryHandleCommandLine", "--backend", safeRequest, safeEvents, safeResult, "en", approvedHash) &&
+            (bool)Json(safeResult)["success"] && File.Exists(Path.Combine(safeTarget, "ModOrganizer.exe")),
+            "an elevated backend inside the protected folder with the window's exact request");
         string unsafeResult = P("bk", "unsafe-result.json");
-        Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, Path.Combine(safe, "e2.txt"), unsafeResult) && !File.Exists(unsafeResult) && !File.Exists(Path.Combine(safe, "e2.txt")), "outside it: refused, nothing is read or written");
+        Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, Path.Combine(safe, "e2.txt"), unsafeResult, "en", Hash(requestFile)) && !File.Exists(unsafeResult) && !File.Exists(Path.Combine(safe, "e2.txt")), "outside it: refused, nothing is read or written");
         Expect(Cmd("TryHandleCommandLine", "--translations", "en", P("bk", "outside.json")) && !File.Exists(P("bk", "outside.json")), "the answers of the other commands stay in it too");
         Expect(Cmd("TryHandleCommandLine", "--translations", "en", Path.Combine(safe, "inside.json")) && File.Exists(Path.Combine(safe, "inside.json")), "and may be written in it");
         elevated = false;

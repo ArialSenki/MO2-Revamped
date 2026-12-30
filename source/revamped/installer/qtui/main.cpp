@@ -4,11 +4,13 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QEasingCurve>
 #include <QElapsedTimer>
 #include <QEnterEvent>
 #include <QFile>
+#include <QSaveFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QDialog>
@@ -1937,7 +1939,10 @@ private:
     // blocking the window; `done` gets the outcome, possibly later. Nothing on
     // the page can change meanwhile: the wait disables its inputs, and asking_
     // keeps the background search and a theme change from touching it.
-    void validate(std::function<void(bool)> done) {
+    void validate(std::function<void(bool, const QJsonArray &)> finish) {
+        // The approved paths belong to this validation only. A cancelled
+        // confirmation or a second attempt cannot reuse an earlier answer.
+        const auto done = [finish](bool valid) { finish(valid, {}); };
         reinstall_ = false;
         const QString target = target_ ? QDir::cleanPath(target_->text().trimmed()) : QString();
         // the root of a drive could be installed to but never uninstalled from
@@ -1959,13 +1964,31 @@ private:
             const QString output = tempFile(QStringLiteral("migration-%1.json"));
             setWaiting(true, tr(QStringLiteral("Comprobando los datos de origen…")));
             runHostAsync({QStringLiteral("--migration-data"), QDir::toNativeSeparators(data), QString::number(mask), output, language_}, output, 15000,
-                         [this, target, source, data, done](bool, const QJsonObject &check) {
+                         [this, target, source, data, done, finish](bool ok, const QJsonObject &check) {
                 setWaiting(false);
-                if (!check.value(QStringLiteral("hasData")).toBool())
-                    return done(showError(tr(QStringLiteral("Datos de origen no válidos")), tr(QStringLiteral("Selecciona una carpeta de datos válida y marca al menos una categoría que exista."))));
+                const auto invalid = [this, done, &check] {
+                    const QString error = check.value(QStringLiteral("error")).toString();
+                    done(showError(tr(QStringLiteral("Datos de origen no válidos")), error.isEmpty()
+                        ? tr(QStringLiteral("Selecciona una carpeta de datos válida y marca al menos una categoría que exista."))
+                        : error));
+                };
+                const QJsonValue locations = check.value(QStringLiteral("externalRoots"));
+                if (!ok || !check.value(QStringLiteral("error")).toString().isEmpty() ||
+                    !check.value(QStringLiteral("hasData")).toBool() || !locations.isArray())
+                    return invalid();
                 if (pathsOverlap(target, source) || pathsOverlap(target, data))
                     return done(showError(tr(QStringLiteral("Carpetas solapadas")), tr(QStringLiteral("El origen y el destino deben ser carpetas separadas."))));
-                inspectThen(target, [this, target, done] { done(validateNewTarget(target)); });
+                const QJsonArray roots = locations.toArray();
+                for (const QJsonValue &item : roots) {
+                    const QString path = item.toString();
+                    if (!isMigrationFolder(path)) return invalid();
+                    if (pathsOverlap(target, path))
+                        return done(showError(tr(QStringLiteral("Carpetas solapadas")), tr(QStringLiteral("El origen y el destino deben ser carpetas separadas."))));
+                }
+                inspectThen(target, [this, target, roots, done, finish] {
+                    if (!validateNewTarget(target) || !confirmMigrationRoots(roots)) return done(false);
+                    finish(true, roots);
+                });
             });
             return;
         }
@@ -2057,10 +2080,31 @@ private:
         return true;
     }
 
-    // the content dialog of MO2 Revamped: a title, the text, and the buttons
-    // side by side in a band; an empty rejectText leaves one button
+    static bool isMigrationFolder(const QString &path) {
+        // Require a canonical local drive path. Keep each location on its
+        // own line, and never approve a different spelling than we display.
+        if (path.size() < 4 || path.at(0).toUpper() < QLatin1Char('A') ||
+            path.at(0).toUpper() > QLatin1Char('Z') || path.at(1) != QLatin1Char(':') ||
+            path.at(2) != QLatin1Char('\\') || path.indexOf(QLatin1Char(':'), 2) >= 0 ||
+            QDir::toNativeSeparators(QDir::cleanPath(QDir::fromNativeSeparators(path))) != path) return false;
+        for (const QChar ch : path) {
+            if (ch.category() == QChar::Other_Control || ch.category() == QChar::Separator_Line ||
+                ch.category() == QChar::Separator_Paragraph) return false;
+        }
+        return true;
+    }
+
+    bool confirmMigrationRoots(const QJsonArray &roots) {
+        if (roots.isEmpty()) return true;
+        return contentDialog(tr(QStringLiteral("Carpetas externas")),
+            tr(QStringLiteral("La configuración de origen usa estas carpetas fuera de la carpeta de datos que elegiste. Según tu selección, MO2 copiará su contenido o seguirá usándolo en su ubicación actual. Puedes volver para cambiar la selección.")),
+            tr(QStringLiteral("Permitir")), tr(QStringLiteral("Volver")), false, stringList(roots));
+    }
+
+    // The content dialog of MO2 Revamped: a title, the text, and the buttons
+    // side by side in a band; an empty rejectText leaves one button.
     bool contentDialog(const QString &title, const QString &body, const QString &acceptText,
-                       const QString &rejectText, bool danger) {
+                       const QString &rejectText, bool danger, const QStringList &folders = {}) {
         QDialog dialog(this);
         dialog.setObjectName(QStringLiteral("contentDialog"));
         dialog.setWindowTitle(title);
@@ -2090,6 +2134,18 @@ private:
         text->setWordWrap(true);
         text->setTextFormat(Qt::PlainText);
         content->addWidget(text);
+        if (!folders.isEmpty()) {
+            auto *paths = new QPlainTextEdit(&dialog);
+            paths->setObjectName(QStringLiteral("externalMigrationRoots"));
+            paths->setAccessibleName(title);
+            paths->setReadOnly(true);
+            paths->setTabChangesFocus(true);
+            paths->setLineWrapMode(QPlainTextEdit::NoWrap);
+            paths->setPlainText(folders.join(QLatin1Char('\n')));
+            paths->setFixedHeight(paths->fontMetrics().lineSpacing() * qBound(3, int(folders.size()), 8) +
+                                  32 + paths->style()->pixelMetric(QStyle::PM_ScrollBarExtent));
+            content->addWidget(paths);
+        }
         layout->addLayout(content, 1);
 
         auto *footer = new QFrame(&dialog);
@@ -2282,11 +2338,11 @@ private:
         // after an uninstall that kept changed program files, the button offers
         // to remove them too: asked on its own, with how many
         const bool changed = retryingChangedFiles();
-        validate([this, changed](bool valid) {
+        validate([this, changed](bool valid, const QJsonArray &approvedMigrationRoots) {
             const bool confirmed = valid && (changed ? confirmChangedFiles() : confirm());
             asking_ = false;
             removeChanged_ = confirmed && changed;
-            if (confirmed) startOperation();
+            if (confirmed) startOperation(approvedMigrationRoots);
         });
     }
 
@@ -2305,7 +2361,7 @@ private:
                              tr(QStringLiteral("Quitarlos")), tr(QStringLiteral("No")), true);
     }
 
-    void startOperation() {
+    void startOperation(const QJsonArray &approvedMigrationRoots) {
         savePageState();
         if (!jobDirectory_.isEmpty()) QDir(jobDirectory_).removeRecursively();
         jobDirectory_ = QFileInfo(tempFile(QStringLiteral("job-%1/request.json"))).absolutePath();
@@ -2328,6 +2384,8 @@ private:
         request.insert(QStringLiteral("TargetDirectory"), QDir::toNativeSeparators(QDir::cleanPath(target_->text().trimmed())));
         request.insert(QStringLiteral("SourceInstallDirectory"), sourceInstall_ ? QDir::toNativeSeparators(QDir::cleanPath(sourceInstall_->text().trimmed())) : QString());
         request.insert(QStringLiteral("SourceDataDirectory"), sourceData_ ? QDir::toNativeSeparators(QDir::cleanPath(sourceData_->text().trimmed())) : QString());
+        if (mode_ == 3)
+            request.insert(QStringLiteral("ApprovedMigrationRoots"), approvedMigrationRoots);
         const auto checked = [this](const QString &key) { return checks_.contains(key) && checks_.value(key)->isChecked(); };
         request.insert(QStringLiteral("CopyProfiles"), checked(QStringLiteral("profiles")));
         request.insert(QStringLiteral("CopyMods"), checked(QStringLiteral("mods")));
@@ -2359,10 +2417,16 @@ private:
         removeChanged_ = false;
         closeWhenDone_ = checked(QStringLiteral("closeWhenDone"));
         logPath_.clear();
-        QFile requestFile(requestPath_);
-        if (!requestFile.open(QIODevice::WriteOnly)) { showError(tr(QStringLiteral("Estado")), requestFile.errorString()); return; }
-        requestFile.write(QJsonDocument(request).toJson(QJsonDocument::Compact));
-        requestFile.close();
+        const QByteArray approved = QJsonDocument(request).toJson(QJsonDocument::Compact);
+        QSaveFile requestFile(requestPath_);
+        if (!requestFile.open(QIODevice::WriteOnly) ||
+            requestFile.write(approved) != approved.size() || !requestFile.commit()) {
+            showError(tr(QStringLiteral("Estado")), requestFile.errorString());
+            return;
+        }
+        // Pass a digest of the bytes approved here, independently of the job file.
+        const QString requestHash = QString::fromLatin1(
+            QCryptographicHash::hash(approved, QCryptographicHash::Sha256).toHex());
 
         busy_ = true;
         setInputsEnabled(false);
@@ -2389,7 +2453,7 @@ private:
         connect(backend_, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
             completeOperation(exitCode, exitStatus == QProcess::NormalExit);
         });
-        startHost(backend_, {QStringLiteral("--backend"), requestPath_, eventsPath_, resultPath_, language_});
+        startHost(backend_, {QStringLiteral("--backend"), requestPath_, eventsPath_, resultPath_, language_, requestHash});
         if (!backend_->waitForStarted(5000)) {
             const QString startError = backend_->errorString();
             if (eventTimer_) eventTimer_->stop();

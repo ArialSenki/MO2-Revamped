@@ -115,6 +115,7 @@ namespace Mo2RevampedSetup
         public string TargetDirectory;
         public string SourceInstallDirectory;
         public string SourceDataDirectory;
+        public string[] ApprovedMigrationRoots;
         public bool CopyProfiles;
         public bool CopyMods;
         public bool CopyDownloads;
@@ -645,7 +646,7 @@ namespace Mo2RevampedSetup
                 if (request.Mode == SetupMode.Migrate && !WineHost.NativeWine)
                 {
                     migrationAccount = MigrationSessionAccount();
-                    using (MigrationIdentity()) { }
+                    RequireMigrationApproval(request, ExternalMigrationRoots(request));
                 }
                 gate = TargetGate(TargetKey(Path.GetFullPath(request.TargetDirectory)));
                 bool owned;
@@ -1125,7 +1126,7 @@ namespace Mo2RevampedSetup
             PayloadBundle payload = ValidatePayload(manifest, worker, eldenRingOnly);
             try
             {
-            List<CopyEntry> dataCopies = request.Mode == SetupMode.Migrate ? EnumerateMigrationFiles(request) : new List<CopyEntry>();
+            MigrationFiles dataCopies = request.Mode == SetupMode.Migrate ? EnumerateMigrationFiles(request) : new MigrationFiles();
             long dataBytes = 0;
             foreach (CopyEntry copy in dataCopies)
                 if (copy.Data != null) dataBytes += copy.Data.LongLength;
@@ -1677,24 +1678,23 @@ namespace Mo2RevampedSetup
             if (request.Mode == SetupMode.Migrate)
             {
                 details.Append(InstallerText.T("Origen conservado: ")).Append(request.SourceDataDirectory).Append(Environment.NewLine);
-                // the copied settings point at them (see EnumerateMigrationFiles)
-                string source = Path.GetFullPath(request.SourceDataDirectory);
-                bool pointed = request.CopySettings && File.Exists(Path.Combine(source, "ModOrganizer.ini"));
-                string modsInPlace = pointed ? MigratedModsInPlace(request, source) : null;
+                // Describe the choices actually applied. Never re-open the old
+                // instance's INI here, after leaving the signed-in user's token.
+                string modsInPlace = dataCopies.ModsInPlace;
                 if (modsInPlace != null)
                     details.Append(InstallerText.T(request.CopyMods
                         ? "La carpeta de mods es un enlace, así que no se copió: la instalación nueva usa los mods desde ella (desinstalarla no la borra): "
                         : "Los mods no se copiaron: la instalación nueva los usa desde su carpeta original (desinstalarla no la borra): ")).Append(modsInPlace).Append(Environment.NewLine);
-                string downloadsInPlace = pointed ? MigratedDownloadsInPlace(request, source) : null;
+                string downloadsInPlace = dataCopies.DownloadsInPlace;
                 if (downloadsInPlace != null)
                     details.Append(InstallerText.T(request.CopyDownloads
                         ? "La carpeta de descargas es un enlace, así que no se copió: la instalación nueva usa las descargas desde ella (desinstalarla no la borra): "
                         : "Las descargas no se copiaron: la instalación nueva las usa desde su carpeta original (desinstalarla no la borra): ")).Append(downloadsInPlace).Append(Environment.NewLine);
                 // without the settings nothing can point at a linked folder: said
                 foreach (string[] linked in new string[][] {
-                    new string[] { request.CopyMods ? ResolveConfiguredDirectory(source, "mod_directory", "mods") : null, "La carpeta de mods es un enlace y no se copió; como no se copiaron los ajustes, la instalación nueva no la usa: " },
-                    new string[] { request.CopyDownloads ? ResolveConfiguredDirectory(source, "download_directory", "downloads") : null, "La carpeta de descargas es un enlace y no se copió; como no se copiaron los ajustes, la instalación nueva no la usa: " } })
-                    if (!pointed && linked[0] != null && IsLinkedFolder(linked[0]))
+                    new string[] { dataCopies.SkippedModsLink, "La carpeta de mods es un enlace y no se copió; como no se copiaron los ajustes, la instalación nueva no la usa: " },
+                    new string[] { dataCopies.SkippedDownloadsLink, "La carpeta de descargas es un enlace y no se copió; como no se copiaron los ajustes, la instalación nueva no la usa: " } })
+                    if (linked[0] != null)
                         details.Append(InstallerText.T(linked[1])).Append(linked[0]).Append(Environment.NewLine);
             }
             if (request.Mode == SetupMode.Update && eldenRingOnly)
@@ -4144,6 +4144,11 @@ namespace Mo2RevampedSetup
             string baseDirectory = ResolveBaseDirectory(dataRoot);
             string profilesParent = Path.GetDirectoryName(
                 ResolveConfiguredDirectory(dataRoot, "profiles_directory", "profiles").TrimEnd(Path.DirectorySeparatorChar));
+            return SaveFoldersFor(baseDirectory, profilesParent);
+        }
+
+        private static List<KeyValuePair<string, string>> SaveFoldersFor(string baseDirectory, string profilesParent)
+        {
             List<KeyValuePair<string, string>> folders = new List<KeyValuePair<string, string>>();
             foreach (string game in new string[] { "Elden Ring", "Nightreign" })
             {
@@ -4248,65 +4253,188 @@ namespace Mo2RevampedSetup
             using (migration ? MigrationIdentity() : null) return SafeFiles.OpenInput(path);
         }
 
-        private static List<CopyEntry> EnumerateMigrationFiles(SetupRequest request)
+        // The preview and execution use the same path rules. Read the INI
+        // once per plan, as the signed-in user. Only paths in the selected
+        // data folder or individually approved by the window may be copied.
+        private sealed class MigrationFiles : List<CopyEntry>
         {
-            using (MigrationIdentity()) return EnumerateUserFiles(request);
+            public string Root;
+            public string[] Settings;
+            public string LaunchSettingsRoot;
+            public string ModsInPlace;
+            public string DownloadsInPlace;
+            public string SkippedModsLink;
+            public string SkippedDownloadsLink;
+            public readonly List<KeyValuePair<string, string>> Trees = new List<KeyValuePair<string, string>>();
+            public readonly HashSet<string> External = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            public void Include(string path, bool link)
+            {
+                if (WineHost.NativeWine) return;
+                // A linked mods/downloads folder is only referenced in the
+                // copied settings, never enumerated through its link.
+                SafeFiles.CheckPath(link ? Path.GetDirectoryName(path) : path);
+                if (link || (!PathsEqual(path, Root) && !IsPathWithinDirectory(path, Root)))
+                    External.Add(path);
+            }
+
+            public void Tree(string path, string name)
+            {
+                if (!Directory.Exists(path) || IsLinkedFolder(path)) return;
+                Include(path, false);
+                Trees.Add(new KeyValuePair<string, string>(path, name));
+            }
+
+            public string SelectFolder(string path, string name, bool copy, out string skippedLink)
+            {
+                skippedLink = null;
+                if (!Directory.Exists(path)) return null;
+                bool link = IsLinkedFolder(path);
+                if (copy && !link) Tree(path, name);
+                else if (Settings != null)
+                {
+                    Include(path, link);
+                    return path;
+                }
+                else if (link && copy) skippedLink = path;
+                return null;
+            }
         }
 
-        private static List<CopyEntry> EnumerateUserFiles(SetupRequest request)
+        private static InvalidOperationException InvalidMigrationPath(string path)
         {
-            List<CopyEntry> files = new List<CopyEntry>();
-            string root = Path.GetFullPath(request.SourceDataDirectory);
+            return new InvalidOperationException(String.Format(
+                InstallerText.T("Elige una carpeta local válida para migrar los datos: {0}"), path));
+        }
+
+        // Resolve relative settings against the instance only. Never let a
+        // drive's current directory, the process cwd or a device supply a root.
+        private static string CanonicalMigrationPath(string path, string baseDirectory)
+        {
+            if (String.IsNullOrWhiteSpace(path)) throw InvalidMigrationPath(path);
+            path = path.Replace('/', '\\');
+            bool local = path.Length >= 3 && path[1] == ':' && path[2] == '\\' &&
+                ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'));
+            if (path.StartsWith("\\", StringComparison.Ordinal) || path.IndexOf(':', local ? 2 : 0) >= 0 ||
+                (!local && String.IsNullOrEmpty(baseDirectory))) throw InvalidMigrationPath(path);
+            string full = NormalizeCleanupDirectory(local ? path : Path.Combine(baseDirectory, path));
+            if (IsDriveRoot(full)) throw InvalidMigrationPath(path);
+            return full;
+        }
+
+        private static string MigrationFolder(string[] lines, string key, string fallback, string baseDirectory)
+        {
+            string value = SettingFromLines(lines, key);
+            if (String.IsNullOrEmpty(value)) value = fallback;
+            if (WineHost.NativeWine) return ResolveIniPath(value, baseDirectory, baseDirectory);
+            string path = Environment.ExpandEnvironmentVariables(value.Trim().Trim('"').Replace("%BASE_DIR%", baseDirectory));
+            string full = CanonicalMigrationPath(path, baseDirectory);
+            if (NetworkDrive(Path.GetPathRoot(full))) throw InvalidMigrationPath(full);
+            return full;
+        }
+
+        private static MigrationFiles SelectedSources(SetupRequest request)
+        {
+            MigrationFiles plan = new MigrationFiles();
+            string root = plan.Root = WineHost.NativeWine ? Path.GetFullPath(request.SourceDataDirectory)
+                : CanonicalMigrationPath(request.SourceDataDirectory, null);
+            if (!WineHost.NativeWine && NetworkDrive(Path.GetPathRoot(root))) throw InvalidMigrationPath(root);
             SafeFiles.CheckPath(root);
-            AddSelectedTree(files, ResolveConfiguredDirectory(root, "profiles_directory", "profiles"), "profiles", request.CopyProfiles);
-            foreach (KeyValuePair<string, string> folder in InstanceSaveFolders(root))
-                AddSelectedTree(files, folder.Key, folder.Value, request.CopyProfiles);
-            AddSelectedTree(files, ResolveConfiguredDirectory(root, "mod_directory", "mods"), "mods", request.CopyMods);
-            AddSelectedTree(files, ResolveConfiguredDirectory(root, "download_directory", "downloads"), "downloads", request.CopyDownloads);
-            AddSelectedTree(files, ResolveConfiguredDirectory(root, "overwrite_directory", "overwrite"), "overwrite", request.CopyOverwrite);
+            if (!request.CopySettings && !request.CopyProfiles && !request.CopyMods &&
+                !request.CopyDownloads && !request.CopyOverwrite) return plan;
+            string ini = Path.Combine(root, "ModOrganizer.ini");
+            bool hasIni = File.Exists(ini);
+            string[] lines = hasIni ? ReadIniLines(ini) : new string[0];
+            string baseDirectory = MigrationFolder(lines, "base_directory", root, root);
             if (request.CopySettings)
             {
-                string ini = Path.Combine(root, "ModOrganizer.ini");
-                if (File.Exists(ini))
-                    files.Add(new CopyEntry { Data = MakePortableIni(ini, MigratedModsInPlace(request, root), MigratedDownloadsInPlace(request, root)), RelativePath = "ModOrganizer.ini" });
-                // the Elden Ring plugins' instance settings: programs started
-                // outside the VFS and whether Reforged online keeps its own save
-                AddSelectedFile(files, ResolveBaseDirectory(root), "eldenring_mo2_launch_methods.json");
+                if (hasIni) plan.Settings = lines;
+                if (File.Exists(Path.Combine(baseDirectory, "eldenring_mo2_launch_methods.json")))
+                {
+                    plan.Include(baseDirectory, false);
+                    plan.LaunchSettingsRoot = baseDirectory;
+                }
             }
-            if (request.CopyCategories)
+            if (request.CopyProfiles)
             {
-                AddSelectedFile(files, root, "categories.dat");
-                AddSelectedFile(files, root, "nexuscatmap.dat");
+                string profiles = MigrationFolder(lines, "profiles_directory", "profiles", baseDirectory);
+                plan.Tree(profiles, "profiles");
+                foreach (KeyValuePair<string, string> pair in SaveFoldersFor(baseDirectory, Path.GetDirectoryName(profiles)))
+                    plan.Tree(pair.Key, pair.Value);
             }
-            return files;
+            if (request.CopyMods || plan.Settings != null)
+                plan.ModsInPlace = plan.SelectFolder(MigrationFolder(lines, "mod_directory", "mods", baseDirectory),
+                    "mods", request.CopyMods, out plan.SkippedModsLink);
+            if (request.CopyDownloads || plan.Settings != null)
+                plan.DownloadsInPlace = plan.SelectFolder(MigrationFolder(lines, "download_directory", "downloads", baseDirectory),
+                    "downloads", request.CopyDownloads, out plan.SkippedDownloadsLink);
+            if (request.CopyOverwrite)
+                plan.Tree(MigrationFolder(lines, "overwrite_directory", "overwrite", baseDirectory), "overwrite");
+            return plan;
+        }
+
+        internal static string[] ExternalMigrationRoots(SetupRequest request)
+        {
+            using (MigrationIdentity()) return SelectedSources(request).External.ToArray();
+        }
+
+        private static void RequireMigrationApproval(SetupRequest request, IEnumerable<string> roots)
+        {
+            foreach (string path in roots)
+            {
+                string target = request.TargetDirectory;
+                if (!String.IsNullOrEmpty(target) && (PathsEqual(path, target) ||
+                    IsPathWithinDirectory(path, target) || IsPathWithinDirectory(target, path)))
+                    throw InvalidMigrationPath(path);
+                if (request.ApprovedMigrationRoots == null ||
+                    !request.ApprovedMigrationRoots.Contains(path, StringComparer.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException(String.Format(
+                        InstallerText.T("Revisa las carpetas de origen y confirma esta ubicación antes de migrar los datos: {0}"), path));
+            }
+        }
+
+        private static MigrationFiles EnumerateMigrationFiles(SetupRequest request)
+        {
+            using (MigrationIdentity())
+            {
+                MigrationFiles plan = SelectedSources(request);
+                RequireMigrationApproval(request, plan.External);
+                foreach (KeyValuePair<string, string> tree in plan.Trees)
+                    AddSelectedTree(plan, tree.Key, tree.Value);
+                if (plan.Settings != null)
+                    plan.Add(new CopyEntry { Data = PortableIniFromLines(plan.Settings, plan.ModsInPlace, plan.DownloadsInPlace), RelativePath = "ModOrganizer.ini" });
+                if (plan.LaunchSettingsRoot != null)
+                    AddSelectedFile(plan, plan.LaunchSettingsRoot, "eldenring_mo2_launch_methods.json");
+                if (request.CopyCategories)
+                {
+                    AddSelectedFile(plan, plan.Root, "categories.dat");
+                    AddSelectedFile(plan, plan.Root, "nexuscatmap.dat");
+                }
+                return plan;
+            }
         }
 
         public static bool HasSelectedMigrationData(SetupRequest request)
         {
-            using (MigrationIdentity()) return UserHasMigrationData(request);
+            string[] roots;
+            try { return PreviewMigration(request, out roots); }
+            catch { return false; }
         }
 
-        private static bool UserHasMigrationData(SetupRequest request)
+        internal static bool PreviewMigration(SetupRequest request, out string[] externalRoots)
         {
-            // stops at the first file found: the window waits on this answer,
-            // and a full list of a large mods or downloads folder takes minutes
-            try
+            using (MigrationIdentity())
             {
-                string root = Path.GetFullPath(request.SourceDataDirectory);
-            SafeFiles.CheckPath(root);
-                if (request.CopyProfiles && TreeHasFile(ResolveConfiguredDirectory(root, "profiles_directory", "profiles"))) return true;
-                if (request.CopyProfiles && InstanceSaveFolders(root).Any(folder => TreeHasFile(folder.Key))) return true;
-                // a folder that is a link is used in place (see MigratedModsInPlace)
-                string mods = ResolveConfiguredDirectory(root, "mod_directory", "mods");
-                if (request.CopyMods && (TreeHasFile(mods) || IsLinkedFolder(mods))) return true;
-                string downloads = ResolveConfiguredDirectory(root, "download_directory", "downloads");
-                if (request.CopyDownloads && (TreeHasFile(downloads) || IsLinkedFolder(downloads))) return true;
-                if (request.CopyOverwrite && TreeHasFile(ResolveConfiguredDirectory(root, "overwrite_directory", "overwrite"))) return true;
-                if (request.CopySettings && File.Exists(Path.Combine(root, "ModOrganizer.ini"))) return true;
-                return request.CopyCategories && (File.Exists(Path.Combine(root, "categories.dat")) ||
-                    File.Exists(Path.Combine(root, "nexuscatmap.dat")));
+                MigrationFiles plan = SelectedSources(request);
+                externalRoots = plan.External.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
+                // Stop at the first file. External roots need confirmation
+                // before enumerating their contents for the copy.
+                return plan.Settings != null || plan.LaunchSettingsRoot != null ||
+                    plan.SkippedModsLink != null || plan.SkippedDownloadsLink != null ||
+                    plan.Trees.Any(tree => plan.External.Contains(tree.Key) || TreeHasFile(tree.Key)) ||
+                    (request.CopyCategories && (File.Exists(Path.Combine(plan.Root, "categories.dat")) ||
+                     File.Exists(Path.Combine(plan.Root, "nexuscatmap.dat"))));
             }
-            catch { return false; }
         }
 
         // the same files AddSelectedTree would copy: any one of them is enough
@@ -4377,29 +4505,6 @@ namespace Mo2RevampedSetup
             return Path.GetFullPath(path);
         }
 
-        // mods not copied: the new instance uses them where they are, so its
-        // profiles still find them. Nothing there is moved or changed by the
-        // setup, and no uninstall removes a folder outside the installation
-        // (see ProtectedInstancePaths and ExternalDataFolders). Null when the
-        // mods are copied or the source has no mods folder.
-        // A folder that is itself a link (a junction to another drive, say) is
-        // never copied (the copy doesn't go through links): it is used in place
-        // too, also when its copy was asked for.
-        private static string MigratedModsInPlace(SetupRequest request, string root)
-        {
-            string mods = ResolveConfiguredDirectory(root, "mod_directory", "mods");
-            if (!Directory.Exists(mods)) return null;
-            return !request.CopyMods || IsLinkedFolder(mods) ? mods : null;
-        }
-
-        // the same for the downloads
-        private static string MigratedDownloadsInPlace(SetupRequest request, string root)
-        {
-            string downloads = ResolveConfiguredDirectory(root, "download_directory", "downloads");
-            if (!Directory.Exists(downloads)) return null;
-            return !request.CopyDownloads || IsLinkedFolder(downloads) ? downloads : null;
-        }
-
         // a folder that is a link (junction or symbolic link) to another place
         internal static bool IsLinkedFolder(string path)
         {
@@ -4418,10 +4523,14 @@ namespace Mo2RevampedSetup
         }
 
         // modsInPlace, downloadsInPlace: the folders the mods and downloads stay
-        // in (see MigratedModsInPlace), or null for the copy's own
+        // in (see MigrationFiles.SelectFolder), or null for the copy's own
         private static byte[] MakePortableIni(string iniPath, string modsInPlace, string downloadsInPlace)
         {
-            List<string> lines = new List<string>(ReadIniLines(iniPath));
+            return PortableIniFromLines(ReadIniLines(iniPath), modsInPlace, downloadsInPlace);
+        }
+
+        private static byte[] PortableIniFromLines(IList<string> lines, string modsInPlace, string downloadsInPlace)
+        {
             List<string> output = new List<string>();
             HashSet<string> normalizedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -4477,8 +4586,13 @@ namespace Mo2RevampedSetup
         private static string ReadIniSetting(string iniPath, string key)
         {
             if (!File.Exists(iniPath)) return null;
+            return SettingFromLines(ReadIniLines(iniPath), key);
+        }
+
+        private static string SettingFromLines(IEnumerable<string> lines, string key)
+        {
             bool inSettings = false;
-            foreach (string line in ReadIniLines(iniPath))
+            foreach (string line in lines)
             {
                 string trimmed = line.Trim();
                 if (trimmed.StartsWith("[", StringComparison.Ordinal) && trimmed.EndsWith("]", StringComparison.Ordinal))
@@ -4501,10 +4615,10 @@ namespace Mo2RevampedSetup
             return null;
         }
 
-        private static void AddSelectedTree(List<CopyEntry> result, string sourceDirectory, string destinationName, bool selected)
+        private static void AddSelectedTree(List<CopyEntry> result, string sourceDirectory, string destinationName)
         {
             string start = sourceDirectory;
-            if (!selected || !Directory.Exists(start)) return;
+            if (!Directory.Exists(start)) return;
             Stack<string> pending = new Stack<string>();
             pending.Push(start);
             while (pending.Count > 0)
@@ -4800,9 +4914,16 @@ namespace Mo2RevampedSetup
                     string workspace = InstallerBackend.CreateWorkFolder();
                     try
                     {
-                        string staged = Path.Combine(workspace, "shortcut.lnk");
-                        ShellLink.Create(staged, target, request.TargetDirectory, "MO2 Revamped", iconPath, 0);
-                        CopyFileAtomically(staged, link, InputHash(staged), replace: true, migration: false);
+                        // Keep both directory chains stable across the shell
+                        // call and publication. Release them before cleanup.
+                        using (SafeFiles.Staging locks = new SafeFiles.Staging())
+                        {
+                            InstallerBackend.HoldWorkingFolder(locks, workspace, false);
+                            locks.HoldFolder(Path.GetDirectoryName(link));
+                            string staged = Path.Combine(workspace, "shortcut.lnk");
+                            ShellLink.Create(staged, target, request.TargetDirectory, "MO2 Revamped", iconPath, 0);
+                            CopyFileAtomically(staged, link, InputHash(staged), replace: true, migration: false);
+                        }
                     }
                     finally { DeleteDirectory(workspace, true); }
                 }

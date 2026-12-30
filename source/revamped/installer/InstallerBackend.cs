@@ -84,7 +84,9 @@ namespace Mo2RevampedSetup
                     request.CopySettings = (mask & 16) != 0;
                     request.CopyCategories = (mask & 32) != 0;
                     Dictionary<string, object> data = new Dictionary<string, object>();
-                    data["hasData"] = SetupEngine.HasSelectedMigrationData(request);
+                    string[] externalRoots;
+                    data["hasData"] = SetupEngine.PreviewMigration(request, out externalRoots);
+                    data["externalRoots"] = externalRoots;
                     WriteAtomic(args[3], NewSerializer().Serialize(data));
                     return true;
                 }
@@ -852,18 +854,47 @@ namespace Mo2RevampedSetup
         // An elevated run reads its request and writes its answers only in the
         // folder CreateWorkFolder protects. Qt creates its own job folders
         // below it. A matching prefix alone does not establish their owner.
-        private static void RequireProtectedPath(string path)
+        private static void HoldProtectedParent(string path, SafeFiles.Staging locks)
         {
             if (!IsElevated()) return;
             string protectedRoot = Path.Combine(SetupEngine.FolderPath(Environment.SpecialFolder.ProgramFiles), "MO2 Revamped Setup");
             string prefix = Path.GetFullPath(protectedRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (!Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(InstallerText.T("Un instalador con permisos de administrador solo trabaja dentro de su carpeta protegida: ") + path);
-            using (SafeFiles.Staging locks = new SafeFiles.Staging())
+            HoldWorkingFolder(locks, Path.GetDirectoryName(Path.GetFullPath(path)), false);
+        }
+
+        private static void CheckOutput(string path, SafeFiles.Staging locks)
+        {
+            if (!IsElevated()) return;
+            HoldProtectedParent(path, locks);
+            // Existing outputs must be safe too. Release the read handle so
+            // the writer can replace the file, but keep the job folder pinned.
+            if (SafeFiles.RecoveryEntryExists(path))
+                using (SafeFiles.Staging existing = new SafeFiles.Staging()) existing.HoldFile(path);
+        }
+
+        internal static SetupRequest ReadBackendRequest(string path, SafeFiles.Staging locks, string expectedHash)
+        {
+            string full = Path.GetFullPath(path);
+            if (expectedHash == null && IsElevated())
+                throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + Path.GetFileName(full));
+            HoldProtectedParent(full, locks);
+            // Qt hashes the exact bytes it writes. Verify them before decoding
+            // and keep this same file open until the result has been written.
+            FileStream file = locks.HoldFile(full);
+            if (expectedHash != null)
             {
-                HoldWorkingFolder(locks, Path.GetDirectoryName(Path.GetFullPath(path)), false);
-                if (SafeFiles.RecoveryEntryExists(path)) locks.HoldFile(path);
+                using (SHA256 hash = SHA256.Create())
+                {
+                    if (expectedHash.Length != 64 ||
+                        !String.Equals(BitConverter.ToString(hash.ComputeHash(file)).Replace("-", ""), expectedHash, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + Path.GetFileName(full));
+                }
+                file.Position = 0;
             }
+            using (StreamReader reader = new StreamReader(file, Encoding.UTF8, true, 4096, true))
+                return NewSerializer().Deserialize<SetupRequest>(reader.ReadToEnd());
         }
 
         private static bool IsUninstallRequest(string[] args)
@@ -971,18 +1002,26 @@ namespace Mo2RevampedSetup
             string resultPath = args[3];
             if (args.Length > 4) InstallerText.SetLanguage(args[4]);
             SetupDiagnostics.Initialize(new string[0]);
-            try
+            using (SafeFiles.Staging job = new SafeFiles.Staging())
             {
-                RequireProtectedPath(requestPath);
-                RequireProtectedPath(eventsPath);
-                RequireProtectedPath(resultPath);
+                SetupRequest request;
+                try
+                {
+                    CheckOutput(eventsPath, job);
+                    CheckOutput(resultPath, job);
+                    request = ReadBackendRequest(requestPath, job, args.Length > 5 ? args[5] : null);
+                }
+                catch (Exception refused)
+                {
+                    SetupDiagnostics.Error("The backend refused its working files.", refused);
+                    throw;
+                }
+                ExecuteBackend(request, eventsPath, resultPath);
             }
-            catch (Exception refused)
-            {
-                SetupDiagnostics.Error("The elevated backend refused its working files.", refused);
-                throw;
-            }
-            SetupRequest request = NewSerializer().Deserialize<SetupRequest>(File.ReadAllText(requestPath, Encoding.UTF8));
+        }
+
+        private static void ExecuteBackend(SetupRequest request, string eventsPath, string resultPath)
+        {
             SetupDiagnostics.BeginOperation(request);
             // Without a UI thread, BackgroundWorker posts progress to the thread
             // pool, so events could be written out of order or after the result.
@@ -1174,14 +1213,17 @@ namespace Mo2RevampedSetup
 
         private static void WriteAtomic(string path, string content)
         {
-            RequireProtectedPath(path);
-            string directory = Path.GetDirectoryName(Path.GetFullPath(path));
-            SetupEngine.Changing("write", path);
-            Directory.CreateDirectory(directory);
-            string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
-            File.WriteAllText(temporary, content, new UTF8Encoding(false));
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(temporary, path);
+            using (SafeFiles.Staging locks = new SafeFiles.Staging())
+            {
+                CheckOutput(path, locks);
+                string directory = Path.GetDirectoryName(Path.GetFullPath(path));
+                SetupEngine.Changing("write", path);
+                Directory.CreateDirectory(directory);
+                string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+                File.WriteAllText(temporary, content, new UTF8Encoding(false));
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(temporary, path);
+            }
         }
     }
 

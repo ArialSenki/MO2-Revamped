@@ -18,6 +18,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QEasingCurve>
 #include <QEnterEvent>
@@ -169,7 +170,13 @@ int fakeEngine(const QStringList& a)
   } else if (command == "--migration-data") {
     putFile(a.value(3), scriptBytes("migration.json"));
   } else if (command == "--backend") {
-    putFile(hostDir + "/last-request.json", kit::read(a.value(1)));
+    const QByteArray approved = kit::read(a.value(1));
+    if (approved.isEmpty() || a.size() != 6 ||
+        QCryptographicHash::hash(approved, QCryptographicHash::Sha256).toHex() !=
+            a.value(5).toLatin1()) {
+      return 1;
+    }
+    putFile(hostDir + "/last-request.json", approved);
     const QJsonObject script = QJsonDocument::fromJson(scriptBytes("backend.json")).object();
     QByteArray events;
     for (const QJsonValue& line : script.value("events").toArray()) {
@@ -1143,6 +1150,7 @@ void testInstallSucceeds()
   CHECK(w->mode_ == 0);
   const QJsonObject request = lastRequest();
   CHECK(request.value("Mode").toInt() == 0 && request.value("InstanceKind").toInt() == 1);
+  CHECK(!request.contains("ApprovedMigrationRoots"));
   CHECK(QDir::toNativeSeparators(request.value("TargetDirectory").toString()) == target);
   CHECK(request.value("StartMenuShortcut").toBool() && request.value("DesktopShortcut").toBool());
   CHECK(request.value("LaunchWhenDone").toBool() && !request.value("ForceCloseMo2").toBool());
@@ -1383,7 +1391,7 @@ void testCopyData()
   script("migration.json", QJsonObject{{"hasData", false}});
   attempt(source, data, freshPath("copy-2"));
   CHECK(asked("Datos de origen no válidos"));
-  script("migration.json", QJsonObject{{"hasData", true}});
+  script("migration.json", QJsonObject{{"hasData", true}, {"externalRoots", QJsonArray{}}});
   attempt(source, data, source + "\\inside");
   CHECK(asked("Carpetas solapadas"));
   attempt(source, data, data);
@@ -1407,8 +1415,86 @@ void testCopyData()
   CHECK(waitUntil([&] { return w->hasCompleted_; }));
   const QJsonObject r = lastRequest();
   CHECK(r.value("Mode").toInt() == 3 && r.value("InstanceKind").toInt() == 0);
+  CHECK(!asked("Carpetas externas"));
+  CHECK(r.value("ApprovedMigrationRoots").isArray() && r.value("ApprovedMigrationRoots").toArray().isEmpty());
   CHECK(r.value("CopyMods").toBool() && r.value("CopyCategories").toBool() && r.value("ForceCloseMo2").toBool());
   CHECK(QDir::toNativeSeparators(r.value("SourceInstallDirectory").toString()) == QDir::toNativeSeparators(source));
+}
+
+void testMigrationConsent()
+{
+  clearScripts();
+  script("installations.json", QJsonObject{{"paths", QJsonArray{}}});
+  inspectAnswers(QJsonObject{});
+  backend(backendResult(true), 100);
+  auto w = make();
+  w->setMode(3);
+  w->sourceInstall_->setText(installation("consent-source"));
+  w->sourceData_->setText(newFolder("consent-data"));
+  const QString target = freshPath("consent-target");
+  setTarget(*w, target);
+  const QString mods = newFolder(QStringLiteral("Mods & texturas de montaña"));
+  const QString downloads = newFolder("Downloads A");
+  const QString other = newFolder("Downloads B");
+  const auto attempt = [&](const QJsonObject& response, std::deque<bool> actions) {
+    dialogs.clear();
+    answers = std::move(actions);
+    script("migration.json", response);
+    run(*w);
+    CHECK(idle(*w));
+    CHECK(answers.empty());
+  };
+  const auto locations = [](const QJsonArray& roots) {
+    return QJsonObject{{"hasData", true}, {"externalRoots", roots}};
+  };
+  // Only fully reported, local, non-overlapping sources are eligible.
+  attempt(QJsonObject{{"hasData", true}}, {false});
+  CHECK(asked("Datos de origen no válidos"));
+  attempt(QJsonObject{{"error", "Folder unavailable"}}, {false});
+  CHECK(bodyHas("Datos de origen no válidos", "Folder unavailable"));
+  attempt(locations(QJsonArray{"relative"}), {false});
+  CHECK(asked("Datos de origen no válidos"));
+  attempt(locations(QJsonArray{target}), {false});
+  CHECK(asked("Carpetas solapadas"));
+  CHECK(!calls().contains("--backend"));
+
+  check(*w, "mods", true);
+  check(*w, "downloads", true);
+  bool reviewed = false;
+  beforeAnswer = [&] {
+    auto* modal = QApplication::activeModalWidget();
+    auto* paths = modal->findChild<QPlainTextEdit*>("externalMigrationRoots");
+    CHECK(paths && paths->isReadOnly() && !paths->accessibleName().isEmpty());
+    CHECK(paths && paths->toPlainText() == mods + "\n" + downloads);
+    const auto buttons = modal->findChildren<QPushButton*>();
+    CHECK(buttons.size() == 2 && buttons.last()->text() == "Volver" && buttons.last()->isDefault());
+    reviewed = true;
+  };
+  const auto original = locations(QJsonArray{mods, downloads});
+  attempt(original, {false});
+  CHECK(reviewed && asked("Carpetas externas") && !asked("Copiar datos"));
+  CHECK(!calls().contains("--backend"));
+
+  // Cancelling the final confirmation discards the approval as well.
+  attempt(original, {true, false});
+  CHECK(asked("Carpetas externas") && asked("Copiar datos") && !calls().contains("--backend"));
+  attempt(original, {false});
+  CHECK(asked("Carpetas externas") && !asked("Copiar datos") && !calls().contains("--backend"));
+
+  // The user edits the selection and the source has a different downloads path.
+  check(*w, "mods", false);
+  check(*w, "settings", false);
+  const QJsonArray selected{other};
+  beforeAnswer = [&] {
+    auto* paths = QApplication::activeModalWidget()->findChild<QPlainTextEdit*>("externalMigrationRoots");
+    CHECK(paths && paths->toPlainText() == other);
+  };
+  attempt(locations(selected), {true, true});
+  CHECK(asked("Carpetas externas") && asked("Copiar datos") && w->hasCompleted_);
+  const auto request = lastRequest();
+  CHECK(request.value("Mode").toInt() == 3 && !request.value("CopyMods").toBool());
+  CHECK(request.value("CopyDownloads").toBool());
+  CHECK(request.value("ApprovedMigrationRoots").toArray() == selected);
 }
 
 // ---- Update, Restore and Uninstall ----
@@ -1873,6 +1959,7 @@ int main(int argc, char** argv)
   testEngineCannotStart();
   testWindowDestroyedWhileWorking();
   testCopyData();
+  testMigrationConsent();
   testUpdateAndRestoreChecks();
   testUninstall();
   testUninstallChangedFiles();
