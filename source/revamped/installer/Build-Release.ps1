@@ -263,12 +263,39 @@ function Invoke-SetupCompile {
     if (-not (Test-Path -LiteralPath $script:qtRuntimeZip -PathType Leaf)) {
         throw "The Qt installer runtime archive was not built: $script:qtRuntimeZip"
     }
-    $arguments += "/resource:$script:qtRuntimeZip,Mo2RevampedSetup.qt-runtime.zip"
+    if ($Defines -notcontains 'SETUP_WORKER') {
+        $arguments += "/resource:$script:qtRuntimeZip,Mo2RevampedSetup.qt-runtime.zip"
+    }
     $arguments += $sourceFiles
     Invoke-Compiler -Arguments $arguments
     if (-not (Test-Path -LiteralPath $OutputPath -PathType Leaf)) {
         throw "The compiler did not create the expected executable: $OutputPath"
     }
+}
+
+# The Qt window only starts this embedded worker. It never needs the path
+# the user launched, even when running from Downloads. Embed the manifests
+# in both programs but keep the large ZIPs in the outer package only.
+function New-SetupBundle {
+    param([string]$OutputPath, [string[]]$Defines, [string[]]$Resources)
+    $worker = Join-Path $workRoot (([IO.Path]::GetFileNameWithoutExtension($OutputPath)) + '-worker.exe')
+    $workerResources = @()
+    foreach ($item in $Resources) {
+        if ($item -cmatch '^/resource:(.+),(Mo2RevampedSetup\.(?:eldenring-)?payload\.zip)$') {
+            $file = $Matches[1]
+            $name = $Matches[2]
+            $check = "$worker.$name.sha256"
+            [IO.File]::WriteAllText($check, (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash, [Text.Encoding]::ASCII)
+            $workerResources += "/resource:$check,$name.sha256"
+        } else {
+            $workerResources += $item
+        }
+    }
+    Invoke-SetupCompile -OutputPath $worker -Defines (@($Defines) + 'SETUP_WORKER') -Resources $workerResources
+    $workerHash = "$worker.sha256"
+    [IO.File]::WriteAllText($workerHash, (Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash, [Text.Encoding]::ASCII)
+    $outer = @($Resources) + @("/resource:$worker,Mo2RevampedSetup.worker.exe", "/resource:$workerHash,Mo2RevampedSetup.worker.sha256")
+    Invoke-SetupCompile -OutputPath $OutputPath -Defines $Defines -Resources $outer
 }
 
 # cov-exclude-begin: builds the Qt installer interface with CMake, Ninja and MinGW's g++, deploys it with windeployqt and zips it; needs the Qt 6.10.3 MinGW kit and compiles
@@ -1296,12 +1323,12 @@ Copy-Item -LiteralPath $me3CompatBuilt -Destination $me3CompatPath -Force
 Test-QtInstallerVersion -ZipPath $script:qtRuntimeZip -ProductVersion $version
 $generalUninstallerStub = Join-Path $buildRoot 'unins000-general.exe'
 $eldenRingUninstallerStub = Join-Path $buildRoot 'unins000-eldenring.exe'
-Invoke-SetupCompile -OutputPath $generalUninstallerStub -Defines @('UNINSTALLER_STUB') -Resources @()
-Invoke-SetupCompile -OutputPath $eldenRingUninstallerStub -Defines @('UNINSTALLER_STUB', 'ELDENRING_ONLY_INSTALLER') -Resources @()
+New-SetupBundle -OutputPath $generalUninstallerStub -Defines @('UNINSTALLER_STUB') -Resources @()
+New-SetupBundle -OutputPath $eldenRingUninstallerStub -Defines @('UNINSTALLER_STUB', 'ELDENRING_ONLY_INSTALLER') -Resources @()
 Test-SetupVersionResource -Path $generalUninstallerStub -FileVersion $numericVersion -ProductVersion $version
-Test-EmbeddedResources -InstallerPath $generalUninstallerStub -ExpectedResources @('Mo2RevampedSetup.qt-runtime.zip')
+Test-EmbeddedResources -InstallerPath $generalUninstallerStub -ExpectedResources @('Mo2RevampedSetup.qt-runtime.zip', 'Mo2RevampedSetup.worker.exe', 'Mo2RevampedSetup.worker.sha256')
 Test-SetupVersionResource -Path $eldenRingUninstallerStub -FileVersion $numericVersion -ProductVersion $version
-Test-EmbeddedResources -InstallerPath $eldenRingUninstallerStub -ExpectedResources @('Mo2RevampedSetup.qt-runtime.zip')
+Test-EmbeddedResources -InstallerPath $eldenRingUninstallerStub -ExpectedResources @('Mo2RevampedSetup.qt-runtime.zip', 'Mo2RevampedSetup.worker.exe', 'Mo2RevampedSetup.worker.sha256')
 
 $fullStage = Join-Path $stageRoot 'complete'
 $isolatedStage = Join-Path $stageRoot 'eldenring-isolated'
@@ -1440,12 +1467,12 @@ $generalResources = @(
     "/resource:$erZip,Mo2RevampedSetup.eldenring-payload.zip",
     "/resource:$erManifest,Mo2RevampedSetup.eldenring-payload-manifest.json"
 )
-Invoke-SetupCompile -OutputPath $generalInstaller -Defines @() -Resources $generalResources
+New-SetupBundle -OutputPath $generalInstaller -Defines @() -Resources $generalResources
 Test-SetupVersionResource -Path $generalInstaller -FileVersion $numericVersion -ProductVersion $version
 Test-EmbeddedResources -InstallerPath $generalInstaller -ExpectedResources @(
     'Mo2RevampedSetup.payload.zip', 'Mo2RevampedSetup.payload-manifest.json',
     'Mo2RevampedSetup.eldenring-payload.zip', 'Mo2RevampedSetup.eldenring-payload-manifest.json',
-    'Mo2RevampedSetup.qt-runtime.zip'
+    'Mo2RevampedSetup.qt-runtime.zip', 'Mo2RevampedSetup.worker.exe', 'Mo2RevampedSetup.worker.sha256'
 )
 
 Copy-Item -LiteralPath (Join-Path $repoRoot 'CHANGELOG.md') -Destination $releaseRoot -Force

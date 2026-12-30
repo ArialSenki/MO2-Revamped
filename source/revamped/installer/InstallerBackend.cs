@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
@@ -18,6 +19,8 @@ namespace Mo2RevampedSetup
     internal static class InstallerBackend
     {
         private const string QtRuntimeResource = "Mo2RevampedSetup.qt-runtime.zip";
+        private const string WorkerResource = "Mo2RevampedSetup.worker.exe";
+        private const string WorkerHash = "Mo2RevampedSetup.worker.sha256";
 
         [DllImport("user32.dll")]
         private static extern bool AllowSetForegroundWindow(int processId);
@@ -197,36 +200,14 @@ namespace Mo2RevampedSetup
 #endif
                     // a relative --uninstall folder means one below where it was started
                     string fixedTarget = fixedTask ? FullPathFromStart(ResolveTarget(args, host)) : null;
-                    // an uninstaller inside the folder it removes runs from a
-                    // copy in this work folder: the window and the engine then
-                    // hold nothing in it, and the folder can go entirely. The
-                    // copy goes with the work folder when the window closes.
-                    // So does the protected copy Windows' entry runs, which the
-                    // uninstall removes with the entry.
-                    bool hostCopied = false;
-                    if (fixedTarget != null && (SetupEngine.IsPathWithinDirectory(host, fixedTarget) || SetupEngine.IsProtectedUninstaller(host)))
-                    {
-                        try
-                        {
-                            string copy = Path.Combine(extractionRoot, "MO2RevampedUninstall.exe");
-                            SetupEngine.Changing("write", copy);
-                            // Copy the same file we locked, into a new file in the
-                            // protected work folder. Keep the original open until
-                            // the replacement has its own inheritable handle.
-                            using (FileStream destination = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                                hostLock.CopyTo(destination);
-                            FileStream originalHostLock = hostLock;
-                            hostLock = LockHost(copy);
-                            originalHostLock.Dispose();
-                            host = copy;
-                            hostCopied = true;
-                        }
-                        catch (Exception copyError)
-                        {
-                            SetupDiagnostics.Error("Could not securely copy the uninstaller out of '" + fixedTarget + "'; the setup window will not start.", copyError);
-                            throw;
-                        }
-                    }
+                    // Resolve the target against the original location, but never
+                    // use that location as an executable for the elevated window.
+                    bool releaseParent = fixedTarget != null &&
+                        (SetupEngine.IsPathWithinDirectory(host, fixedTarget) || SetupEngine.IsProtectedUninstaller(host));
+                    host = Path.Combine(extractionRoot, fixedTask ? "MO2RevampedUninstall.exe" : "MO2RevampedWorker.exe");
+                    FileStream worker = StageWorker(host, !fixedTask);
+                    hostLock.Dispose();
+                    hostLock = worker;
 
                     List<string> arguments = new List<string>();
                     arguments.Add("--host");
@@ -277,7 +258,7 @@ namespace Mo2RevampedSetup
                     cleanupScheduled = ScheduleExtractionCleanup(extractionRoot, processId);
                     // waiting here would keep this uninstaller, inside the
                     // folder being removed, running until the window closes
-                    if (!cleanupScheduled && hostCopied)
+                    if (!cleanupScheduled && releaseParent)
                     {
                         cleanupScheduled = true;
                         SetupDiagnostics.Info("No cleanup helper started; the work folder '" + extractionRoot + "' is left for the next setup to remove.");
@@ -294,15 +275,8 @@ namespace Mo2RevampedSetup
             }
         }
 
-        // The window runs this file again, elevated and with no prompt, for
-        // every task (--backend, --inspect, --open-path). Windows lets a
-        // program of the user rename a running exe in Downloads and put
-        // another one in its place, so the file stays open while the window
-        // runs: no write or delete sharing, which also keeps its folder from
-        // being renamed. The handle is inheritable, so the window holds it
-        // after this process exits; the window makes it uninheritable at once
-        // (--host-lock), so the engines and helpers it starts don't hold it
-        // and the work folder can go when they end.
+        // The window inherits only the verified worker's handle and clears
+        // the inheritance flag before starting any children.
         private static FileStream LockHost(string path)
         {
             try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Inheritable); }
@@ -312,6 +286,68 @@ namespace Mo2RevampedSetup
                 throw;
             }
         }
+
+        private static void VerifyResource(Stream file, Stream digest)
+        {
+            if (digest == null) throw new InvalidDataException("Missing package checksum.");
+            using (StreamReader reader = new StreamReader(digest, Encoding.ASCII))
+            using (SHA256 hash = SHA256.Create())
+            {
+                string actual = BitConverter.ToString(hash.ComputeHash(file)).Replace("-", "");
+                if (!String.Equals(actual, reader.ReadToEnd(), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The embedded package does not match its checksum.");
+            }
+            file.Position = 0;
+        }
+
+        private static void WriteResource(string resource, string path)
+        {
+            SetupEngine.Changing("write", path);
+            using (Stream source = SetupEngine.PayloadResource(resource))
+            {
+                if (source == null) throw new InvalidDataException("Missing embedded package resource.");
+                using (FileStream output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    source.CopyTo(output);
+            }
+        }
+
+        private static FileStream StageWorker(string path, bool includePayload)
+        {
+            WriteResource(WorkerResource, path);
+            FileStream locked = LockHost(path);
+            try
+            {
+                VerifyResource(locked, SetupEngine.PayloadResource(WorkerHash));
+                if (includePayload)
+                {
+                    foreach (string file in new[] { "payload.zip", "eldenring-payload.zip" })
+                        WriteResource("Mo2RevampedSetup." + file, Path.Combine(Path.GetDirectoryName(path), file));
+                }
+                return locked;
+            }
+            catch { locked.Dispose(); throw; }
+        }
+
+#if SETUP_WORKER
+        // The two large archives are staged as data only. Their digests and
+        // manifests belong to this worker. Read only the verified open stream.
+        internal static Stream WorkerResourceStream(string name)
+        {
+            Assembly assembly = Assembly.GetExecutingAssembly();
+            if (name != "Mo2RevampedSetup.payload.zip" && name != "Mo2RevampedSetup.eldenring-payload.zip")
+                return assembly.GetManifestResourceStream(name);
+            Stream digest = assembly.GetManifestResourceStream(name + ".sha256");
+            if (digest == null) return null;
+            using (digest)
+            {
+                string leaf = name.Substring("Mo2RevampedSetup.".Length);
+                string path = Path.Combine(Path.GetDirectoryName(assembly.Location), leaf);
+                FileStream input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                try { VerifyResource(input, digest); return input; }
+                catch { input.Dispose(); throw; }
+            }
+        }
+#endif
 
         // Silent runs, without the window:
         //   setup.exe /S [/dir=<folder>] [/isolated] [/nodesktop] [/nostartmenu]
@@ -521,8 +557,6 @@ namespace Mo2RevampedSetup
                 {
                     string work = CreateWorkFolder();
                     string copy = Path.Combine(work, "MO2RevampedUninstall.exe");
-                    SetupEngine.Changing("write", copy);
-                    File.Copy(HostPath(), copy, true);
                     List<string> again = new List<string>();
                     again.Add("/S");
                     again.Add("/uninstall");
@@ -535,6 +569,7 @@ namespace Mo2RevampedSetup
                     ProcessStartInfo start = new ProcessStartInfo(copy, JoinArguments(again));
                     start.WorkingDirectory = work;
                     start.UseShellExecute = false;
+                    using (FileStream worker = StageWorker(copy, false))
                     using (Process process = StartProcess(start))
                     {
                         if (process == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo abrir la ventana del instalador."));

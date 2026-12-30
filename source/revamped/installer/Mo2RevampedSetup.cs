@@ -430,7 +430,11 @@ namespace Mo2RevampedSetup
         // the package list this setup carries (the uninstallers carry none)
         internal static Func<bool, PayloadManifest> PackageManifest = ReadManifest;
         // the files this setup carries (its package and package list), by resource name
+#if SETUP_WORKER
+        internal static Func<string, Stream> PayloadResource = InstallerBackend.WorkerResourceStream;
+#else
         internal static Func<string, Stream> PayloadResource = Assembly.GetExecutingAssembly().GetManifestResourceStream;
+#endif
         // Microsoft's Visual C++ runtime, installed when missing (see VcRuntime)
         internal delegate string RuntimeCheck(bool needX86, Action<string> report, out bool restartNeeded);
         internal static RuntimeCheck EnsureVcRuntime = VcRuntime.Ensure;

@@ -849,6 +849,7 @@ internal static partial class UninstallTest
         log.WriteLine("  [info] an uninstall of what isn't there: exit " + Silent("/S", "/uninstall", "/dir=" + P("silent", "nothing")));
         // run from inside the folder it removes: through a copy, whose exit code it gives back
         hostPathValue = unins;
+        ProvideWorker();
         startExit = 5;
         Expect(Silent("/S", "/uninstall", "/dir=" + folder, "/removeall", "/removeappdata", "/forceclose") == 5 && started.Count == 2 && Contains(started[0].Arguments, "/from-copy") && Contains(started[0].Arguments, "/parent-pid=" + Process.GetCurrentProcess().Id) &&
             Contains(started[0].Arguments, "/removeall") && Contains(started[0].Arguments, "/removeappdata") && Contains(started[0].Arguments, "/forceclose") && File.Exists(Path.Combine(folder, "ModOrganizer.exe")), "from inside the folder: a copy does it, nothing changed here");
@@ -893,6 +894,13 @@ internal static partial class UninstallTest
     }
 
     // ---- the Qt window: its runtime is unpacked, started, and its folder cleaned up
+    private static void ProvideWorker()
+    {
+        byte[] binary = new byte[] { 87, 111, 114, 107, 101, 114 };
+        resources["Mo2RevampedSetup.worker.exe"] = binary;
+        resources["Mo2RevampedSetup.worker.sha256"] = System.Text.Encoding.ASCII.GetBytes(HashOf(binary));
+    }
+
     private static void BkQt()
     {
         Type backend = SetupType("InstallerBackend");
@@ -910,6 +918,13 @@ internal static partial class UninstallTest
         Expect(error is FileNotFoundException && leftovers() == 0 && started.Count == 0, "a runtime without the window's program: said, the folder removed");
 
         resources["Mo2RevampedSetup.qt-runtime.zip"] = ZipOf("MO2RevampedSetupQt.exe", "x", "plugins\\a.txt", "y");
+        ProvideWorker();
+        resources["Mo2RevampedSetup.payload.zip"] = new byte[] { 4, 5, 6 };
+        resources["Mo2RevampedSetup.eldenring-payload.zip"] = new byte[] { 7, 8, 9 };
+        resources["Mo2RevampedSetup.worker.exe"][0] = 0;
+        error = ThrowsOn(backend, "TryLaunchQtInstaller", new object[] { none });
+        Expect(error is InvalidDataException && started.Count == 0 && leftovers() == 0, "a worker checksum mismatch prevents startup and leaves no files");
+        ProvideWorker();
         resources["Mo2RevampedSetup.icon.ico"] = new byte[] { 1, 2, 3 };
         Environment.SetEnvironmentVariable("QT_TEST_PLUGIN_PATH", "evil");
         Environment.SetEnvironmentVariable("qml_import_path", "evil");
@@ -921,7 +936,14 @@ internal static partial class UninstallTest
         ProcessStartInfo window = started[0];
         List<string> arguments = WindowsArguments(window.Arguments);
         Expect(window.FileName.EndsWith("MO2RevampedSetupQt.exe") && File.Exists(window.FileName) && File.Exists(Path.Combine(Path.GetDirectoryName(window.FileName), @"plugins\a.txt")) && !File.Exists(Path.Combine(Path.GetDirectoryName(window.FileName), "qt-runtime.zip")), "the runtime is unpacked, its archive removed");
-        Expect(arguments.Contains("--host") && arguments[arguments.IndexOf("--host") + 1] == host && arguments.Contains("--language") && arguments.Contains("--icon") && arguments.Contains("--host-lock") && !arguments.Contains("--fixed-mode"), "it is told the setup, the language, the icon and the handle that holds the setup");
+        string worker = arguments[arguments.IndexOf("--host") + 1];
+        string workFolder = Path.GetDirectoryName(window.FileName);
+        Expect(PathsEqual(worker, Path.Combine(workFolder, "MO2RevampedWorker.exe")) && !PathsEqual(worker, host) &&
+            File.ReadAllBytes(worker).SequenceEqual(resources["Mo2RevampedSetup.worker.exe"]) && arguments.Contains("--language") &&
+            arguments.Contains("--icon") && arguments.Contains("--host-lock") && !arguments.Contains("--fixed-mode"),
+            "the Qt host is the embedded worker held in the private work folder");
+        foreach (string zip in new[] { "payload.zip", "eldenring-payload.zip" })
+            Expect(File.ReadAllBytes(Path.Combine(workFolder, zip)).SequenceEqual(resources["Mo2RevampedSetup." + zip]), "staged data matches " + zip);
         Expect(File.ReadAllBytes(arguments[arguments.IndexOf("--icon") + 1]).SequenceEqual(new byte[] { 1, 2, 3 }), "the icon is the embedded one");
         Expect(!window.EnvironmentVariables.ContainsKey("QT_TEST_PLUGIN_PATH") && !window.EnvironmentVariables.ContainsKey("qml_import_path") && window.EnvironmentVariables.ContainsKey("MY_OTHER_VARIABLE"), "no Qt or QML setting of the user's environment");
         Expect(started.Count == 2 && started[1].FileName.EndsWith("powershell.exe") && leftovers() == 1, "a helper deletes the folder when the window closes");
@@ -965,7 +987,8 @@ internal static partial class UninstallTest
         string copied = arguments[arguments.IndexOf("--host") + 1];
         Expect(copied.EndsWith("MO2RevampedUninstall.exe") && !PathsEqual(copied, unins) && File.Exists(copied) && arguments.Contains("--host-lock") &&
             arguments[arguments.IndexOf("--fixed-mode") + 1] == "uninstall" && PathsEqual(arguments[arguments.IndexOf("--target") + 1], target), "from a copy in the work folder, for the folder named (relative to where it was started)");
-        Expect(File.ReadAllBytes(copied).SequenceEqual(File.ReadAllBytes(unins)), "the work copy is the original uninstaller");
+        Expect(File.ReadAllBytes(copied).SequenceEqual(resources["Mo2RevampedSetup.worker.exe"]) &&
+            !File.Exists(Path.Combine(Path.GetDirectoryName(copied), "payload.zip")), "uninstall uses the embedded worker without staging the payload");
         started.Clear();
         Expect((bool)CallOn(backend, "TryLaunchQtInstaller", new object[] { new[] { "--restore", target } }) && WindowsArguments(started[0].Arguments).Contains("restore"), "--restore: the window in restore mode");
         started.Clear();
@@ -1008,6 +1031,7 @@ internal static partial class UninstallTest
         string copy = (string)Call("ProtectedUninstallerPath", target);
         File.Copy(Process.GetCurrentProcess().MainModule.FileName, copy, true);
         hostPathValue = copy;
+        ProvideWorker();
         resources["Mo2RevampedSetup.qt-runtime.zip"] = ZipOf("MO2RevampedSetupQt.exe", "x");
         Expect((bool)CallOn(backend, "TryLaunchQtInstaller", new object[] { new[] { "--uninstall", target } }), "the protected uninstaller opens the window");
         List<string> arguments = WindowsArguments(started[0].Arguments);
