@@ -30,6 +30,25 @@ def module_files() -> list[Path]:
 
 
 class ThirdPartyGames(unittest.TestCase):
+    def test_category_domains(self) -> None:
+        # Existing instances and download metadata keep the short name.
+        # A category refresh must address the same game as the bundled list.
+        for module, short, domain in (
+            ("assettocorsa", "ac", "assettocorsa"),
+            ("f123", "F1 23", "f123"),
+            ("msfs2020", "msfs2020", "microsoftflightsimulator"),
+            ("trainsimulator", "railworks", "trainsimulatorclassic"),
+            ("valkyriachronicles", "vc1", "valkyriachronicles"),
+            ("xplane11", "xp11", "xplane11"),
+            ("zeusandposeidon", "zeusandposeidon", "zeusmasterofolympus"),
+        ):
+            with self.subTest(game=module):
+                classes = game_classes(load(GAMES / f"game_{module}.py"))
+                self.assertEqual(len(classes), 1)
+                game = classes[0]()
+                self.assertEqual(game.gameShortName(), short)
+                self.assertEqual(game.gameNexusName(), domain)
+
     def test_every_game(self) -> None:
         load(GAMES / "game_subnautica.py")  # game_subnautica-below-zero imports it
         for path in module_files():

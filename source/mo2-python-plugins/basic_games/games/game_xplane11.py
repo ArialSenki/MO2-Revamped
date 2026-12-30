@@ -8,6 +8,7 @@ class XP11Game(BasicGame):
 
     GameName = "X-Plane 11"
     GameShortName = "xp11"
+    GameNexusName = "xplane11"
     GameBinary = r"X-Plane.exe"
     GameDataPath = r""
     GameSupportURL = (

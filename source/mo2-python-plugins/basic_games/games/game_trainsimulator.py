@@ -11,6 +11,7 @@ class RailworksGame(BasicGame):
 
     GameName = "Train Simulator"
     GameShortName = "railworks"
+    GameNexusName = "trainsimulatorclassic"
     GameBinary = "RailWorks.exe"
     GameDataPath = ""
     GameSteamId = "24010"

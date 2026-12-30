@@ -8,6 +8,7 @@ class ValkyriaChroniclesGame(BasicGame):
 
     GameName = "Valkyria Chronicles"
     GameShortName = "vc1"
+    GameNexusName = "valkyriachronicles"
     GameBinary = "Valkyria.exe"
     GameLauncher = "Launcher.exe"
     GameDataPath = "%GAME_PATH%"

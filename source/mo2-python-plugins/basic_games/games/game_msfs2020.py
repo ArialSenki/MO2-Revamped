@@ -13,6 +13,7 @@ class MSFS2020Game(BasicGame):
 
     GameName = "Microsoft Flight Simulator 2020"
     GameShortName = "msfs2020"
+    GameNexusName = "microsoftflightsimulator"
     GameBinary = r"FlightSimulator.exe"
     GameSteamId = [1250410]
     GameSupportURL = (

@@ -51,7 +51,8 @@ class ZeusAndPoseidonGame(BasicGame):
     Version = "1.0.0a"
 
     GameName = "Zeus and Poseidon"
-    GameShortName = "zeusandposeidon"  # No Nexus support
+    GameShortName = "zeusandposeidon"
+    GameNexusName = "zeusmasterofolympus"
     GameSteamId = 566050
     GameGogId = 1207659039
     GameBinary = "Zeus.exe"

@@ -918,6 +918,8 @@ void nexusServers()
   CHECK(find("Nexus CDN") && find("Nexus CDN")->preferred() == 1);
 }
 
+#include "oldcategories_fixture.h"
+
 void autoNexusCategories()
 {
   auto& nexus   = NexusInterface::instance();
@@ -956,6 +958,39 @@ void autoNexusCategories()
     CHECK(!QFileInfo::exists(local) && !QFileInfo::exists(links));
   }
   reset();
+  // The automatic save that retires the old template must not cancel the
+  // first refresh, even if the account validates after the window opens.
+  for (const bool connected : {true, false}) {
+    World w(connected ? "migrate-connected" : "migrate-then-connect");
+    kit::write(local, oldTemplate);
+    kit::write(links, "-1|Bug Fixes|95\n-1|User Interface|42\n");
+    factory.loadCategories(game);
+    nexus.access.isValidated = connected;
+    nexusMod(w, "Migrated", "SkyrimSE", 42161, "nexusCategory=95\ncategory=0\n");
+    nexusMod(w, "Previous", "SkyrimSE", 7, "nexusCategory=95\ncategory=\"17,\"\n");
+    readMods(w);
+    MainWindow& win = w.open();
+    QSignalSpy saved(&factory, &CategoryFactory::categoriesSaved);
+    win.show();
+    waitFor([&] { return saved.count() == 1; });
+    CHECK(saved.count() == 1 && factory.getCategoryID("Bug Fixes") == 24);
+    CHECK(mod("Migrated")->primaryCategory() == 24);
+    CHECK(mod("Previous")->primaryCategory() == 17);
+    CHECK(mw::count("nexus game info ") == int(connected));
+    nexus.access.isValidated = true;
+    emit nexus.access.credentialsReceived(APIUserAccount());
+    emit nexus.access.credentialsReceived(APIUserAccount());
+    QTest::qWait(50);
+    CHECK(mw::count("nexus game info ") == 1);
+    if (mw::count("nexus game info ") == 1) {
+      gameInfoAnswer(win, game, {category("New since snapshot", 137)},
+                     nexus.nextRequest - 1);
+      CHECK(factory.getCategoryID("New since snapshot") == 137 && saved.count() == 2);
+      CHECK(factory.getCategoryID(factory.resolveNexusID(95)) == 24);
+      CHECK(mod("Previous")->primaryCategory() == 17);
+    }
+    reset();
+  }
   // An explicit empty list makes this independent of bundled game data.
   kit::write(local, "");
   nexus.access.isValidated = true;

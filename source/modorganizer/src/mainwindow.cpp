@@ -184,6 +184,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QResizeEvent>
 #include <QRectF>
 #include <QScopedPointer>
+#include <QScopedValueRollback>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSize>
@@ -6012,8 +6013,14 @@ void MainWindow::applyCachedNexusCategories()
   if (m_MetaSave.isRunning()) {
     m_MetaSave.waitForFinished();
   }
-  if (m_CategoryFactory.migrateBundledCategories(usedCategoryIDs())) {
-    ui->modList->refreshFilters();
+  {
+    // Migration saves the local files and emits categoriesSaved() synchronously.
+    // Keep its UI updates, but leave the first or pending Nexus refresh intact.
+    const QScopedValueRollback<bool> attempted(m_categorySyncAttempted);
+    const QScopedValueRollback<int> request(m_categoryImportRequest);
+    if (m_CategoryFactory.migrateBundledCategories(usedCategoryIDs())) {
+      ui->modList->refreshFilters();
+    }
   }
   const auto count = ModInfo::getNumMods();
   for (unsigned int index = 0; index < count; ++index) {

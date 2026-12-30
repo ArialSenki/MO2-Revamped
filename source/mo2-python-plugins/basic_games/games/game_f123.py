@@ -8,6 +8,7 @@ class F123Game(BasicGame):
 
     GameName = "F1 23"
     GameShortName = "F1 23"
+    GameNexusName = "f123"
     GameSteamId = 2108330
     GameBinary = "F1_23.exe"
     GameDataPath = ""

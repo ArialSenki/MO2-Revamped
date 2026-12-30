@@ -301,7 +301,8 @@ private:
     QHash<QString, int> counts;
   };
 
-  bool hasLegacyTemplate() const;
+  // Zero for a custom list. The last stock row has several historical IDs.
+  int legacyTemplateLastID() const;
 
   // Only copy/swap the catalogue, never the object's signal connections or
   // the protection against overwriting a file that could not be read.
@@ -312,7 +313,7 @@ private:
   void mergeNexusCategories(const std::vector<NexusCategory>& candidates,
                             bool matchNames, bool createMissing,
                             const std::set<int>* inUse = nullptr, bool automatic = false);
-  void retireUnusedDefaults(const std::set<int>& inUse);
+  void retireUnusedDefaults(const std::set<int>& inUse, int lastID);
   bool sameCatalog(const CategoryFactory& other) const;
 
   int nextCategoryID(int start = 1) const;

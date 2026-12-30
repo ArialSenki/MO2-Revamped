@@ -8,6 +8,7 @@ class AssettoCorsaGame(BasicGame):
 
     GameName = "Assetto Corsa"
     GameShortName = "ac"
+    GameNexusName = "assettocorsa"
     GameBinary = r"AssettoCorsa.exe"
     GameDataPath = r""
     GameSteamId = 244210

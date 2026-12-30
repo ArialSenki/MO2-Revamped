@@ -662,27 +662,27 @@ bool CategoryFactory::sameCatalog(const CategoryFactory& other) const
 
 namespace
 {
-bool legacyID(int id)
+bool fixedLegacyID(int id)
 {
-  return id > 0 && id <= 59 && id != 56 && id != 57;
+  return (id > 0 && id <= 55) || id == 58;
 }
 }  // namespace
 
-bool CategoryFactory::hasLegacyTemplate() const
+int CategoryFactory::legacyTemplateLastID() const
 {
   // Only the fingerprint of the original rows remains in the application.
   // Never identify a template from a few matching names in a custom list.
   if (m_Categories.size() < 58) {
-    return false;
+    return 0;
   }
   QByteArray rows;
-  for (int id = 1; id <= 59; ++id) {
-    if (!legacyID(id)) {
+  for (int id = 1; id <= 58; ++id) {
+    if (!fixedLegacyID(id)) {
       continue;
     }
     const auto index = m_IDMap.find(id);
     if (index == m_IDMap.end()) {
-      return false;
+      return 0;
     }
     const auto& row = m_Categories[index->second];
     auto name = row.name();
@@ -694,19 +694,35 @@ bool CategoryFactory::hasLegacyTemplate() const
     rows += QByteArray::number(id) + '|' + name.toUtf8() + '|' +
             QByteArray::number(row.parentID()) + '\n';
   }
-  return QCryptographicHash::hash(rows, QCryptographicHash::Sha256).toHex() ==
-         "926c653d952b4e963eba99b23e161f59adffb881460235c33eace9fe7d58a2f9";
+
+  // Older releases stored two rows with ID 39. The duplicate repair on
+  // load may have used free ID 56 or 57 instead of Revamped's later 59.
+  // Normalise only for comparison and keep the actual IDs of user rows.
+  for (int id : {59, 56, 57}) {
+    const auto index = m_IDMap.find(id);
+    if (index == m_IDMap.end()) {
+      continue;
+    }
+    const auto& row = m_Categories[index->second];
+    const auto all  = rows + "59|" + row.name().toUtf8() + '|' +
+                      QByteArray::number(row.parentID()) + '\n';
+    if (QCryptographicHash::hash(all, QCryptographicHash::Sha256).toHex() ==
+        "926c653d952b4e963eba99b23e161f59adffb881460235c33eace9fe7d58a2f9") {
+      return id;
+    }
+  }
+  return 0;
 }
 
 bool CategoryFactory::migrateBundledCategories(const std::set<int>& inUse)
 {
-  if (!categoriesReadable() || !hasLegacyTemplate()) {
+  if (!categoriesReadable() || legacyTemplateLastID() == 0) {
     return false;
   }
   return syncNexusCategories(bundledCategories(m_BundledGame), inUse, true);
 }
 
-void CategoryFactory::retireUnusedDefaults(const std::set<int>& inUse)
+void CategoryFactory::retireUnusedDefaults(const std::set<int>& inUse, int lastID)
 {
   auto keep = inUse;
   keep.insert(0);
@@ -716,7 +732,7 @@ void CategoryFactory::retireUnusedDefaults(const std::set<int>& inUse)
     }
   }
   for (const auto& row : m_Categories) {
-    if (!legacyID(row.ID())) {
+    if (!fixedLegacyID(row.ID()) && row.ID() != lastID) {
       keep.insert(row.ID());
     }
   }
@@ -748,10 +764,10 @@ bool CategoryFactory::syncNexusCategories(const std::vector<NexusCategory>& inco
   // Additions precede retirement so an old ID can never be reused in this pass.
   // Old versions wrote -1 for every unmatched name on a stock template.
   // On a customised list it can instead mean a deliberate unlink.
-  const bool legacy = hasLegacyTemplate();
-  pending.mergeNexusCategories(candidates, true, true, &inUse, automatic && !legacy);
-  if (legacy) {
-    pending.retireUnusedDefaults(inUse);
+  const int lastID = legacyTemplateLastID();
+  pending.mergeNexusCategories(candidates, true, true, &inUse, automatic && lastID == 0);
+  if (lastID != 0) {
+    pending.retireUnusedDefaults(inUse, lastID);
   }
   pending.setParents();
   if (automatic && sameCatalog(pending)) {
