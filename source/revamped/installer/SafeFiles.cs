@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -159,6 +160,11 @@ namespace Mo2RevampedSetup
 
         internal static FileStream OpenInput(string path)
         {
+            return OpenInputFile(path, false);
+        }
+
+        private static FileStream OpenInputFile(string path, bool staging)
+        {
             if (!Active)
             {
                 if (!WineHost.NativeWine) throw new InvalidOperationException("Windows could not verify file handles.");
@@ -173,10 +179,115 @@ namespace Mo2RevampedSetup
                 try
                 {
                     uint[] tag = AttributeTag(handle);
-                    if (tag == null || IsLink(tag) || Links(handle) != 1) throw Refused(full, full);
+                    if (tag == null || IsLink(tag) || (staging && (tag[0] & ReparsePointAttribute) != 0) || Links(handle) != 1)
+                        throw Refused(full, full);
                     return new FileStream(handle, FileAccess.Read);
                 }
                 catch { handle.Dispose(); throw; }
+            }
+        }
+
+        // Keep the names of the setup's working directories stable while a
+        // consumer uses paths (CreateProcess, Qt's loader or WinVerifyTrust).
+        // Each component is opened from its parent without delete sharing.
+        // A security descriptor is applied only on creation, never to an
+        // existing folder whose earlier handles we cannot revoke.
+        internal sealed class Staging : IDisposable
+        {
+            private readonly Dictionary<string, SafeFileHandle> folders =
+                new Dictionary<string, SafeFileHandle>(StringComparer.OrdinalIgnoreCase);
+            private readonly List<FileStream> files = new List<FileStream>();
+
+            internal void HoldFolder(string path, DirectorySecurity security = null, bool createNew = false, bool createMissing = false)
+            {
+                if (WineHost.NativeWine) return;
+                if (!Active) throw new IOException("Windows could not verify the setup's working folders.");
+                string full = Normalize(path);
+                string anchor = Path.GetPathRoot(full);
+                SafeFileHandle current;
+                if (!folders.TryGetValue(anchor, out current))
+                {
+                    current = OpenAnchor(anchor);
+                    folders.Add(anchor, current);
+                }
+                string walked = anchor;
+                foreach (string name in Below(anchor, full))
+                {
+                    walked = Path.Combine(walked, name);
+                    bool last = Same(walked, full);
+                    if (folders.TryGetValue(walked, out current))
+                    {
+                        if (last && createNew) throw new IOException(full + " already exists");
+                        continue;
+                    }
+                    SafeFileHandle parent = folders[ParentOf(walked)];
+                    byte[] descriptor = last && security != null ? security.GetSecurityDescriptorBinaryForm() : null;
+                    uint disposition = last && createNew ? FileCreate : (createMissing || descriptor != null) ? FileOpenIf : FileOpen;
+                    Check(Open(parent, name, ReadAttributes | ListDirectory | Synchronize, 3 /* share read/write */, disposition,
+                        DirectoryFile | OpenReparsePoint | SynchronousIo, out current, descriptor), walked, true, current);
+                    folders.Add(walked, current);
+                    uint[] tag = AttributeTag(current);
+                    if (tag == null || (tag[0] & ReparsePointAttribute) != 0) throw new LinkRefusedException(walked + " is a link");
+                }
+            }
+
+            internal FileStream HoldFile(string path)
+            {
+                HoldFolder(Path.GetDirectoryName(path));
+                FileStream file = OpenInputFile(path, true);
+                files.Add(file);
+                if (InstallerBackend.IsElevated() && SetupEngine.ChangeableByOthers(path) != null)
+                    throw new UnauthorizedAccessException(path);
+                return file;
+            }
+
+            // Create a unique log once. Later writes may open that name only
+            // as a regular single-link file in the pinned directory.
+            internal FileStream OpenLog(string path, bool create)
+            {
+                if (WineHost.NativeWine)
+                    return new FileStream(path, create ? FileMode.CreateNew : FileMode.Append, FileAccess.Write, FileShare.Read);
+                string full = Normalize(path);
+                SafeFileHandle handle;
+                Check(Open(folders[ParentOf(full)], LeafOf(full), GenericWrite | ReadAttributes | Synchronize, 1,
+                    create ? FileCreate : FileOpen, NonDirectoryFile | OpenReparsePoint | SynchronousIo, out handle,
+                    create && InstallerBackend.IsElevated() ? SetupEngine.ProtectedFileSecurity(true) : null),
+                    full, false, handle);
+                try
+                {
+                    uint[] tag = AttributeTag(handle);
+                    if (tag == null || (tag[0] & ReparsePointAttribute) != 0 || Links(handle) != 1)
+                        throw new IOException("Windows could not verify the setup log.");
+                    return new FileStream(handle, FileAccess.Write);
+                }
+                catch { handle.Dispose(); throw; }
+            }
+
+            // Qt accepts one --host-lock per handle and clears inheritance
+            // before starting any children. The window owns the inherited
+            // copies until exit, even when its launcher has to exit first.
+            internal void InheritInWindow(List<string> arguments, FileStream worker)
+            {
+                PassHandle(worker.SafeFileHandle, arguments);
+                foreach (KeyValuePair<string, SafeFileHandle> folder in folders)
+                    if (!Same(folder.Key, Path.GetPathRoot(folder.Key))) PassHandle(folder.Value, arguments);
+                foreach (FileStream file in files)
+                    if (file != worker) PassHandle(file.SafeFileHandle, arguments);
+            }
+
+            private static void PassHandle(SafeFileHandle handle, List<string> arguments)
+            {
+                if (!SetHandleInformation(handle, 1, 1)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                arguments.Add("--host-lock");
+                arguments.Add(handle.DangerousGetHandle().ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            public void Dispose()
+            {
+                foreach (FileStream file in files) file.Dispose();
+                files.Clear();
+                foreach (SafeFileHandle folder in folders.Values) folder.Dispose();
+                folders.Clear();
             }
         }
 
@@ -240,8 +351,21 @@ namespace Mo2RevampedSetup
             }
         }
 
+        internal static FileStream CreateStagedFile(string path)
+        {
+            SetupEngine.Changing("write", path);
+            if (WineHost.NativeWine) return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            if (!Active) throw new IOException("Windows could not verify the setup's working files.");
+            return CreateFile(path, true, InstallerBackend.IsElevated() ? SetupEngine.ProtectedFileSecurity(false) : null);
+        }
+
         // a file to write, empty: createNew refuses one that is there
         internal static FileStream Create(string path, bool createNew)
+        {
+            return CreateFile(path, createNew, null);
+        }
+
+        private static FileStream CreateFile(string path, bool createNew, byte[] descriptor)
         {
             string full = Normalize(path);
             using (SafeFileHandle parent = OpenFolder(ParentOf(full), full))
@@ -251,7 +375,7 @@ namespace Mo2RevampedSetup
                 {
                     SafeFileHandle handle;
                     int status = Open(parent, LeafOf(full), GenericWrite | ReadAttributes | WriteAttributes | Delete | Synchronize, 0,
-                        createNew || attempt > 0 ? FileCreate : FileOpenIf, NonDirectoryFile | OpenReparsePoint | SynchronousIo, out handle);
+                        createNew || attempt > 0 ? FileCreate : FileOpenIf, NonDirectoryFile | OpenReparsePoint | SynchronousIo, out handle, descriptor);
                     Check(status, full, false, handle);
                     uint[] tag = AttributeTag(handle);
                     bool link = tag == null || IsLink(tag);
@@ -593,16 +717,23 @@ namespace Mo2RevampedSetup
             return length > 0 && length < text.Capacity ? text.ToString(0, length) : null;
         }
 
-        private static int Open(SafeFileHandle root, string name, uint access, uint share, uint disposition, uint options, out SafeFileHandle handle)
+        private static int Open(SafeFileHandle root, string name, uint access, uint share, uint disposition, uint options,
+            out SafeFileHandle handle, byte[] descriptor = null)
         {
             IntPtr text = Marshal.StringToHGlobalUni(name);
             IntPtr unicode = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(UnicodeString)));
             bool added = false;
+            GCHandle security = new GCHandle();
             try
             {
                 UnicodeString value = new UnicodeString { Length = (ushort)(name.Length * 2), MaximumLength = (ushort)(name.Length * 2 + 2), Buffer = text };
                 Marshal.StructureToPtr(value, unicode, false);
                 ObjectAttributes attributes = new ObjectAttributes { Length = Marshal.SizeOf(typeof(ObjectAttributes)), ObjectName = unicode, Attributes = 0x40 /* OBJ_CASE_INSENSITIVE */ };
+                if (descriptor != null)
+                {
+                    security = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+                    attributes.SecurityDescriptor = security.AddrOfPinnedObject();
+                }
                 if (root != null)
                 {
                     root.DangerousAddRef(ref added);
@@ -613,6 +744,7 @@ namespace Mo2RevampedSetup
             }
             finally
             {
+                if (security.IsAllocated) security.Free();
                 if (added) root.DangerousRelease();
                 Marshal.FreeHGlobal(unicode);
                 Marshal.FreeHGlobal(text);
@@ -722,6 +854,9 @@ namespace Mo2RevampedSetup
 
         [DllImport("ntdll.dll")]
         private static extern int RtlNtStatusToDosError(int status);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetHandleInformation(SafeFileHandle file, uint mask, uint flags);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, IntPtr buffer, int size);

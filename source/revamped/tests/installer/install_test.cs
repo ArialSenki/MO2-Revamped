@@ -134,6 +134,24 @@ internal static partial class UninstallTest
             return entry == null ? null : (string)entry.GetValue(name);
     }
 
+    private static void UserOwnedFolder(string folder)
+    {
+        if (!Inside(folder)) Abort("user-owned fixture outside the test folder");
+        Directory.CreateDirectory(folder);
+        // An elevated process may otherwise create the fixture with the
+        // Administrators group as owner and a different writable SID.
+        DirectorySecurity security = Directory.GetAccessControl(folder);
+        SecurityIdentifier user = WindowsIdentity.GetCurrent().User;
+        if (user.Equals(security.GetOwner(typeof(SecurityIdentifier)))) return;
+        security.SetOwner(user);
+        Directory.SetAccessControl(folder, security);
+    }
+
+    private static string OwnerAndAccess(string folder)
+    {
+        return Directory.GetAccessControl(folder).GetSecurityDescriptorSddlForm(AccessControlSections.Access | AccessControlSections.Owner);
+    }
+
     private static void ProtectedUninstaller()
     {
         string programFiles = FolderFor(Environment.SpecialFolder.ProgramFiles);
@@ -145,24 +163,23 @@ internal static partial class UninstallTest
         // what is checked: owner and permissions, links, Program Files itself
         Expect(others(programFiles) == null, "Program Files as Windows has it: only administrators may change it");
         string open = P("pu", "open");
-        Directory.CreateDirectory(open);
-        // An elevated process may otherwise create this fixture with the
-        // Administrators group as owner and a different writable SID.
-        DirectorySecurity userFolder = Directory.GetAccessControl(open);
-        if (userFolder.GetOwner(typeof(SecurityIdentifier)).Value != me)
-        {
-            userFolder.SetOwner(WindowsIdentity.GetCurrent().User);
-            Directory.SetAccessControl(open, userFolder);
-        }
+        UserOwnedFolder(open);
         Expect(Contains(others(open), me), "a folder of the user's: the user may change it: " + others(open));
         Expect(Contains(prepare(Path.Combine(open, "x")), "is not in"), "a folder outside Program Files: refused");
         string made = Path.Combine(uninstallers, "check");
-        Expect(prepare(made) == null && Directory.Exists(made) && others(made) == null && others(uninstallers) == null && others(Path.GetDirectoryName(uninstallers)) == null,
+        Expect(prepare(made) == null && Directory.Exists(made) && Limited(made) && others(made) == null && others(uninstallers) == null && others(Path.GetDirectoryName(uninstallers)) == null,
             "made below Program Files, every folder on the way only for administrators");
+        string original = OwnerAndAccess(made);
+        Expect(prepare(made) == null && OwnerAndAccess(made) == original, "a protected folder can be reused as it is");
         DirectorySecurity loose = Directory.GetAccessControl(made);
         loose.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User, FileSystemRights.Modify, AccessControlType.Allow));
         Directory.SetAccessControl(made, loose);
-        Expect(Contains(others(made), me) && prepare(made) == null && others(made) == null, "one of the setup's folders others could change: limited again");
+        string changed = OwnerAndAccess(made);
+        Expect(Contains(others(made), me) && Contains(prepare(made), me) && OwnerAndAccess(made) == changed,
+            "an existing writable folder is refused without replacing its permissions");
+        string below = Path.Combine(made, "child");
+        Expect(Contains(prepare(below), me) && !Directory.Exists(below) && OwnerAndAccess(made) == changed,
+            "no folder created below an untrusted parent");
         Directory.Delete(made);
         string linked = Path.Combine(uninstallers, "linked");
         Directory.CreateDirectory(P("pu", "elsewhere"));

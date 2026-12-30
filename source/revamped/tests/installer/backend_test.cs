@@ -25,6 +25,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 internal static partial class UninstallTest
 {
@@ -147,6 +148,7 @@ internal static partial class UninstallTest
             BkRun("command line", BkCommandLine);
             BkRun("backend", BkBackend);
             BkRun("silent", BkSilent);
+            BkRun("protected staging", BkProtectedStaging);
             BkRun("qt window", BkQt);
             BkRun("protected uninstaller", BkProtectedUninstaller);
             BkRun("visual c++", BkVcRuntime);
@@ -261,7 +263,30 @@ internal static partial class UninstallTest
         elevated = true;
         CallOn(diag, "Initialize", new object[] { new string[0] });
         string elevatedLog = (string)Prop(diag, "CurrentPath");
-        Expect(elevatedLog.StartsWith(P("sys", "ProgramFiles", "MO2 Revamped Setup", "Installer Logs") + "\\", StringComparison.OrdinalIgnoreCase) && File.Exists(elevatedLog), "an elevated run logs below Program Files");
+        string protectedLogs = P("sys", "ProgramFiles", "MO2 Revamped Setup", "Installer Logs");
+        Expect(elevatedLog.StartsWith(protectedLogs + "\\", StringComparison.OrdinalIgnoreCase) && Contains(Text(elevatedLog), "Installer session started") &&
+            Call("ChangeableByOthers", protectedLogs) == null && Call("ChangeableByOthers", Path.GetDirectoryName(protectedLogs)) == null,
+            "an elevated run logs only in the protected folder below Program Files");
+        DirectorySecurity writable = Directory.GetAccessControl(protectedLogs);
+        string savedRules = writable.GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+        try
+        {
+            writable.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User, FileSystemRights.Modify, AccessControlType.Allow));
+            Directory.SetAccessControl(protectedLogs, writable);
+            string rules = OwnerAndAccess(protectedLogs);
+            for (int i = 0; i < 12; i++) Write(Path.Combine(protectedLogs, "setup-keep" + i + ".log"), "keep");
+            string[] before = Directory.GetFiles(protectedLogs).OrderBy(f => f).Select(Hash).ToArray();
+            CallOn(diag, "Initialize", new object[] { new string[0] });
+            CallOn(diag, "Info", "must not append to the previous log");
+            Expect((string)Prop(diag, "CurrentPath") == "" && OwnerAndAccess(protectedLogs) == rules &&
+                before.SequenceEqual(Directory.GetFiles(protectedLogs).OrderBy(f => f).Select(Hash)),
+                "an untrusted log directory is neither repaired, written to nor pruned");
+        }
+        finally
+        {
+            writable.SetSecurityDescriptorSddlForm(savedRules, AccessControlSections.Access);
+            Directory.SetAccessControl(protectedLogs, writable);
+        }
         elevated = false;
 
         // the log folder is a link: nothing is written through it
@@ -344,20 +369,29 @@ internal static partial class UninstallTest
         Expect((string)CallOn(backend, "LogFolder") == Path.Combine(programFiles, "Installer Logs"), "an elevated run: the logs below Program Files");
         Directory.CreateDirectory(Path.Combine(programFiles, "Installer Logs"));
         string stale = Path.Combine(programFiles, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(stale);
+        SecureLikeProgramFiles(stale);
         Directory.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddDays(-3));
         Directory.SetLastWriteTimeUtc(Path.Combine(programFiles, "Installer Logs"), DateTime.UtcNow.AddDays(-3));
+        string untrusted = Path.Combine(programFiles, Guid.NewGuid().ToString("N"));
+        UserOwnedFolder(untrusted);
+        string untrustedFile = Write(Path.Combine(untrusted, "keep.txt"), "keep");
+        string priorRules = OwnerAndAccess(untrusted);
+        Directory.SetLastWriteTimeUtc(untrusted, DateTime.UtcNow.AddDays(-3));
         string heldStale = Path.Combine(programFiles, Guid.NewGuid().ToString("N"));
+        SecureLikeProgramFiles(heldStale);
         Write(Path.Combine(heldStale, "x.txt"), "x");
         Directory.SetLastWriteTimeUtc(heldStale, DateTime.UtcNow.AddDays(-3));
         string roStale = Path.Combine(programFiles, Guid.NewGuid().ToString("N"));
+        SecureLikeProgramFiles(roStale);
         Write(Path.Combine(roStale, "x.txt"), "x");
         File.SetAttributes(Path.Combine(roStale, "x.txt"), FileAttributes.ReadOnly);
         Directory.SetLastWriteTimeUtc(roStale, DateTime.UtcNow.AddDays(-3));
         string secured;
         using (Lock(Path.Combine(heldStale, "x.txt"))) secured = (string)CallOn(backend, "CreateWorkFolder");
         File.SetAttributes(Path.Combine(roStale, "x.txt"), FileAttributes.Normal);
-        Expect(Directory.Exists(secured) && Directory.GetParent(secured).FullName == programFiles, "an elevated work folder below Program Files");
+        Expect(Directory.Exists(secured) && Directory.GetParent(secured).FullName == programFiles && Limited(secured) &&
+            Call("ChangeableByOthers", secured) == null, "an elevated work folder is created protected below Program Files");
+        Expect(Text(untrustedFile) == "keep" && OwnerAndAccess(untrusted) == priorRules, "an old user-owned work folder is left intact");
         Expect(!Directory.Exists(stale) && Directory.Exists(Path.Combine(programFiles, "Installer Logs")) && Directory.Exists(heldStale), "an old one goes (not the logs, not one that is held)");
         DirectorySecurity security = Directory.GetAccessControl(secured);
         List<string> accounts = security.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Select(r => r.IdentityReference.Value).OrderBy(x => x).ToList();
@@ -891,6 +925,119 @@ internal static partial class UninstallTest
         Expect(Silent("/S", "/dir=" + P("silent", "locked")) == 1, "a folder that can't be made: 1");
         Call("HoldUninstaller", null, 0);
         version.SetValue(null, null);
+    }
+
+    // These checks use only the test's own files. The elevated branch receives
+    // a user-owned stand-in for Program Files, even on an administrator run.
+    private static void BkProtectedStaging()
+    {
+        SetWine(false);
+        Type backend = SetupType("InstallerBackend"), diag = SetupType("SetupDiagnostics");
+        FieldInfo current = StaticField(diag, "CurrentLog");
+        object previous = current.GetValue(null);
+        string programFiles = P("stage", "ProgramFiles");
+        UserOwnedFolder(programFiles);
+        string rules = OwnerAndAccess(programFiles);
+        string requested = Path.Combine(programFiles, "MO2 Revamped Setup");
+        try
+        {
+            CallOn(diag, "Initialize", new object[] { new string[0] });
+            string priorLog = (string)Prop(diag, "CurrentPath");
+            string priorText = Text(priorLog);
+            folderOverride[Environment.SpecialFolder.ProgramFiles] = programFiles;
+            elevated = true;
+            Expect(Call("PrepareProtectedFolder", requested) != null && !Directory.Exists(requested) && OwnerAndAccess(programFiles) == rules,
+                "an untrusted Program Files stays unchanged");
+            Exception error = ThrowsOn(backend, "CreateWorkFolder");
+            Expect(error is InvalidOperationException && !Directory.Exists(requested), "no work folder or fallback on a refused root");
+            CallOn(diag, "Initialize", new object[] { new string[0] });
+            Expect(Contains(priorText, "Installer session started") && (string)Prop(diag, "CurrentPath") == "" && !Directory.Exists(requested),
+                "diagnostics clear the previous session and wait for protected folder preparation");
+            CallOn(diag, "InitializeOnFirstWrite", new object[] { new string[0] });
+            CallOn(diag, "Info", "deferred on a refused root");
+            Expect((string)Prop(diag, "CurrentPath") == "" && !Directory.Exists(requested) && Text(priorLog) == priorText,
+                "deferred diagnostics respect the same refusal without appending to the previous log");
+        }
+        finally
+        {
+            elevated = false;
+            folderOverride.Remove(Environment.SpecialFolder.ProgramFiles);
+            CallOn(diag, "InitializeOnFirstWrite", new object[] { null });
+            current.SetValue(null, previous);
+        }
+        BkQtRetention();
+        BkVcRetention();
+    }
+
+    // Request access to an existing object without modifying it. Require a
+    // sharing violation specifically, never a missing file or an ACL error.
+    private const uint WriteDataAccess = 2, DeleteAccess = 0x10000;
+    private const int SharingViolation = 32;
+    private static int OpenAccessError(string path, uint access)
+    {
+        if (!Inside(path)) Abort("access check outside the test folder");
+        using (var handle = CreateFile(path, access, 7, IntPtr.Zero, 3, BackupSemantics, IntPtr.Zero))
+            return handle.IsInvalid ? Marshal.GetLastWin32Error() : 0;
+    }
+
+    private static bool HeldForReading(string path)
+    {
+        return OpenAccessError(path, WriteDataAccess) == SharingViolation && OpenAccessError(path, DeleteAccess) == SharingViolation;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetHandleInformation(IntPtr handle, out uint flags);
+
+    private static string InheritedName(string value)
+    {
+        long handle;
+        uint flags;
+        if (!Int64.TryParse(value, out handle) || !GetHandleInformation(new IntPtr(handle), out flags) || (flags & 1) == 0) return null;
+        // The launcher owns the handle. Borrow it only for the name check.
+        using (var borrowed = new SafeFileHandle(new IntPtr(handle), false))
+            return Path.GetFileName((string)CallOn(SetupType("SafeFiles"), "FinalPath", borrowed));
+    }
+
+    private static void BkQtRetention()
+    {
+        Type backend = SetupType("InstallerBackend");
+        FieldInfo start = StaticField(backend, "StartProcess");
+        object previous = start.GetValue(null);
+        hostPathValue = Write(P("stage", "setup.exe"), "setup");
+        ProvideWorker();
+        resources[ZipName] = resources[ErZipName] = new byte[] { 1 };
+        resources["Mo2RevampedSetup.icon.ico"] = new byte[] { 2 };
+        resources["Mo2RevampedSetup.qt-runtime.zip"] = ZipOf("MO2RevampedSetupQt.exe", "window", "Qt6Core.dll", "core", "platforms/qwindows.dll", "plugin");
+        string folder = null;
+        try
+        {
+            start.SetValue(null, new Func<ProcessStartInfo, Process>(delegate (ProcessStartInfo info)
+            {
+                folder = info.WorkingDirectory;
+                if (!Inside(folder) || !Inside(info.FileName)) Abort("unexpected Qt staging location");
+                string core = Path.Combine(folder, "Qt6Core.dll"), plugins = Path.Combine(folder, "platforms");
+                string plugin = Path.Combine(plugins, "qwindows.dll");
+                string worker = Path.Combine(folder, "MO2RevampedWorker.exe");
+                Expect(Text(info.FileName) == "window" && HeldForReading(info.FileName), "the Qt executable is held at startup");
+                Expect(Text(core) == "core" && HeldForReading(core) && Text(plugin) == "plugin" && HeldForReading(plugin),
+                    "the Qt library and its nested plugin are held at startup");
+                Expect(File.ReadAllBytes(worker).SequenceEqual(resources["Mo2RevampedSetup.worker.exe"]) && HeldForReading(worker),
+                    "the verified worker is held at startup");
+                Expect(OpenAccessError(folder, DeleteAccess) == SharingViolation && OpenAccessError(plugins, DeleteAccess) == SharingViolation,
+                    "the workspace and plugin directory are held at startup");
+                List<string> args = WindowsArguments(info.Arguments);
+                var locks = args.Where((arg, i) => i > 0 && args[i - 1] == "--host-lock").ToList();
+                var inherited = new HashSet<string>(locks.Select(InheritedName), StringComparer.OrdinalIgnoreCase);
+                string[] required = { folder, plugins, info.FileName, core, plugin, worker };
+                Expect(locks.Distinct().Count() == locks.Count && !inherited.Contains(null) && required.All(path => inherited.Contains(Path.GetFileName(path))),
+                    "the window receives distinct inheritable locks for its files and directories");
+                return null; // No child, so the parent must release everything and clean up.
+            }));
+            Exception error = ThrowsOn(backend, "TryLaunchQtInstaller", new object[] { new string[0] });
+            Expect(error is InvalidOperationException && folder != null && !Directory.Exists(folder),
+                "all runtime handles released when the window fails to start");
+        }
+        finally { start.SetValue(null, previous); hostPathValue = null; }
     }
 
     // ---- the Qt window: its runtime is unpacked, started, and its folder cleaned up

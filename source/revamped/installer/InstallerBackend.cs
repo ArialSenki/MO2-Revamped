@@ -6,9 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -156,24 +154,17 @@ namespace Mo2RevampedSetup
             {
                 if (resource == null) return false;
 
-                // held until the window has its own copy of the handle (see LockHost)
+                // Keep the original file open until the worker is verified.
                 string host = HostPath();
                 FileStream hostLock = LockHost(host);
+                SafeFiles.Staging runtime = new SafeFiles.Staging();
                 string extractionRoot = null;
                 bool cleanupScheduled = false;
                 try
                 {
                     extractionRoot = CreateWorkFolder();
-                    string archivePath = Path.Combine(extractionRoot, "qt-runtime.zip");
-                    SetupEngine.Changing("write", archivePath);
-                    using (FileStream archiveFile = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        resource.CopyTo(archiveFile);
-                    SetupEngine.Changing("write", extractionRoot);
-                    ZipFile.ExtractToDirectory(archivePath, extractionRoot);
-                    File.Delete(archivePath);
-
-                    string executable = Path.Combine(extractionRoot, "MO2RevampedSetupQt.exe");
-                    if (!File.Exists(executable)) throw new FileNotFoundException("The Qt setup interface is missing from the embedded runtime.", executable);
+                    HoldWorkingFolder(runtime, extractionRoot, false);
+                    string executable = StageQtRuntime(resource, extractionRoot, runtime);
                     string iconPath = Path.Combine(extractionRoot, "MO2RevampedSetup.ico");
                     try
                     {
@@ -181,13 +172,13 @@ namespace Mo2RevampedSetup
                         {
                             if (embeddedIcon != null)
                             {
-                                using (FileStream iconFile = new FileStream(iconPath, FileMode.Create, FileAccess.Write, FileShare.Read)) embeddedIcon.CopyTo(iconFile);
+                                using (FileStream iconFile = SafeFiles.CreateStagedFile(iconPath)) embeddedIcon.CopyTo(iconFile);
                             }
                             else
                             {
                                 // Icon.Save keeps only 32 px in 16 colors: a last resort
-                                System.Drawing.Icon hostIcon = System.Drawing.Icon.ExtractAssociatedIcon(host);
-                                if (hostIcon != null) using (FileStream iconFile = new FileStream(iconPath, FileMode.Create, FileAccess.Write, FileShare.Read)) hostIcon.Save(iconFile);
+                                using (System.Drawing.Icon hostIcon = System.Drawing.Icon.ExtractAssociatedIcon(host))
+                                    if (hostIcon != null) using (FileStream iconFile = SafeFiles.CreateStagedFile(iconPath)) hostIcon.Save(iconFile);
                             }
                         }
                     }
@@ -205,9 +196,9 @@ namespace Mo2RevampedSetup
                     bool releaseParent = fixedTarget != null &&
                         (SetupEngine.IsPathWithinDirectory(host, fixedTarget) || SetupEngine.IsProtectedUninstaller(host));
                     host = Path.Combine(extractionRoot, fixedTask ? "MO2RevampedUninstall.exe" : "MO2RevampedWorker.exe");
-                    FileStream worker = StageWorker(host, !fixedTask);
+                    FileStream worker = StageWorker(host, !fixedTask, runtime);
                     hostLock.Dispose();
-                    hostLock = worker;
+                    hostLock = null;
 
                     List<string> arguments = new List<string>();
                     arguments.Add("--host");
@@ -215,10 +206,7 @@ namespace Mo2RevampedSetup
                     arguments.Add("--language");
                     arguments.Add(InstallerText.DetectLanguage());
                     if (File.Exists(iconPath)) { arguments.Add("--icon"); arguments.Add(iconPath); }
-                    // the window keeps the inherited handle and stops it going on
-                    // to the engines and helpers it starts (see LockHost)
-                    arguments.Add("--host-lock");
-                    arguments.Add(hostLock.SafeFileHandle.DangerousGetHandle().ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    runtime.InheritInWindow(arguments, worker);
 #if ELDENRING_ONLY_INSTALLER
                     arguments.Add("--elden-ring-only");
 #endif
@@ -244,10 +232,9 @@ namespace Mo2RevampedSetup
                             start.EnvironmentVariables.Remove(variable);
                     }
                     Process process = StartProcess(start);
-                    // the window inherited the handle; the cleanup helper must
-                    // not, or it couldn't delete a copied uninstaller
-                    hostLock.Dispose();
-                    hostLock = null;
+                    // The window inherited the handles. The cleanup helper
+                    // must not, or it couldn't remove this work folder.
+                    runtime.Dispose();
                     if (process == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo abrir la ventana del instalador."));
                     int processId = process.Id;
                     // this process came to the front from the elevation prompt
@@ -269,22 +256,65 @@ namespace Mo2RevampedSetup
                 }
                 finally
                 {
+                    runtime.Dispose();
                     if (hostLock != null) hostLock.Dispose();
                     if (!cleanupScheduled && extractionRoot != null) RemoveWorkFolder(extractionRoot);
                 }
             }
         }
 
-        // The window inherits only the verified worker's handle and clears
-        // the inheritance flag before starting any children.
+        // The launcher needs its original file only until staging is complete.
         private static FileStream LockHost(string path)
         {
-            try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Inheritable); }
+            try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); }
             catch (Exception ex)
             {
                 SetupDiagnostics.Error("Could not hold '" + path + "' open while the setup window runs.", ex);
                 throw;
             }
+        }
+
+        // The embedded archive, not a second file on disk, is the source of
+        // truth. Hash the bytes being unpacked and compare them to the same
+        // read-only handles the window will keep until it exits.
+        private static string StageQtRuntime(Stream resource, string root, SafeFiles.Staging runtime)
+        {
+            string executable = Path.Combine(root, "MO2RevampedSetupQt.exe");
+            bool found = false;
+            using (ZipArchive archive = new ZipArchive(resource, ZipArchiveMode.Read, true))
+            {
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    string relative = entry.FullName.Replace('/', '\\');
+                    bool directory = relative.EndsWith("\\", StringComparison.Ordinal);
+                    string path = SetupEngine.SafeCombine(root, directory ? relative.TrimEnd('\\') : relative);
+                    string parent = directory ? path : Path.GetDirectoryName(path);
+                    if (!String.Equals(parent, root, StringComparison.OrdinalIgnoreCase))
+                        HoldWorkingFolder(runtime, parent, true, false);
+                    if (directory) continue;
+
+                    byte[] expected;
+                    using (SHA256 digest = SHA256.Create())
+                    {
+                        using (Stream input = entry.Open())
+                        using (FileStream output = SafeFiles.CreateStagedFile(path))
+                        using (CryptoStream copy = new CryptoStream(output, digest, CryptoStreamMode.Write))
+                        {
+                            input.CopyTo(copy);
+                            copy.FlushFinalBlock();
+                            expected = digest.Hash;
+                        }
+                    }
+                    FileStream locked = runtime.HoldFile(path);
+                    using (SHA256 digest = SHA256.Create())
+                        if (locked.Length != entry.Length || BitConverter.ToString(digest.ComputeHash(locked)) != BitConverter.ToString(expected))
+                            throw new InvalidDataException("The extracted Qt runtime does not match the embedded package.");
+                    locked.Position = 0;
+                    if (String.Equals(path, executable, StringComparison.OrdinalIgnoreCase)) found = true;
+                }
+            }
+            if (!found) throw new FileNotFoundException("The Qt setup interface is missing from the embedded runtime.", executable);
+            return executable;
         }
 
         private static void VerifyResource(Stream file, Stream digest)
@@ -302,30 +332,26 @@ namespace Mo2RevampedSetup
 
         private static void WriteResource(string resource, string path)
         {
-            SetupEngine.Changing("write", path);
             using (Stream source = SetupEngine.PayloadResource(resource))
             {
                 if (source == null) throw new InvalidDataException("Missing embedded package resource.");
-                using (FileStream output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (FileStream output = SafeFiles.CreateStagedFile(path))
                     source.CopyTo(output);
             }
         }
 
-        private static FileStream StageWorker(string path, bool includePayload)
+        private static FileStream StageWorker(string path, bool includePayload, SafeFiles.Staging locks)
         {
+            HoldWorkingFolder(locks, Path.GetDirectoryName(path), false);
             WriteResource(WorkerResource, path);
-            FileStream locked = LockHost(path);
-            try
+            FileStream locked = locks.HoldFile(path);
+            VerifyResource(locked, SetupEngine.PayloadResource(WorkerHash));
+            if (includePayload)
             {
-                VerifyResource(locked, SetupEngine.PayloadResource(WorkerHash));
-                if (includePayload)
-                {
-                    foreach (string file in new[] { "payload.zip", "eldenring-payload.zip" })
-                        WriteResource("Mo2RevampedSetup." + file, Path.Combine(Path.GetDirectoryName(path), file));
-                }
-                return locked;
+                foreach (string file in new[] { "payload.zip", "eldenring-payload.zip" })
+                    WriteResource("Mo2RevampedSetup." + file, Path.Combine(Path.GetDirectoryName(path), file));
             }
-            catch { locked.Dispose(); throw; }
+            return locked;
         }
 
 #if SETUP_WORKER
@@ -342,7 +368,7 @@ namespace Mo2RevampedSetup
             {
                 string leaf = name.Substring("Mo2RevampedSetup.".Length);
                 string path = Path.Combine(Path.GetDirectoryName(assembly.Location), leaf);
-                FileStream input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                FileStream input = SafeFiles.OpenInput(path);
                 try { VerifyResource(input, digest); return input; }
                 catch { input.Dispose(); throw; }
             }
@@ -569,15 +595,18 @@ namespace Mo2RevampedSetup
                     ProcessStartInfo start = new ProcessStartInfo(copy, JoinArguments(again));
                     start.WorkingDirectory = work;
                     start.UseShellExecute = false;
-                    using (FileStream worker = StageWorker(copy, false))
-                    using (Process process = StartProcess(start))
+                    using (SafeFiles.Staging locks = new SafeFiles.Staging())
                     {
-                        if (process == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo abrir la ventana del instalador."));
-                        if (!ScheduleExtractionCleanup(work, process.Id))
-                            SetupDiagnostics.Info("No cleanup helper started for the uninstaller copy in '" + work + "'.");
-                        SetupDiagnostics.Info("The silent uninstall goes on from '" + copy + "'; waiting for it.");
-                        process.WaitForExit();
-                        exitCode = process.ExitCode;
+                        StageWorker(copy, false, locks);
+                        using (Process process = StartProcess(start))
+                        {
+                            if (process == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo abrir la ventana del instalador."));
+                            if (!ScheduleExtractionCleanup(work, process.Id))
+                                SetupDiagnostics.Info("No cleanup helper started for the uninstaller copy in '" + work + "'.");
+                            SetupDiagnostics.Info("The silent uninstall goes on from '" + copy + "'; waiting for it.");
+                            process.WaitForExit();
+                            exitCode = process.ExitCode;
+                        }
                     }
                     // Wine has no PowerShell cleanup helper. Once the child has
                     // exited only our own temporary executable needs removing.
@@ -691,6 +720,22 @@ namespace Mo2RevampedSetup
             return Path.Combine(Path.GetTempPath(), "MO2 Revamped", LogFolderName);
         }
 
+        internal static void HoldWorkingFolder(SafeFiles.Staging locks, string path, bool create, bool allowRead = true)
+        {
+            if (IsElevated())
+            {
+                string problem = SetupEngine.HoldProtectedFolder(locks, path, create, allowRead);
+                if (problem != null) throw new UnauthorizedAccessException(problem);
+                return;
+            }
+            if (create)
+            {
+                SetupEngine.Changing("write", path);
+                if (WineHost.NativeWine) Directory.CreateDirectory(path);
+            }
+            locks.HoldFolder(path, createMissing: create);
+        }
+
         internal static string CreateWorkFolder()
         {
             string name = Guid.NewGuid().ToString("N");
@@ -700,33 +745,17 @@ namespace Mo2RevampedSetup
                 {
                     string programFiles = SetupEngine.FolderPath(Environment.SpecialFolder.ProgramFiles);
                     string parent = Path.Combine(programFiles, "MO2 Revamped Setup");
-                    SetupEngine.Changing("write", parent);
-                    string problem = SetupEngine.PrepareProtectedFolder(parent);
-                    if (problem != null) throw new UnauthorizedAccessException(problem);
-                    // what a power cut or a killed setup left behind
-                    foreach (string old in Directory.GetDirectories(parent))
+                    using (SafeFiles.Staging locks = new SafeFiles.Staging())
                     {
-                        // the logs and the uninstallers Windows' entries run live beside the work folders
-                        if (String.Equals(Path.GetFileName(old), LogFolderName, StringComparison.OrdinalIgnoreCase) ||
-                            String.Equals(Path.GetFileName(old), SetupEngine.ProtectedUninstallersFolderName, StringComparison.OrdinalIgnoreCase)) continue;
-                        try
-                        {
-                            if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(old) > TimeSpan.FromDays(1)) { SetupEngine.Changing("delete", old); Directory.Delete(old, true); }
-                        }
-                        catch (IOException) { }
-                        catch (UnauthorizedAccessException) { }
+                        HoldWorkingFolder(locks, parent, true);
+                        PruneOldWorkFolders(parent);
+                        string secured = Path.Combine(parent, name);
+                        SetupEngine.Changing("write", secured);
+                        locks.HoldFolder(secured, SetupEngine.ProtectedFolderSecurity(false), true);
+                        if (SetupEngine.ChangeableByOthers(secured) != null)
+                            throw new UnauthorizedAccessException(secured);
+                        return secured;
                     }
-                    DirectorySecurity security = new DirectorySecurity();
-                    security.SetAccessRuleProtection(true, false);
-                    foreach (WellKnownSidType account in new WellKnownSidType[] { WellKnownSidType.BuiltinAdministratorsSid, WellKnownSidType.LocalSystemSid })
-                    {
-                        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(account, null), FileSystemRights.FullControl,
-                            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-                    }
-                    string secured = Path.Combine(programFiles, "MO2 Revamped Setup", name);
-                    SetupEngine.Changing("write", secured);
-                    Directory.CreateDirectory(secured, security);
-                    return secured;
                 }
                 catch (IOException error) { throw WorkFolderRefused(error); }
                 catch (UnauthorizedAccessException error) { throw WorkFolderRefused(error); }
@@ -735,29 +764,38 @@ namespace Mo2RevampedSetup
             PruneOldWorkFolders(temporaryParent);
             string folder = Path.Combine(temporaryParent, name);
             SetupEngine.Changing("write", folder);
-            Directory.CreateDirectory(folder);
+            if (WineHost.NativeWine) Directory.CreateDirectory(folder);
+            else using (SafeFiles.Staging locks = new SafeFiles.Staging())
+            {
+                HoldWorkingFolder(locks, temporaryParent, true);
+                locks.HoldFolder(folder, null, true);
+            }
             return folder;
         }
 
         // what a killed setup, a power cut or a helper that never started
-        // left in %TEMP%: work folders older than a day. Only GUID-named ones,
+        // left behind: work folders older than a day. Only GUID-named ones,
         // never through a link.
         private static void PruneOldWorkFolders(string parent)
         {
             try
             {
                 if (!Directory.Exists(parent) || (File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0) return;
-                foreach (string old in Directory.GetDirectories(parent))
+                using (SafeFiles.Staging locks = new SafeFiles.Staging())
                 {
-                    try
+                    HoldWorkingFolder(locks, parent, false);
+                    foreach (string old in Directory.GetDirectories(parent))
                     {
-                        Guid ignored;
-                        if (!Guid.TryParseExact(Path.GetFileName(old), "N", out ignored)) continue;
-                        if ((File.GetAttributes(old) & FileAttributes.ReparsePoint) != 0) continue;
-                        if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(old) > TimeSpan.FromDays(1)) { SetupEngine.Changing("delete", old); Directory.Delete(old, true); }
+                        try
+                        {
+                            Guid ignored;
+                            if (!Guid.TryParseExact(Path.GetFileName(old), "N", out ignored)) continue;
+                            if ((File.GetAttributes(old) & FileAttributes.ReparsePoint) != 0) continue;
+                            if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(old) > TimeSpan.FromDays(1)) RemoveWorkTree(old);
+                        }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
                     }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
                 }
             }
             catch { }
@@ -768,14 +806,36 @@ namespace Mo2RevampedSetup
             return new InvalidOperationException(String.Format(InstallerText.T("Windows no dejó crear la carpeta de trabajo protegida en Program Files, así que el instalador no continuó. Comprueba el espacio libre y que ningún antivirus la esté bloqueando, y vuelve a intentarlo.\n\n{0}"), error.Message));
         }
 
+        private static void CheckWorkTree(string folder)
+        {
+            if (!IsElevated()) return;
+            string parent = Path.Combine(SetupEngine.FolderPath(Environment.SpecialFolder.ProgramFiles), "MO2 Revamped Setup");
+            Guid ignored;
+            if (!Guid.TryParseExact(Path.GetFileName(folder), "N", out ignored) ||
+                !String.Equals(Path.GetDirectoryName(Path.GetFullPath(folder)), Path.GetFullPath(parent), StringComparison.OrdinalIgnoreCase))
+                throw new UnauthorizedAccessException(folder);
+            using (SafeFiles.Staging locks = new SafeFiles.Staging())
+                HoldWorkingFolder(locks, folder, false);
+        }
+
+        private static void RemoveWorkTree(string folder)
+        {
+            CheckWorkTree(folder);
+            SetupEngine.Changing("delete", folder);
+            if (WineHost.NativeWine) Directory.Delete(folder, true);
+            else SafeFiles.DeleteDirectory(folder, true);
+        }
+
         internal static void RemoveWorkFolder(string folder)
         {
             try
             {
-                SetupEngine.Changing("delete", folder);
-                if (Directory.Exists(folder)) Directory.Delete(folder, true);
-                SetupEngine.Changing("delete", Path.GetDirectoryName(folder));
-                Directory.Delete(Path.GetDirectoryName(folder));
+                if (Directory.Exists(folder)) RemoveWorkTree(folder);
+                if (IsElevated()) return;
+                string parent = Path.GetDirectoryName(folder);
+                SetupEngine.Changing("delete", parent);
+                if (WineHost.NativeWine) Directory.Delete(parent);
+                else SafeFiles.DeleteDirectory(parent, false);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -790,17 +850,20 @@ namespace Mo2RevampedSetup
         }
 
         // An elevated run reads its request and writes its answers only in the
-        // folder CreateWorkFolder protects. The Qt window falls back to %TEMP%
-        // when it can't use that folder, and %TEMP% belongs to any program of
-        // the user: there the backend stops instead of obeying what it finds.
+        // folder CreateWorkFolder protects. Qt creates its own job folders
+        // below it. A matching prefix alone does not establish their owner.
         private static void RequireProtectedPath(string path)
         {
             if (!IsElevated()) return;
             string protectedRoot = Path.Combine(SetupEngine.FolderPath(Environment.SpecialFolder.ProgramFiles), "MO2 Revamped Setup");
-            SafeFiles.CheckPath(Path.GetDirectoryName(Path.GetFullPath(path)));
             string prefix = Path.GetFullPath(protectedRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (!Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(InstallerText.T("Un instalador con permisos de administrador solo trabaja dentro de su carpeta protegida: ") + path);
+            using (SafeFiles.Staging locks = new SafeFiles.Staging())
+            {
+                HoldWorkingFolder(locks, Path.GetDirectoryName(Path.GetFullPath(path)), false);
+                if (SafeFiles.RecoveryEntryExists(path)) locks.HoldFile(path);
+            }
         }
 
         private static bool IsUninstallRequest(string[] args)
@@ -865,6 +928,7 @@ namespace Mo2RevampedSetup
                 // Wine's powershell.exe is a stub that runs nothing: started, it
                 // looked like a helper and the fallback was skipped
                 if (!File.Exists(powershell) || WineHost.IsRunning) return false;
+                CheckWorkTree(directory);
                 string escaped = (directory ?? "").Replace("'", "''");
                 // Clear-Tree empties a folder bottom-up and never goes through a
                 // junction or link: those are removed (or queued) as links only.
@@ -874,9 +938,9 @@ namespace Mo2RevampedSetup
                     "if ($isDir -and ($a -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) { Clear-Tree $entry $queue }; " +
                     "if ($queue) { [void][Mo2Revamped.Reboot]::MoveFileEx($entry, [NullString]::Value, 4) } " +
                     "elseif ($isDir) { [System.IO.Directory]::Delete($entry, $false) } " +
-                    "else { [System.IO.File]::SetAttributes($entry, [System.IO.FileAttributes]::Normal); [System.IO.File]::Delete($entry) } } catch {} } }; " +
+                    "else { if (($a -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) { [System.IO.File]::SetAttributes($entry, [System.IO.FileAttributes]::Normal) }; [System.IO.File]::Delete($entry) } } catch {} } }; " +
                     "$p = " + processId.ToString() + "; try { $owner = [System.Diagnostics.Process]::GetProcessById($p); $owner.WaitForExit(); $owner.Dispose() } catch {}; " +
-                    "$dir = '" + escaped + "'; $linked = $false; try { $linked = ([System.IO.File]::GetAttributes($dir) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 } catch {}; " +
+                    "$dir = '" + escaped + "'; $linked = $true; try { $linked = ([System.IO.File]::GetAttributes($dir) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 } catch { return }; " +
                     "for ($attempt = 0; $attempt -lt 20 -and [System.IO.Directory]::Exists($dir); $attempt++) { try { if (-not $linked) { Clear-Tree $dir $false }; [System.IO.Directory]::Delete($dir, $false) } catch {}; if ([System.IO.Directory]::Exists($dir)) { Start-Sleep -Milliseconds 500 } }; " +
                     "if ([System.IO.Directory]::Exists($dir)) { try { Add-Type -Namespace Mo2Revamped -Name Reboot -MemberDefinition '[System.Runtime.InteropServices.DllImport(\"kernel32.dll\", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern bool MoveFileEx(string existingName, string newName, int flags);'; " +
                     "if (-not $linked) { Clear-Tree $dir $true }; [void][Mo2Revamped.Reboot]::MoveFileEx($dir, [NullString]::Value, 4) } catch {} } " +

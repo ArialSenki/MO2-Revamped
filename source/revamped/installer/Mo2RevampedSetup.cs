@@ -254,33 +254,30 @@ namespace Mo2RevampedSetup
 
         public static void Initialize(string[] args)
         {
+            lock (Sync) CurrentLog = null;
             try
             {
-                // an elevated run writes (and prunes) its logs below Program
-                // Files, where every user can read them but only administrators
-                // can write: in %TEMP% a program of the user could swap the
-                // folder for a link between two writes and have the elevated
-                // setup write or delete elsewhere. Without elevation there is
-                // nothing to protect, and %TEMP% is used as before.
+                // Verify the whole chain before the first write or rotation.
+                // An unavailable or untrusted log directory means no log.
                 string root = InstallerBackend.LogFolder();
-                foreach (string folder in new string[] { Path.GetDirectoryName(root), root })
+                using (SafeFiles.Staging locks = new SafeFiles.Staging())
                 {
-                    if (Directory.Exists(folder) && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
-                        throw new IOException("The log folder is a link.");
-                    SetupEngine.Changing("write", folder);
-                    Directory.CreateDirectory(folder);
-                }
-                string suffix = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Process.GetCurrentProcess().Id;
-                lock (Sync) CurrentLog = Path.Combine(root, "setup-" + suffix + ".log");
+                    InstallerBackend.HoldWorkingFolder(locks, root, true);
+                    string suffix = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N");
+                    string path = Path.Combine(root, "setup-" + suffix + ".log");
+                    SetupEngine.Changing("write", path);
+                    using (locks.OpenLog(path, true)) { }
+                    lock (Sync) CurrentLog = path;
 
-                Info("Installer session started.");
-                Info("Product: MO2 Revamped setup " + SetupVersion + "; assembly " + (Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0)) +
-                    "; OS: " + Environment.OSVersion.VersionString +
-                    "; .NET: " + Environment.Version +
-                    "; 64-bit process: " + Environment.Is64BitProcess + ".");
-                Info("Command: " + Environment.CommandLine);
-                Info("Review this local log before sharing; operation paths may contain private Windows account or folder names.");
-                PruneOldLogs(root);
+                    Info("Installer session started.");
+                    Info("Product: MO2 Revamped setup " + SetupVersion + "; assembly " + (Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0)) +
+                        "; OS: " + Environment.OSVersion.VersionString +
+                        "; .NET: " + Environment.Version +
+                        "; 64-bit process: " + Environment.Is64BitProcess + ".");
+                    Info("Command: " + Environment.CommandLine);
+                    Info("Review this local log before sharing; operation paths may contain private Windows account or folder names.");
+                    if (CurrentPath == path) PruneOldLogs(root);
+                }
             }
             catch
             {
@@ -376,13 +373,26 @@ namespace Mo2RevampedSetup
                     text.Append(i == 0 ? "[" + stamp + " " + level + "] " : "    ")
                         .AppendLine(lines[i]);
                 }
-                SetupEngine.Changing("write", path);
                 lock (Sync)
-                    File.AppendAllText(path, text.ToString(), new UTF8Encoding(false));
+                using (SafeFiles.Staging locks = new SafeFiles.Staging())
+                {
+                    if (path != CurrentLog) return;
+                    InstallerBackend.HoldWorkingFolder(locks, Path.GetDirectoryName(path), false);
+                    SetupEngine.Changing("write", path);
+                    using (FileStream log = locks.OpenLog(path, false))
+                    {
+                        if (InstallerBackend.IsElevated() && SetupEngine.ChangeableByOthers(path) != null)
+                            throw new UnauthorizedAccessException(path);
+                        log.Seek(0, SeekOrigin.End);
+                        byte[] bytes = Encoding.UTF8.GetBytes(text.ToString());
+                        log.Write(bytes, 0, bytes.Length);
+                    }
+                }
             }
             catch
             {
                 // Diagnostics must never block installation or removal.
+                lock (Sync) if (CurrentLog == path) CurrentLog = null;
             }
         }
 
@@ -391,12 +401,29 @@ namespace Mo2RevampedSetup
             try
             {
                 string current = CurrentPath;
+                if (String.IsNullOrEmpty(current) ||
+                    !String.Equals(Path.GetDirectoryName(current), root, StringComparison.OrdinalIgnoreCase) ||
+                    !String.Equals(InstallerBackend.LogFolder(), root, StringComparison.OrdinalIgnoreCase)) return;
                 FileInfo[] logs = new DirectoryInfo(root).GetFiles("setup-*.log")
                     .OrderByDescending(file => file.LastWriteTimeUtc).ToArray();
                 foreach (FileInfo file in logs.Skip(10))
                 {
                     if (String.Equals(file.FullName, current, StringComparison.OrdinalIgnoreCase)) continue;
-                    try { SetupEngine.Changing("delete", file.FullName); file.Delete(); }
+                    try
+                    {
+                        if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                        if (InstallerBackend.IsElevated())
+                        {
+                            using (SafeFiles.Staging locks = new SafeFiles.Staging())
+                            {
+                                InstallerBackend.HoldWorkingFolder(locks, root, false);
+                                locks.HoldFile(file.FullName);
+                            }
+                        }
+                        SetupEngine.Changing("delete", file.FullName);
+                        if (WineHost.NativeWine) file.Delete();
+                        else SafeFiles.DeleteFile(file.FullName);
+                    }
                     catch { }
                 }
             }
@@ -2632,7 +2659,11 @@ namespace Mo2RevampedSetup
 
         internal static bool IsElevatedProcess()
         {
-            try { return new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
+            try
+            {
+                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+                    return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+            }
             catch { return false; } // cov-exclude: WindowsIdentity of the running process is always there
         }
 
@@ -6548,47 +6579,65 @@ namespace Mo2RevampedSetup
         // Program Files and it), and why it isn't safe, or null: none of them
         // may be a link, and none (Program Files included) may be owned or
         // changeable by anyone but administrators, SYSTEM and TrustedInstaller.
-        // One of the setup's own folders that others could change gets the
-        // setup's permissions first; Program Files itself is never changed.
+        // Never repair a writable folder in place. Changing the ACL would
+        // leave existing write handles and untrusted contents intact.
         internal static string PrepareProtectedFolder(string folder)
         {
-            string programFiles = NormalizeCleanupDirectory(FolderPath(Environment.SpecialFolder.ProgramFiles));
+            using (SafeFiles.Staging locks = new SafeFiles.Staging())
+                return HoldProtectedFolder(locks, folder, true);
+        }
+
+        internal static string HoldProtectedFolder(SafeFiles.Staging locks, string folder, bool create, bool allowRead = true)
+        {
+            string programFiles = FolderPath(Environment.SpecialFolder.ProgramFiles);
+            if (String.IsNullOrWhiteSpace(programFiles) || !Path.IsPathRooted(programFiles)) return "Program Files is unknown";
+            programFiles = NormalizeCleanupDirectory(programFiles);
             string full = NormalizeCleanupDirectory(folder);
             if (!IsPathWithinDirectory(full, programFiles)) return full + " is not in " + programFiles;
-            if (!Directory.Exists(programFiles)) return programFiles + " is missing";
-            string others = ChangeableByOthers(programFiles);
-            if (others != null) return programFiles + " (" + others + ")";
             List<string> chain = new List<string>();
             for (string current = full; !PathsEqual(current, programFiles); current = Path.GetDirectoryName(current)) chain.Insert(0, current);
-            foreach (string directory in chain)
+            chain.Insert(0, programFiles);
+            try
             {
-                if (!Directory.Exists(directory))
+                foreach (string directory in chain)
                 {
+                    bool canCreate = create && !PathsEqual(directory, programFiles);
+                    if (canCreate) Changing("write", directory);
                     if (File.Exists(directory)) return directory + " is a file";
-                    Changing("write", directory);
-                    Directory.CreateDirectory(directory, ProtectedFolderSecurity());
+                    try { locks.HoldFolder(directory, canCreate ? ProtectedFolderSecurity(allowRead) : null); }
+                    catch (DirectoryNotFoundException) { return directory + " is missing"; }
+                    string others = ChangeableByOthers(directory);
+                    if (others != null) return directory + " (" + others + ")";
                 }
-                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return directory + " is a link";
-                if (ChangeableByOthers(directory) == null) continue;
-                Changing("permissions", directory);
-                Directory.SetAccessControl(directory, ProtectedFolderSecurity());
-                others = ChangeableByOthers(directory);
-                if (others != null) return directory + " (" + others + ")";
             }
+            catch (LinkRefusedException link) { return link.Message; }
             return null;
         }
 
-        // owned by Administrators; they and SYSTEM may change it, users only read and run
-        private static DirectorySecurity ProtectedFolderSecurity()
+        // Set the owner explicitly even on a system where the elevated
+        // account, rather than Administrators, would own a new file.
+        internal static DirectorySecurity ProtectedFolderSecurity(bool allowRead = true)
         {
             DirectorySecurity security = new DirectorySecurity();
+            ProtectNewObject(security, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, allowRead);
+            return security;
+        }
+
+        internal static byte[] ProtectedFileSecurity(bool allowRead)
+        {
+            FileSecurity security = new FileSecurity();
+            ProtectNewObject(security, InheritanceFlags.None, allowRead);
+            return security.GetSecurityDescriptorBinaryForm();
+        }
+
+        private static void ProtectNewObject(FileSystemSecurity security, InheritanceFlags inherited, bool allowRead)
+        {
             security.SetAccessRuleProtection(true, false);
             security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
-            InheritanceFlags inherited = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
             foreach (WellKnownSidType account in new WellKnownSidType[] { WellKnownSidType.BuiltinAdministratorsSid, WellKnownSidType.LocalSystemSid })
                 security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(account, null), FileSystemRights.FullControl, inherited, PropagationFlags.None, AccessControlType.Allow));
-            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.ReadAndExecute, inherited, PropagationFlags.None, AccessControlType.Allow));
-            return security;
+            if (allowRead)
+                security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.ReadAndExecute, inherited, PropagationFlags.None, AccessControlType.Allow));
         }
 
         private const string TrustedInstallerSid = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
@@ -6617,6 +6666,8 @@ namespace Mo2RevampedSetup
             SecurityIdentifier owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
             if (owner == null) return "no owner";
             if (!TrustedAccount(owner, false)) return "owner " + owner.Value;
+            if (new RawSecurityDescriptor(security.GetSecurityDescriptorBinaryForm(), 0).DiscretionaryAcl == null)
+                return "no access restrictions";
             foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
             {
                 if (rule.AccessControlType != AccessControlType.Allow || (rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
@@ -6825,7 +6876,7 @@ namespace Mo2RevampedSetup
             return found;
         }
 
-        private static string SafeCombine(string root, string relative)
+        internal static string SafeCombine(string root, string relative)
         {
             if (!IsSafeRelativePath(relative)) throw new InvalidOperationException(InstallerText.T("Ruta de archivo no válida: ") + relative);
             string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;

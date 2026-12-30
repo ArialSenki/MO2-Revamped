@@ -110,6 +110,42 @@ internal static partial class UninstallTest
         return new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart);
     }
 
+    // No download, signature service, registry or process. The callbacks mark
+    // the same boundaries as Verify, the progress report and RunInstaller.
+    private static void BkVcRetention()
+    {
+        Type vc = SetupType("VcRuntime");
+        string folder = P("stage", "vc");
+        string file = Write(Path.Combine(folder, "vc_redist.x86.exe"), "synthetic");
+        List<string> steps = new List<string>();
+        Action<string, string> observe = delegate (string stage, string path)
+        {
+            steps.Add(stage);
+            Expect(PathsEqual(path, file) && Text(file) == "synthetic" && HeldForReading(file) &&
+                OpenAccessError(folder, DeleteAccess) == SharingViolation, "VC x86 file and directory held during " + stage);
+        };
+        Action<string> verify = path => observe("verification", path);
+        Action report = () => observe("progress", file);
+        int attempts = 0;
+        Func<string, int> run = delegate (string path)
+        {
+            observe(attempts == 0 ? "execution" : "retry", path);
+            return ++attempts == 1 ? 1618 : 3010;
+        };
+        Func<bool> released = () => OpenAccessError(file, WriteDataAccess | DeleteAccess) == 0 && OpenAccessError(folder, DeleteAccess) == 0;
+        int result = (int)CallOn(vc, "VerifyAndRunInstaller", file, verify, report, run);
+        Expect(result == 3010 && steps.SequenceEqual(new[] { "verification", "progress", "execution", "retry" }) && released(),
+            "VC retries once while held and releases both handles on return");
+        steps.Clear();
+        Action<string> refuse = path => { throw new InvalidDataException("synthetic refusal"); };
+        Exception error = ThrowsOn(vc, "VerifyAndRunInstaller", file, refuse, report, run);
+        Expect(error is InvalidDataException && steps.Count == 0 && released(), "VC verification failure releases both handles without starting anything");
+        Func<string, int> timeout = path => { throw new TimeoutException("synthetic timeout"); };
+        error = ThrowsOn(vc, "VerifyAndRunInstaller", file, verify, null, timeout);
+        Expect(error is TimeoutException && steps.SequenceEqual(new[] { "verification" }) && released(),
+            "VC execution failure releases both handles without a progress callback");
+    }
+
     private static void BkVcRuntime()
     {
         Type vc = SetupType("VcRuntime");

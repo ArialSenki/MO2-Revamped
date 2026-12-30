@@ -359,18 +359,11 @@ namespace Mo2RevampedSetup
                                 stop = true;
                             throw;
                         }
-                        Verify(installer);
-                        if (report != null)
-                            report(String.Format(InstallerText.T("Instalando Microsoft Visual C++ ({0})…"), architecture));
-                        int exitCode = RunInstaller(installer);
-                        // 1618: another installation (often Windows Update) is
-                        // running; one more try after it had time to finish
-                        if (exitCode == 1618)
+                        int exitCode = VerifyAndRunInstaller(installer, Verify, delegate
                         {
-                            SetupDiagnostics.Info("vc_redist." + architecture + ".exe: another installation is running, retrying.");
-                            System.Threading.Thread.Sleep(RetryDelayMs);
-                            exitCode = RunInstaller(installer);
-                        }
+                            if (report != null)
+                                report(String.Format(InstallerText.T("Instalando Microsoft Visual C++ ({0})…"), architecture));
+                        }, RunInstaller);
                         SetupDiagnostics.Info("vc_redist." + architecture + ".exe finished with code " + exitCode + ".");
                         // 3010: installed, Windows wants a restart; 1638: a newer
                         // version was already there
@@ -422,6 +415,25 @@ namespace Mo2RevampedSetup
                 String.Join(", ", failed.ToArray()), reason, String.Join("  ", links.ToArray()));
         }
 
+        // WinVerifyTrust and CreateProcess both take paths. Keep the same
+        // executable and directory names pinned from before verification
+        // through completion, including the wait and any second attempt.
+        private static int VerifyAndRunInstaller(string path, Action<string> verify, Action report, Func<string, int> run)
+        {
+            using (SafeFiles.Staging locks = new SafeFiles.Staging())
+            {
+                InstallerBackend.HoldWorkingFolder(locks, Path.GetDirectoryName(path), false);
+                locks.HoldFile(path);
+                verify(path);
+                if (report != null) report();
+                int code = run(path);
+                if (code != 1618) return code;
+                SetupDiagnostics.Info(Path.GetFileName(path) + ": another installation is running, retrying.");
+                System.Threading.Thread.Sleep(RetryDelayMs);
+                return run(path);
+            }
+        }
+
         internal static string Download(string architecture, string folder)
         {
             string url = LinkFor(architecture);
@@ -439,9 +451,13 @@ namespace Mo2RevampedSetup
                 // a redirect must end at Microsoft's own download servers
                 if (!TrustedSource(response.ResponseUri))
                     throw new InvalidOperationException(InstallerText.T("la descarga no vino de los servidores de Microsoft"));
-                using (Stream input = response.GetResponseStream())
-                using (FileStream output = new FileStream(destination, FileMode.Create, FileAccess.Write))
-                    input.CopyTo(output);
+                using (SafeFiles.Staging locks = new SafeFiles.Staging())
+                {
+                    InstallerBackend.HoldWorkingFolder(locks, folder, false);
+                    using (Stream input = response.GetResponseStream())
+                    using (FileStream output = SafeFiles.CreateStagedFile(destination))
+                        input.CopyTo(output);
+                }
             }
             SetupDiagnostics.Info("Downloaded " + url + " (" + new FileInfo(destination).Length + " bytes).");
             return destination;
