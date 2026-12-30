@@ -12,7 +12,7 @@ Manage mods for several games from one installation. Try a new load order in a s
 | --- | --- | --- |
 | Windows x64 | **[2.0.0 stable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** | New installations and updates, including RC.7. |
 | Windows x64 | [RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Earlier builds](HISTORY.md) | If you need a specific older version. Back up your data first. |
-| Linux x86-64 | [1.0.0 candidate guide](docs/user-guide/linux-wine-proton.md) · [Earlier preview](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) | Native Steam and Proton Experimental. Separate installer and update channel. |
+| Linux x86-64 | [1.0.0 RC.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1) · [Guide](docs/user-guide/linux-wine-proton.md) · [Earlier preview](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) | Native Steam and Proton Experimental. Separate installer and update channel. |
 
 ### What's new in 2.0.0
 
@@ -84,7 +84,7 @@ Check the requirements of each mod before adding a framework.
 
 </details>
 
-### Linux 1.0.0
+### Linux 1.0.0-rc.1
 
 This branch builds the Linux candidate on the Windows 2.0.0 core. Extract the Linux archive and open **Instalar MO2 Revamped**. The installer detects Steam libraries and can request Proton Experimental. Existing managed RC.6 installations keep their prefixes. [Installation, updates and rollback](docs/user-guide/linux-wine-proton.md) · [Build instructions](source/revamped/installer/linux/README.md)
 

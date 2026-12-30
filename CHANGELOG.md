@@ -1,5 +1,17 @@
 # Changelog
 
+## Linux 1.0.0 RC.1 · x86-64
+
+[Release notes](docs/GITHUB-RELEASE-Linux-1.0.0-rc.1.md) · [Install or roll back](docs/user-guide/linux-wine-proton.md) · [Guía en español](docs/user-guide/es/linux-wine-proton.md)
+
+- Update managed Linux Dev Preview 1 installations in place and restore the previous program version when needed.
+- Detect native Steam libraries and Proton Experimental, and prepare missing game prefixes for Skyrim SE and Fallout New Vegas.
+- Improve text rendering, column widths and window layout under Proton.
+- Recover missing Nexus categories from matching download metadata and keep selected subcategories visible.
+- Ask before running C# mod installers in collections and move third-party Wabbajack downloads to the browser.
+
+Windows 2.0.0 remains the recommended Windows download.
+
 ## 2.0.0 · Windows x64
 
 [Download](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0) · [Detailed notes](docs/Windows-2.0.0.md) · [Novedades en español](docs/Windows-2.0.0.es.md) · [Installation and recovery](docs/user-guide/installing-and-updating.md)

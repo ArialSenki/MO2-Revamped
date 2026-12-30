@@ -32,7 +32,7 @@ Para volver atrás, abre el instalador y elige **Restaurar copia anterior** ante
 ## Otras versiones
 
 - [RC.7 para Windows](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Historial de versiones](HISTORY.md).
-- [Linux 1.0.0 para pruebas finales](docs/user-guide/es/linux-wine-proton.md) usa Steam nativo y Proton Experimental. Tiene [instalador y actualizaciones independientes](source/revamped/installer/linux/README.md). [Vista previa anterior de RC.6](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6).
+- [Linux 1.0.0 RC.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1) · [Guía para las pruebas finales](docs/user-guide/es/linux-wine-proton.md) usa Steam nativo y Proton Experimental. Tiene [instalador y actualizaciones independientes](source/revamped/installer/linux/README.md). [Vista previa anterior de RC.6](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6).
 
 ## Ayuda
 

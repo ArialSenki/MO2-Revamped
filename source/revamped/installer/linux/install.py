@@ -17,7 +17,7 @@ import zipfile
 
 from steam import GAMES, PROTON, environment, scan, steam_root
 
-VERSION = "1.0.0"
+VERSION = "1.0.0-rc.1"
 TITLE = "MO2 Revamped · Linux " + VERSION
 HOME = Path.home()
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")

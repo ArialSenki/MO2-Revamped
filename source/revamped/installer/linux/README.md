@@ -1,4 +1,4 @@
-# MO2 Revamped for Linux 1.0.0
+# MO2 Revamped for Linux 1.0.0-rc.1
 
 [Guía en español](../../../../docs/user-guide/es/linux-wine-proton.md) · [English guide](../../../../docs/user-guide/linux-wine-proton.md)
 
@@ -44,7 +44,7 @@ Build both executables in a separate directory following the [MSVC and Proton re
 
 ```bash
 cp "$build/out/ModOrganizer.exe" "$build/out/nxmhandler.exe" overrides/
-printf '1.0.0\n' > overrides/linux-version.txt
+printf '1.0.0-rc.1\n' > overrides/linux-version.txt
 cc -Wall -Wextra -Werror -O2 -s -no-pie -Wl,-z,relro,-z,now "$linux/desktop.c" -o stub
 python3 -B "$linux/package.py" resources/Mo2RevampedSetup.payload-manifest.json \
   "$repo/source/revamped/branding/MO2-Revamped-icon.png" \

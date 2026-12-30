@@ -20,7 +20,7 @@ class FreshInstall(unittest.TestCase):
         self.exe = self.base / "pfx/drive_c/MO2 Revamped/ModOrganizer.exe"
         self.package = Path(temp.name) / "installer"
         self.tracked = {"ModOrganizer.exe": b"linux", "dlls/runtime.dll": b"library",
-                        "linux-version.txt": b"1.0.0"}
+                        "linux-version.txt": i.VERSION.encode("ascii")}
         self.pack()
         for key, value in (("DATA", self.data), ("BASE", self.base), ("EXE", self.exe),
                            ("DESKTOP", self.desktop), ("spanish", True), ("status", lambda *a: None),

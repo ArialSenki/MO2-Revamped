@@ -1,4 +1,4 @@
-# MO2 Revamped 1.0.0 para Linux
+# MO2 Revamped 1.0.0-rc.1 para Linux
 
 [Read in English](../linux-wine-proton.md) · [Guía de usuario](README.md)
 

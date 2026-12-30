@@ -232,7 +232,7 @@ class _Dialog:
 
 class _Assistant(_Dialog):
     def __init__(self, *, action, can_rollback, destination, games, proton_ready, icon,
-                 perform, launch, version="1.0.0", set_spanish=None, cancel_wait=None):
+                 perform, launch, version="1.0.0-rc.1", set_spanish=None, cancel_wait=None):
         self.perform, self.launch = perform, launch
         self.set_spanish, self.cancel_wait = set_spanish, cancel_wait
         self.action, self.can_rollback = action, can_rollback
@@ -397,7 +397,7 @@ class _Assistant(_Dialog):
             self.window.close()
 
 
-def error(message, icon=None, version="1.0.0"):
+def error(message, icon=None, version="1.0.0-rc.1"):
     """Show an error that prevented setup from starting, even if the package is unreadable."""
     dialog = _Dialog(icon, version)
     dialog.result = 1

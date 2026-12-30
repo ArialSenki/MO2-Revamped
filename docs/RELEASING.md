@@ -4,7 +4,17 @@ What a release needs so that the update notice in MO2 Revamped tells users
 about it correctly. The build itself is described in [BUILDING.md](BUILDING.md),
 and what was checked for each release goes in [RELEASE-AUDIT.md](RELEASE-AUDIT.md).
 
-## Version
+## Linux packages
+
+The Linux installer has its own version. Set `VERSION` in
+`source/revamped/installer/linux/install.py` and use the same value in the
+`linux-version.txt` override. The editor reads that marker under Proton.
+For Linux 1.0.0 RC.1, the package version is `1.0.0-rc.1` and the prerelease
+tag is `linux-v1.0.0-rc.1`. Keep the Windows compatibility version unchanged.
+Check the Linux archive on a native filesystem and publish it separately from
+the Windows installer. Use the [Linux recipe](../source/revamped/installer/linux/README.md).
+
+## Windows version
 
 The version is written in four places, and they must agree:
 
