@@ -1,4 +1,5 @@
 #include "winrarfallback.h"
+#include "winrarbudget.h"
 
 #include <log.h>
 #include <utility.h>
@@ -18,6 +19,9 @@
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSet>
+#include <QStorageInfo>
+
+#include <windows.h>
 
 using namespace MOBase;
 
@@ -149,6 +153,15 @@ void removeLeftovers()
 bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
              const QString& destination, QString& error, bool& incomplete)
 {
+  return detail::extractWithSpaceLimit(parent, winrar, archivePath, destination,
+                                       error, incomplete, {});
+}
+
+bool detail::extractWithSpaceLimit(QWidget* parent, const QString& winrar,
+                                   const QString& archivePath, const QString& destination,
+                                   QString& error, bool& incomplete,
+                                   const std::function<qint64()>& spaceLimit)
+{
   error.clear();
   incomplete = false;
   // Keep the version requirement at the process boundary as well as in the
@@ -157,8 +170,34 @@ bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
     error = tr("WinRAR 7.13 or newer is required to extract archives safely.");
     return false;
   }
-  if (!QDir().mkpath(destination)) {
+  // Only remove a directory we created. Make the final component separately
+  // so a directory created by someone else never becomes ours to clean up.
+  const QFileInfo target(QDir(destination).absolutePath());
+  const bool create = !target.isDir();
+  if (create && (!QDir().mkpath(target.absolutePath()) ||
+                 !target.absoluteDir().mkdir(target.fileName()))) {
     error = tr("The folder to extract to could not be created.");
+    return false;
+  }
+  auto cleanup = qScopeGuard([&] {
+    if (create && !QDir(destination).removeRecursively()) {
+      log::warn("could not remove the WinRAR folder {}", destination);
+    }
+  });
+
+  using Budget = Revamped::ExtractionBudget;
+  const auto spaceError = tr("Not enough free space or extraction limit exceeded "
+                             "(128 GiB, with 512 MiB left free).");
+  QStorageInfo volume(destination);
+  const auto available = [&]() -> qint64 {
+    volume.refresh();
+    const qint64 bytes = volume.isValid() && volume.isReady() ? volume.bytesAvailable() : -1;
+    return spaceLimit ? qMin(bytes, spaceLimit()) : bytes;
+  };
+  const Budget budget(available());
+  auto preflight = budget;
+  if (!preflight.admit(0, 1)) {
+    error = spaceError;
     return false;
   }
 
@@ -177,6 +216,24 @@ bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
     return false;
   }
 
+  // Keep a query handle for the final sample even if WinRAR exits during
+  // waitForFinished. Process I/O avoids rescanning a growing tree on every
+  // tick and counts writes while the extractor still holds the file open.
+  const HANDLE child = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                     DWORD(process.processId()));
+  const auto release = qScopeGuard([child] {
+    if (child) {
+      ::CloseHandle(child);
+    }
+  });
+  const auto stop = [&] {
+    if (process.state() != QProcess::NotRunning) {
+      process.kill();
+      process.waitForFinished(10000);
+    }
+    return false;
+  };
+
   QProgressDialog progress(tr("Extracting %1 with WinRAR…")
                                .arg(QFileInfo(archivePath).fileName()),
                            tr("Cancel"), 0, 0, parent);
@@ -184,15 +241,24 @@ bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
   progress.setWindowModality(Qt::WindowModal);
   progress.setMinimumDuration(500);
 
-  while (!process.waitForFinished(100)) {
-    if (process.state() == QProcess::NotRunning) {
-      break;  // cov-exclude: a race, WinRAR ending between the wait that timed out and this look
+  for (;;) {
+    const bool finished = process.waitForFinished(50) ||
+                          process.state() == QProcess::NotRunning;
+    IO_COUNTERS io{};
+    if (!child || !::GetProcessIoCounters(child, &io)) {
+      error = tr("MO2 could not monitor the amount of data written by WinRAR.");
+      return stop();
+    }
+    if (io.WriteTransferCount > budget.remaining || available() < qint64(Budget::reserve)) {
+      error = spaceError;
+      return stop();
+    }
+    if (finished) {
+      break;
     }
     QCoreApplication::processEvents();
     if (progress.wasCanceled()) {
-      process.kill();
-      process.waitForFinished(10000);
-      return false;
+      return stop();
     }
   }
   progress.close();
@@ -203,15 +269,20 @@ bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
     error = tr("WinRAR stopped with code %1.").arg(process.exitCode());
     return false;
   }
-  if (process.exitCode() == 1) {
-    log::warn("WinRAR extracted {} with non-fatal errors", archivePath);
-    incomplete = true;
-  }
   if (QDir(destination).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden |
                                 QDir::System)) {
     error = tr("WinRAR extracted nothing.");
     return false;
   }
+  if (!detail::fits(destination, budget) || available() < qint64(Budget::reserve)) {
+    error = spaceError;
+    return false;
+  }
+  if (process.exitCode() == 1) {
+    log::warn("WinRAR extracted {} with non-fatal errors", archivePath);
+    incomplete = true;
+  }
+  cleanup.dismiss();
   return true;
 }
 

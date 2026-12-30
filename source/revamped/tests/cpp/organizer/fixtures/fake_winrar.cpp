@@ -3,6 +3,7 @@
 // WinRAR ("x -ibck -inul -y -o+ -p- -- <archive> <folder>\") and acts on the archive's file name:
 //   "crash"    ends with an access violation
 //   "slow"     waits 15 s (the test cancels it)
+//   "budget"   writes two small files, then waits for MO2 to stop it
 //   "fail"     ends with exit code 2
 //   "nothing"  ends with 0 and extracts nothing
 //   "partial"  extracts and ends with 1 (non-fatal errors)
@@ -57,9 +58,17 @@ int wmain(int argc, wchar_t** argv)
     HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h != INVALID_HANDLE_VALUE) {
       DWORD written = 0;
-      WriteFile(h, "data", 4, &written, nullptr);
+      if (has(name, L"budget")) {
+        const char data[16384] = {};
+        WriteFile(h, data, sizeof(data), &written, nullptr);
+      } else {
+        WriteFile(h, "data", 4, &written, nullptr);
+      }
       CloseHandle(h);
     }
+  }
+  if (has(name, L"budget")) {
+    Sleep(15000);
   }
   return has(name, L"partial") ? 1 : 0;
 }

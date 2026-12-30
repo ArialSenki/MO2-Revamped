@@ -7,6 +7,7 @@
 // progress, cancel, a path leaving the folder, files that can't be written).
 // Build and run: coverage.ps1 -Only organizer -OnlyTests winrarfallback_test
 #include "winrarfallback.h"
+#include "winrarbudget.h"
 
 #include "testdialogs.h"
 #include "testkit.h"
@@ -160,6 +161,60 @@ void extracting(QWidget& parent)
   CHECK(extract(&parent, exe("new"), g_root + "/archives/partial.rar", dest, error, incomplete));
   CHECK(incomplete);
   CHECK(kit::logHas("non-fatal errors"));
+
+  // The fake process writes just 8 bytes. The two files and their directory
+  // each cost at least one block, even when it finishes before the first poll.
+  using Budget = Revamped::ExtractionBudget;
+  constexpr qint64 reserve = qint64(Budget::reserve);
+  CHECK(WinRARFallback::detail::fits(dest, Budget(reserve + 3 * 4096)));
+  CHECK(!WinRARFallback::detail::fits(dest, Budget(reserve + 3 * 4096 - 1)));
+  const QString limited = g_root + "/extract/limited";
+  auto refused = [&](const QString& name, const std::function<qint64()>& limit) {
+    const QString source = g_root + "/archives/" + name + ".rar";
+    kit::write(source, "x");
+    incomplete = true;
+    CHECK(!WinRARFallback::detail::extractWithSpaceLimit(
+        &parent, exe("new"), source, limited, error, incomplete, limit));
+    CHECK(!incomplete && error.contains("Not enough free space or extraction limit exceeded"));
+    CHECK(!QFileInfo::exists(limited));
+  };
+  // Before launch, and after a fast exit with a non-fatal error. Neither
+  // case can offer an incomplete installation.
+  int probes = 0;
+  refused("mod", [&] {
+    ++probes;
+    return reserve + 4095;
+  });
+  CHECK(probes == 1);
+  refused("partial", [] { return reserve + 3 * 4096 - 1; });
+
+  // The stand-in waits 15 seconds after writing 32 KiB. A stuck monitor
+  // must fail the test instead of silently passing on the final scan.
+  QTimer watchdog;
+  watchdog.setSingleShot(true);
+  QObject::connect(&watchdog, &QTimer::timeout, &parent, [&parent] {
+    if (auto* progress = parent.findChild<QProgressDialog*>()) {
+      progress->cancel();
+    }
+  });
+  watchdog.start(5000);
+  refused("budget", [] { return reserve + 24 * 1024; });
+  CHECK(watchdog.isActive());
+  bool sawPartial = false;
+  watchdog.start(5000);
+  refused("budget", [&] {
+    sawPartial = QFileInfo::exists(limited + "/a.txt");
+    return sawPartial ? reserve - 1 : reserve + 1024 * 1024;
+  });
+  CHECK(sawPartial && watchdog.isActive());
+  watchdog.stop();
+
+  // A fresh run can reuse the path. On failure an existing destination
+  // still belongs to the caller.
+  CHECK(extract(&parent, exe("new"), archive, limited, error, incomplete));
+  CHECK(!WinRARFallback::detail::extractWithSpaceLimit(
+      &parent, exe("new"), archive, limited, error, incomplete, [] { return qint64(-1); }));
+  CHECK(kit::read(limited + "/a.txt") == "data");
 
   // an error code, a crash
   kit::write(g_root + "/archives/fail.rar", "x");
