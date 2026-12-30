@@ -73,8 +73,16 @@ constexpr qint64 QueueTimeoutMs = 120000;
 // a collection's archive holds collection.json and its bundled mods
 constexpr qint64 MaxArchiveSize = qint64(2) << 30;
 
-// collection.json is read whole; real ones are well under a megabyte
-constexpr qint64 MaxManifestSize = qint64(64) << 20;
+ManifestLimits manifestLimits()
+{
+  ManifestLimits limits;
+  limits.bytes        = scaled(limits.bytes);
+  limits.mods         = scaled(limits.mods);
+  limits.gameVersions = scaled(limits.gameVersions);
+  limits.stringBytes  = scaled(limits.stringBytes);
+  return limits;
+}
+
 // an INI tweak's file (a few lines)
 constexpr qint64 MaxIniTweakSize = qint64(4) << 20;
 
@@ -957,8 +965,26 @@ void CollectionSession::onApiResult(QVariant, QVariant result, int id)
     m_latestRevision =
         c.value("latestPublishedRevision").toMap().value("revisionNumber").toInt();
 
+    // Nexus can also supply the whole mod list in reduced mode. Check the
+    // number of rows before building the map, even if file IDs repeat.
+    const auto limits = manifestLimits();
+    const auto files = r.value("modFiles").toList();
+    const auto versions = r.value("gameVersions").toList();
+    if (files.size() > limits.mods || versions.size() > limits.gameVersions) {
+      fail(tr("The collection's mod list is too large."));
+      return;
+    }
+    qsizetype textLeft = limits.textBytes / sizeof(QChar);
+    auto fits = [&](const QString& text) {
+      if (text.size() > limits.stringBytes / qsizetype(sizeof(QChar)) ||
+          text.size() > textLeft) {
+        return false;
+      }
+      textLeft -= text.size();
+      return true;
+    };
     m_files.clear();
-    for (const QVariant& v : r.value("modFiles").toList()) {
+    for (const QVariant& v : files) {
       const QVariantMap mf   = v.toMap();
       const QVariantMap file = mf.value("file").toMap();
       NexusFile f;
@@ -975,11 +1001,21 @@ void CollectionSession::onApiResult(QVariant, QVariant result, int id)
       f.optional = mf.value("optional").toBool();
       f.fileCategory = file.value("category").toString();
       f.modStatus    = file.value("mod").toMap().value("status").toString();
+      if (!fits(f.name) || !fits(f.version) || !fits(f.uri) || !fits(f.modName) ||
+          !fits(f.category) || !fits(f.fileCategory) || !fits(f.modStatus)) {
+        fail(tr("The collection's mod list is too large."));
+        return;
+      }
       m_files[mf.value("fileId").toInt()] = f;
     }
     m_gameVersions.clear();
-    for (const QVariant& v : r.value("gameVersions").toList()) {
-      const QString version = v.toMap().value("reference").toString().trimmed();
+    for (const QVariant& v : versions) {
+      const QString reference = v.toMap().value("reference").toString();
+      if (!fits(reference)) {
+        fail(tr("The collection's mod list is too large."));
+        return;
+      }
+      const QString version = reference.trimmed();
       if (!version.isEmpty() && !m_gameVersions.contains(version)) {
         m_gameVersions.append(version);
       }
@@ -1150,9 +1186,11 @@ void CollectionSession::readManifest()
   // decompressor goes through what comes before collection.json, and the
   // window (and MO2) kept still meanwhile
   QString problem;
-  QByteArray manifestData;
+  std::optional<CollectionManifest> parsed;
+  bool overLimit = false;
+  const auto limits = manifestLimits();
   const QString archivePath = m_archivePath;
-  runOnWorker(m_waiting, [&problem, &manifestData, archivePath] {
+  runOnWorker(m_waiting, [&problem, &parsed, &overLimit, limits, archivePath] {
     std::unique_ptr<Archive> archive = CreateArchive();
     if (!archive->isValid()) {
       problem = tr("the archive library couldn't be loaded");
@@ -1173,9 +1211,9 @@ void CollectionSession::readManifest()
     QTemporaryDir temp;
     if (manifestFile == nullptr) {
       problem = tr("it has no collection.json");
-    } else if (manifestFile->getSize() > uint64_t(scaled(MaxManifestSize))) {
+    } else if (manifestFile->getSize() > uint64_t(limits.bytes)) {
       // MO2 Revamped: before it is written out, not after
-      problem = tr("collection.json is too large");
+      overLimit = true;
     } else if (!temp.isValid()) {
       problem = tr("no temporary folder");
     } else {
@@ -1187,24 +1225,33 @@ void CollectionSession::readManifest()
         QFile f(QDir(temp.path()).filePath("collection.json"));
         if (!f.open(QIODevice::ReadOnly)) {
           problem = tr("collection.json couldn't be read");  // cov-exclude: the file was just extracted into the temporary folder
-        } else if (f.size() > scaled(MaxManifestSize)) {
-          problem = tr("collection.json is too large");  // cov-exclude: the size was checked before it was extracted
-        } else {  // cov-exclude: the jump past the branches above, which can't be made
-          manifestData = f.readAll();
+        } else if (const auto size = f.size(); size > limits.bytes) {
+          overLimit = true;
+        } else {
+          const QByteArray data = f.read(size);
+          if (data.size() != size || !f.atEnd()) {
+            problem = tr("collection.json couldn't be read");
+          } else {
+            QString error;
+            parsed = CollectionManifest::parse(data, &error, limits, &overLimit);
+            if (!parsed) {
+              problem = tr("collection.json is not valid: %1").arg(error);
+            }
+          }
         }
       }
     }
     archive->close();
   });
-  if (problem.isEmpty()) {
-    QString error;
-    auto m = CollectionManifest::parse(manifestData, &error);
-    if (!m) {
-      problem = tr("collection.json is not valid: %1").arg(error);
-    } else {
-      m_manifest     = std::move(*m);
-      m_haveManifest = true;
-    }
+  // A limit is deterministic. Keep the cached archive, don't download it
+  // again or start an incomplete collection without the curator's choices.
+  if (overLimit) {
+    fail(tr("The collection couldn't be read: %1.").arg(tr("collection.json is too large")));
+    return;
+  }
+  if (parsed) {
+    m_manifest     = std::move(*parsed);
+    m_haveManifest = true;
   }
 
   if (!m_haveManifest) {

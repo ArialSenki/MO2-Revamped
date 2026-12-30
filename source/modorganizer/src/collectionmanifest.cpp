@@ -9,6 +9,7 @@
 #include <memory>
 #include <QSet>
 #include <algorithm>
+#include <array>
 #include <map>
 #include <set>
 
@@ -86,6 +87,96 @@ QString pluginRefName(const QJsonValue& v)
     return v.toString();
   }
   return v.toObject().value("name").toString();
+}
+
+// Charge a container's first member and each comma outside strings. This
+// counts duplicate object keys before Qt merges them and tiny values before
+// the DOM allocates a slot for each. Leave JSON syntax and decoding to Qt.
+bool withinJsonLimits(const QByteArray& json, const ManifestLimits& limits)
+{
+  if (json.size() > limits.bytes) {
+    return false;
+  }
+  std::array<qsizetype, 64> members{};
+  size_t depth       = 0;
+  qsizetype values   = 0;
+  qsizetype textLeft = limits.textBytes;
+  for (qsizetype i = 0; i < json.size(); ++i) {
+    const char c = json.at(i);
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+      continue;
+    }
+    if (c == ']' || c == '}') {
+      if (depth == 0) {
+        break;  // unmatched closing delimiter, rejected by fromJson
+      }
+      --depth;
+      continue;
+    }
+    if (depth && (members[depth - 1] == 0 || c == ',')) {
+      if (++members[depth - 1] > limits.members || ++values > limits.values) {
+        return false;
+      }
+    }
+    if (c == '[' || c == '{') {
+      if (depth == members.size()) {
+        return false;
+      }
+      members[depth++] = 0;
+    } else if (c == '"') {
+      const qsizetype start = ++i;
+      while (i < json.size() && json.at(i) != '"') {
+        if (json.at(i) == '\\') {
+          ++i;
+        }
+        ++i;
+      }
+      const qsizetype bytes = i - start;
+      if (bytes > limits.stringBytes || bytes > textLeft) {
+        return false;
+      }
+      textLeft -= bytes;
+    }
+  }
+  return true;
+}
+
+// Check the decoded field names and all list sizes before reserving mods or
+// constructing any records. Empty or ignored entries still use a slot.
+bool withinRecordLimits(const QJsonObject& root, const ManifestLimits& limits)
+{
+  qsizetype left = limits.records;
+  auto fits = [&](qsizetype count, qsizetype maximum) {
+    if (count > maximum || count > left) {
+      return false;
+    }
+    left -= count;
+    return true;
+  };
+  const QJsonArray mods = root.value("mods").toArray();
+  const QJsonArray rules = root.value("pluginRules").toObject().value("plugins").toArray();
+  if (!fits(mods.size(), limits.mods) ||
+      !fits(root.value("info").toObject().value("gameVersions").toArray().size(),
+            limits.gameVersions) ||
+      !fits(root.value("modRules").toArray().size(), limits.rules) ||
+      !fits(root.value("plugins").toArray().size(), limits.plugins) ||
+      !fits(rules.size(), limits.rules)) {
+    return false;
+  }
+  for (const auto& v : mods) {
+    const auto mod = v.toObject();
+    if (!fits(mod.value("hashes").toArray().size(), limits.filesPerMod) ||
+        !fits(mod.value("fileOverrides").toArray().size(), limits.filesPerMod) ||
+        !fits(mod.value("patches").toObject().size(), limits.filesPerMod)) {
+      return false;
+    }
+  }
+  for (const auto& rule : rules) {
+    if (!fits(rule.toObject().value("after").toArray().size(), limits.plugins)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 }  // namespace
@@ -183,8 +274,25 @@ QString CollectionMod::choicesJson() const
 }
 
 std::optional<CollectionManifest> CollectionManifest::parse(const QByteArray& json,
-                                                            QString* error)
+                                                            QString* error,
+                                                            const ManifestLimits& limits,
+                                                            bool* overLimit)
 {
+  if (overLimit) {
+    *overLimit = false;
+  }
+  auto tooLarge = [&]() -> std::optional<CollectionManifest> {
+    if (overLimit) {
+      *overLimit = true;
+    }
+    if (error) {
+      *error = QStringLiteral("collection.json is too large");
+    }
+    return {};
+  };
+  if (!withinJsonLimits(json, limits)) {
+    return tooLarge();
+  }
   QJsonParseError pe;
   const QJsonDocument doc = QJsonDocument::fromJson(json, &pe);
   if (pe.error != QJsonParseError::NoError) {
@@ -208,6 +316,9 @@ std::optional<CollectionManifest> CollectionManifest::parse(const QByteArray& js
     return {};
   }
 
+  if (!withinRecordLimits(root, limits)) {
+    return tooLarge();
+  }
   CollectionManifest c;
 
   const QJsonObject info = root.value("info").toObject();

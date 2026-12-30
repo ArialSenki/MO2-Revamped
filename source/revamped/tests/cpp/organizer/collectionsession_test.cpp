@@ -821,7 +821,12 @@ void testArchiveDownload()
     again->push("12345");
     again->finish();
     CHECK(until([&] { return r.s->stage() == Stage::Error; }));
-    CHECK(r.s->errorText() == "The collection couldn't be read: it has no collection.json.");
+    const QString expected = "The collection couldn't be read: the archive couldn't be opened.";
+    if (r.s->errorText() != expected) {
+      std::printf("  retry: expected '%s', got '%s'\n", qPrintable(expected),
+                  qPrintable(r.s->errorText()));
+    }
+    CHECK(r.s->errorText() == expected);
   }
   {
     Rig r("dl-ext2");
@@ -958,12 +963,13 @@ void testManifestProblems()
   const QByteArray badJson        = archiveOf("{ this is not json");
   const QByteArray notACollection = archiveOf("{\"mods\": []}");
 
-  // without Nexus' list there is nothing to fall back on: an error that says why
+  // The archive reader rejects a nameless stream. Only an archive that
+  // actually opened can report a missing collection.json.
   const std::vector<std::pair<QByteArray, QString>> broken = {
-      {notZip, "it has no collection.json"},
+      {notZip, "the archive couldn't be opened"},
       {noManifest, "it has no collection.json"},
       {badJson, "collection.json is not valid"},
-      {notACollection, "collection.json is not valid"}};
+      {notACollection, "collection.json is not valid: no info or mods"}};
   for (const auto& [bytes, why] : broken) {
     Rig r("manifest-broken");
     placeArchive(r, bytes);
@@ -971,6 +977,10 @@ void testManifestProblems()
     r.s->load();
     r.answer("graphql", revisionAnswer(1, {}, ""));  // no link: no second fetch
     CHECK(r.s->stage() == Stage::Error);
+    if (!r.s->errorText().contains(why)) {
+      std::printf("  manifest: expected '%s', got '%s'\n", qPrintable(why),
+                  qPrintable(r.s->errorText()));
+    }
     CHECK(r.s->errorText().contains(why));
     CHECK(r.s->errorText().startsWith("The collection couldn't be read: "));
   }
@@ -1064,6 +1074,48 @@ void testManifestProblems()
     r.answer("graphql", revisionAnswer(1, {}, ""));
     CHECK(r.s->stage() == Stage::Error && r.s->errorText().contains("too large"));
   }
+}
+
+void testManifestLimits()
+{
+  Scale scale(10000);  // two mods, one game version, 104 bytes per string
+  const QJsonArray mods{modJson("One", "nexus", 1, 11), modJson("Two", "nexus", 2, 22)};
+  {
+    Rig r("manifest-limit-ok");
+    readyWith(r, archiveOf(manifestOf(mods)), twoFiles());
+    CHECK(r.s->stage() == Stage::Ready && !r.s->isReduced());
+    CHECK(r.s->entries().size() == 2 && r.s->entries()[0].category == "Gameplay");
+  }
+  // An over-limit manifest isn't a damaged download. Keep it and stop,
+  // including when a download link and a fallback list are available.
+  auto refused = [&](const QByteArray& data) {
+    Rig r("manifest-limit");
+    readyWith(r, archiveOf(data), twoFiles());
+    CHECK(r.s->stage() == Stage::Error);
+    CHECK(r.s->errorText().contains("collection.json is too large"));
+    CHECK(r.s->entries().empty() && r.s->manifest().mods.empty() && !r.s->isReduced());
+    CHECK(r.lastId("api") < 0 && QFile::exists(r.archivePath()));
+  };
+  refused(R"({"info":{},"mods":[{},{},{}]})");
+  refused(manifestOf(mods, {{"other", QString(105, 'a')}}));
+  refused(manifestOf(mods, {{"other", QJsonArray{QString(7000, 'a')}}}));
+
+  // Limit Nexus' reduced list before repeated file IDs or version strings
+  // are merged. A rejected response doesn't start a download either.
+  auto refusedList = [](const QVariantList& files, const QStringList& versions) {
+    Rig r("manifest-limit-nexus");
+    r.make();
+    r.s->load();
+    r.answer("graphql", revisionAnswer(1, files, "/v2/x", "skyrimspecialedition", versions));
+    CHECK(r.s->stage() == Stage::Error && r.s->errorText().contains("mod list is too large"));
+    CHECK(r.lastId("api") < 0 && r.s->entries().empty());
+  };
+  auto files = twoFiles();
+  files.append(nexusFile(11, 1, "Duplicate"));
+  refusedList(files, {});
+  refusedList(twoFiles(), {"1", "1"});
+  refusedList({nexusFile(11, 1, QString(60, 'x'))}, {});
+  refusedList({}, {QString(60, 'x')});
 }
 
 void testEntries()
@@ -4766,6 +4818,7 @@ int main(int argc, char** argv)
   run("testFindArchive", testFindArchive);
   run("testArchiveDownload", testArchiveDownload);
   run("testManifestProblems", testManifestProblems);
+  run("testManifestLimits", testManifestLimits);
   run("testEntries", testEntries);
   run("testNames", testNames);
   run("testPremiumRun", testPremiumRun);

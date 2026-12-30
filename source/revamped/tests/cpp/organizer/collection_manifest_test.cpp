@@ -156,6 +156,84 @@ void testParseErrors()
   CHECK(c && c->installOrder().empty() && c->findMod(ModReference()) == -1);
 }
 
+void testParseLimits()
+{
+  auto rejects = [](const QByteArray& data, const ManifestLimits& limits) {
+    bool overLimit = false;
+    QString error;
+    CHECK(!CollectionManifest::parse(data, &error, limits, &overLimit));
+    CHECK(overLimit && error == "collection.json is too large");
+  };
+
+  // Two keys, two arrays/objects at the root and two empty records. All the
+  // limits are inclusive, and lowering any one of them rejects the input.
+  const QByteArray data = R"({"info":{},"mods":[{},{}]})";
+  ManifestLimits exact;
+  exact.bytes = data.size();
+  exact.values = 4;
+  exact.members = 2;
+  exact.stringBytes = 4;
+  exact.textBytes = 8;
+  exact.mods = exact.records = 2;
+  bool overLimit = true;
+  CHECK(CollectionManifest::parse(data, nullptr, exact, &overLimit).has_value());
+  CHECK(!overLimit);
+  for (auto field : {&ManifestLimits::bytes, &ManifestLimits::values, &ManifestLimits::members,
+                     &ManifestLimits::stringBytes, &ManifestLimits::textBytes,
+                     &ManifestLimits::mods, &ManifestLimits::records}) {
+    auto smaller = exact;
+    --(smaller.*field);
+    rejects(data, smaller);
+  }
+  CHECK(!CollectionManifest::parse("}", nullptr, {}, &overLimit) && !overLimit);
+
+  // The byte scan includes unused fields, duplicate object members, scalars
+  // and nested choices. Punctuation inside strings is just text.
+  ManifestLimits tree;
+  tree.members = 2;
+  rejects(R"({"info":{},"mods":[{"choices":{"a":1,"a":2,"a":3}}]})", tree);
+  rejects(R"({"info":{},"mods":[{"unknown":[1,2,null]}]})", tree);
+  const QByteArray punctuation =
+      R"({"info":{"name":"\\\",[}{,,"},"mods":[{"choices":[true,false]}]})";
+  CHECK(CollectionManifest::parse(punctuation, nullptr, tree).has_value());
+  tree.values = 5;
+  rejects(R"({"info":{},"mods":[{"choices":[[0]]}]})", tree);
+  tree = {};
+  tree.stringBytes = 7;
+  rejects(R"({"info":{},"mods":[{"choices":{"name":"\u0041BC"}}]})", tree);
+  rejects(R"({"info":{},"mods":[{"choices":{"toolong!":0}}]})", tree);
+  auto nested = [](int levels) {
+    return QByteArray(R"({"info":{},"mods":[],"other":)") + QByteArray(levels, '[') +
+           "0" + QByteArray(levels, ']') + "}";
+  };
+  CHECK(CollectionManifest::parse(nested(63)).has_value());  // plus the root
+  rejects(nested(64), {});
+
+  // Field-specific limits apply to the decoded names, before filtering
+  // empty records or populating any of the lists.
+  ManifestLimits one;
+  one.mods = one.gameVersions = one.plugins = one.rules = one.filesPerMod = 1;
+  rejects(R"({"info":{},"m\u006fds":[0,0]})", one);
+  rejects(R"({"info":{"gameVersions":["a","a"]},"mods":[]})", one);
+  rejects(R"({"info":{},"mods":[],"modRules":[{},{}]})", one);
+  rejects(R"({"info":{},"mods":[],"plugins":[{},{}]})", one);
+  rejects(R"({"info":{},"mods":[],"pluginRules":{"plugins":[{},{}]}})", one);
+  rejects(R"({"info":{},"mods":[],"pluginRules":{"plugins":[{"after":["a","b"]}]}})", one);
+  rejects(R"({"info":{},"mods":[{"hashes":[{},{}]}]})", one);
+  rejects(R"({"info":{},"mods":[{"fileOverrides":["a","b"]}]})", one);
+  rejects(R"({"info":{},"mods":[{"patches":{"a":"1","b":"2"}}]})", one);
+  const QByteArray combined = R"({
+    "info":{}, "mods":[{"hashes":[{}]},{"patches":{"a":"1"},"fileOverrides":["b"]}],
+    "pluginRules":{"plugins":[{"name":"b","after":["a"]}]}
+  })";
+  ManifestLimits all;
+  all.records = 7;
+  CHECK(CollectionManifest::parse(combined, nullptr, all).has_value());
+  --all.records;
+  rejects(combined, all);
+  CHECK(!CollectionManifest::parse(combined, nullptr, all));
+}
+
 void testSourceTypes()
 {
   CHECK(sourceTypeFromString("nexus") == SourceType::Nexus);
@@ -590,6 +668,7 @@ int main()
 {
   testParse();
   testParseErrors();
+  testParseLimits();
   testSourceTypes();
   testLinks();
   testFindMod();

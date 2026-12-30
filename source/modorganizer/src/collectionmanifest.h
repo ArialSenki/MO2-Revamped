@@ -134,6 +134,24 @@ struct PluginRule
   QStringList after;
 };
 
+// The JSON tree and the records we build from it have different costs.
+// The first group includes unknown fields, duplicate keys and installer choices.
+struct ManifestLimits
+{
+  qsizetype bytes       = 64 << 20;
+  qsizetype values      = 1'000'000;
+  qsizetype members     = 250'000;  // in any single array or object
+  qsizetype stringBytes = 1 << 20;  // encoded bytes, including escapes
+  qsizetype textBytes   = 48 << 20; // all strings, keys included
+
+  qsizetype mods         = 20'000;
+  qsizetype gameVersions = 1'024;
+  qsizetype plugins      = 20'000;
+  qsizetype rules        = 100'000;
+  qsizetype filesPerMod  = 250'000;
+  qsizetype records      = 500'000;  // all lists combined, including nested ones
+};
+
 struct CollectionManifest
 {
   QString author;
@@ -158,7 +176,9 @@ struct CollectionManifest
 
   // nothing, with the reason in error, when the text isn't a collection
   static std::optional<CollectionManifest> parse(const QByteArray& json,
-                                                 QString* error = nullptr);
+                                                 QString* error = nullptr,
+                                                 const ManifestLimits& limits = {},
+                                                 bool* overLimit = nullptr);
 
   // the indexes of mods[] by phase, then in their order
   std::vector<int> installOrder() const;
