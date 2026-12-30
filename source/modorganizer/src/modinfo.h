@@ -323,6 +323,12 @@ public:  // IModInterface implementations / Re-declaration
    */
   virtual QString repository() const override { return ""; }
 
+  bool usesNexusRepository() const
+  {
+    const auto source = repository().trimmed();
+    return source.isEmpty() || source.compare("Nexus", Qt::CaseInsensitive) == 0;
+  }
+
   /**
    * @return the nexus ID of this mod on the repository.
    */
@@ -1022,7 +1028,7 @@ protected:
   OrganizerCore& m_Core;
 
   // the index of the mod in s_Collection, only valid after updateIndices()
-  int m_Index;
+  int m_Index = -1;
 
   int m_PrimaryCategory;
   std::set<int> m_Categories;
@@ -1062,6 +1068,9 @@ protected:
   // update the m_Index attribute of all mods and the various mapping
   //
   static void updateIndices();
+
+  // Keep the lookup used by Nexus replies current while editing a mod.
+  void updateNexusIndex(const QString& previousGame, int previousID);
 
 protected:
   static QRecursiveMutex s_Mutex;

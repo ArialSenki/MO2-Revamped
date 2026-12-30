@@ -848,6 +848,11 @@ void testDataBasics()
   a->cats() = {2, 4};
   const QVariantList groups = cellOf(r, "A", C::COL_CATEGORY, C::GroupingRole).toList();
   CHECK(groups.size() == 2 && groups[0].toString() == "Armour");
+  a->cats().insert(31337);
+  CHECK(cellOf(r, "A", C::COL_CATEGORY, C::GroupingRole).toList() == groups);
+  CHECK(a->cats().count(31337) == 1);
+  a->cats() = {31337};
+  CHECK(!cellOf(r, "A", C::COL_CATEGORY, C::GroupingRole).isValid());
   a->cats().clear();
   CHECK(!cellOf(r, "A", C::COL_CATEGORY, C::GroupingRole).isValid());
   CHECK(cellOf(r, "A", C::COL_NAME, C::GroupingRole).toInt() == 1234);
@@ -1071,9 +1076,12 @@ void testToolTips()
   a->cats() = {2, 4};
   const QString categories = tip("A", C::COL_CATEGORY);
   CHECK(has(categories, "Categories: <br>") && has(categories, "<i>Armour</i>") && has(categories, " , "));
+  a->cats().insert(31337);
+  CHECK(tip("A", C::COL_CATEGORY) == categories);
+  CHECK(a->cats().count(31337) == 1);
   a->cats() = {31337};
   CHECK(tip("A", C::COL_CATEGORY).isEmpty());
-  CHECK(kit::logHas("failed to generate tooltip", true));
+  CHECK(!cellOf(r, "A", C::COL_CATEGORY, Qt::ToolTipRole).isValid());
   a->cats().clear();
 
   // other columns

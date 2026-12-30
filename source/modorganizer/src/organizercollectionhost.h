@@ -86,6 +86,7 @@ public:
   void savePluginList() override;
 
   int categoryOfNexus(int nexusId) const override;
+  // Positive ID for a unique name, 0 if absent, -1 if ambiguous.
   int categoryByName(const QString& name) const override;
   int addCategory(const QString& name, const QString& nexusName, int nexusId) override;
   QString categoryName(int id) const override;

@@ -27,6 +27,12 @@ struct CaseInsensitive
     return QString::compare(LHS, RHS, Qt::CaseInsensitive) < 0;
   }
 };
+
+bool otherRepository(const QString& repository)
+{
+  const QString name = repository.trimmed();
+  return !name.isEmpty() && name.compare("Nexus", Qt::CaseInsensitive) != 0;
+}
 }  // namespace
 
 namespace InstallDecisions
@@ -48,7 +54,6 @@ DownloadMeta readDownloadMeta(const QString& metaName, int modID)
 
   m.version       = metaFile.value("version", "").toString();
   m.newestVersion = metaFile.value("newestVersion", "").toString();
-  m.category      = metaFile.value("category", 0).toInt();
   if (metaFile.contains("repository")) {
     m.repository = metaFile.value("repository").toString();
   } else if (metaFile.value("modID", 0).toInt() > 0 &&
@@ -56,6 +61,11 @@ DownloadMeta readDownloadMeta(const QString& metaName, int modID)
     // Older MO2 download metadata did not always store the repository name.
     // A paired Nexus mod/file ID is enough to retain that legacy source.
     m.repository = "Nexus";
+  }
+  // Only Nexus category IDs belong to the instance's Nexus mapping. Older
+  // downloads can omit the repository, but an explicit other source owns its IDs.
+  if (!otherRepository(m.repository)) {
+    m.category = std::max(0, metaFile.value("category", 0).toInt());
   }
   m.fileCategoryID = metaFile.value("fileCategory", 1).toInt();
   return m;
@@ -155,8 +165,7 @@ void writeInstallMeta(const QString& metaIni, const MetaValues& v)
   const QString oldGame = settingsFile.value("gameName").toString();
   const bool otherGame  = !oldGame.isEmpty() && !v.gameName.isEmpty() &&
                           oldGame.compare(v.gameName, Qt::CaseInsensitive) != 0;
-  const bool otherSource = !v.repository.isEmpty() &&
-                           v.repository.compare("Nexus", Qt::CaseInsensitive) != 0;
+  const bool otherSource = otherRepository(v.repository);
   if (v.nexusCategory > 0 && !otherSource) {
     settingsFile.setValue("nexusCategory", v.nexusCategory);
   } else if (otherSource || otherGame || (v.modID != 0 && v.modID != oldID)) {
@@ -180,9 +189,13 @@ void writeInstallMeta(const QString& metaIni, const MetaValues& v)
   if (!v.newestVersion.isEmpty() || !settingsFile.contains("newestVersion")) {
     settingsFile.setValue("newestVersion", v.newestVersion);
   }
-  // issue #51 used to overwrite the manually set categories
-  if (!settingsFile.contains("category")) {
-    settingsFile.setValue("category", QString::number(v.categoryID));
+  // An install without a mapping writes exactly "0". If the mapping was
+  // added later, fill that placeholder on reinstall. Preserve manual lists
+  // and a deliberate clear ("-1,") from the mod information window (#51).
+  const int mapped = otherSource ? 0 : v.categoryID;
+  if (!settingsFile.contains("category") ||
+      (mapped > 0 && settingsFile.value("category").toString() == "0")) {
+    settingsFile.setValue("category", QString::number(mapped));
   }
   settingsFile.setValue("nexusFileStatus", v.fileCategoryID);
   settingsFile.setValue("installationFile", v.installationFile);

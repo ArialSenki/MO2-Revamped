@@ -24,6 +24,7 @@
 #include <QDebug>
 #include <QIcon>
 #include <QInputDialog>
+#include <QTimer>
 
 using namespace MOBase;
 
@@ -48,6 +49,7 @@ QtGroupingProxy::~QtGroupingProxy() {}
 
 void QtGroupingProxy::setSourceModel(QAbstractItemModel* model)
 {
+  m_categoryRefreshPending = false;
   if (sourceModel()) {
     disconnect(sourceModel(), nullptr, this, nullptr);
   }
@@ -155,7 +157,13 @@ void QtGroupingProxy::buildTree()
   beginResetModel();
 
   m_groupMap.clear();
-  // don't clear the data maps since most of it will probably be needed again.
+  // A changed category can remove or rename the last member of a heading.
+  // Don't carry those old labels over to the new tree.
+  if (m_categoryRefreshPending) {
+    m_groupMaps.clear();
+    m_categoryRefreshPending = false;
+  }
+  m_categoryKeys.clear();
   m_parentCreateList.clear();
 
   int max = sourceModel()->rowCount(m_rootNode);
@@ -205,6 +213,10 @@ void QtGroupingProxy::buildTree()
 
 QList<int> QtGroupingProxy::addSourceRow(const QModelIndex& idx)
 {
+  if (m_groupedColumn == ModList::COL_CATEGORY && idx.isValid() &&
+      idx.row() <= m_categoryKeys.size()) {
+    m_categoryKeys.insert(idx.row(), idx.data(m_groupedRole));
+  }
   QList<int> updatedGroups;
   QList<RowData> groupData = belongsTo(idx);
 
@@ -765,6 +777,9 @@ bool QtGroupingProxy::dropMimeData(const QMimeData* data, Qt::DropAction action,
   QModelIndex idx = index(row, column, parent);
   if (isGroup(idx)) {
     QList<int> childRows = m_groupMap.value(idx.row());
+    if (childRows.isEmpty()) {
+      return false;
+    }
     int max              = *std::max_element(childRows.begin(), childRows.end());
 
     QModelIndex newIdx = mapToSource(index(max, column, idx));
@@ -844,6 +859,9 @@ void QtGroupingProxy::modelRowsAboutToBeRemoved(const QModelIndex& parent, int s
 void QtGroupingProxy::modelRowsRemoved(const QModelIndex& parent, int start, int end)
 {
   if (parent == m_rootNode) {
+    if (start >= 0 && end < m_categoryKeys.size()) {
+      m_categoryKeys.remove(start, end - start + 1);
+    }
     // TODO: can be optimised by iterating over m_groupMap and checking start <= r < end
 
     // rather than increasing i we change the stored sourceRows in-place and reuse
@@ -890,8 +908,6 @@ void QtGroupingProxy::resetModel()
 void QtGroupingProxy::modelDataChanged(const QModelIndex& topLeft,
                                        const QModelIndex& bottomRight)
 {
-  // TODO: need to look in the groupedColumn and see if it changed and changed grouping
-  // accordingly
   if (!topLeft.isValid()) {
     return;
   }
@@ -903,6 +919,28 @@ void QtGroupingProxy::modelDataChanged(const QModelIndex& topLeft,
   const int left  = topLeft.column();
   const int right = bottomRight.isValid() ? bottomRight.column()
                                           : columnCount(QModelIndex()) - 1;
+  // ModList also reports whole rows for unrelated edits. Compare the actual
+  // grouping role (including secondary categories) and batch changes outside
+  // setData(), which can still be iterating the old group's children.
+  if (!m_categoryRefreshPending && m_groupedColumn == ModList::COL_CATEGORY &&
+      topLeft.parent() == m_rootNode && left <= m_groupedColumn &&
+      right >= m_groupedColumn) {
+    const int last = bottomRight.isValid() ? bottomRight.row()
+                                           : sourceModel()->rowCount(m_rootNode) - 1;
+    for (int row = topLeft.row(); row <= last; ++row) {
+      if (row >= m_categoryKeys.size() ||
+          sourceModel()->index(row, m_groupedColumn, m_rootNode).data(m_groupedRole) !=
+              m_categoryKeys.at(row)) {
+        m_categoryRefreshPending = true;
+        QTimer::singleShot(0, this, [this] {
+          if (m_categoryRefreshPending) {
+            buildTree();
+          }
+        });
+        break;
+      }
+    }
+  }
   const int top   = rowCount(QModelIndex());
   if (top > 0) {
     emit dataChanged(index(0, left, QModelIndex()), index(top - 1, right, QModelIndex()));

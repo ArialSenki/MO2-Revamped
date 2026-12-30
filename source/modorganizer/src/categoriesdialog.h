@@ -73,7 +73,7 @@ public slots:
 
 private slots:
   void on_categoriesTable_customContextMenuRequested(const QPoint& pos);
-  void addCategory_clicked();
+  int addCategory_clicked();
   void removeCategory_clicked();
   void removeNexusMap_clicked();
   void nexusRefresh_clicked();
@@ -82,6 +82,7 @@ private slots:
 
 private:
   void refreshIDs();
+  int reserveCategoryID();
   void fillTable();
 
   // Fluent v4: a list card of the categories as a tree and a details card of
@@ -105,8 +106,8 @@ private:
   Ui::CategoriesDialog* ui;
   int m_ContextRow;
 
-  int m_HighestID;
   std::set<int> m_IDs;
+  std::set<int> m_reservedIDs;
   int m_nexusRequest = -1;
 
   bool m_cardsBuilt          = false;

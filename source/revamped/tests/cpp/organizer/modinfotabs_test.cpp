@@ -495,7 +495,7 @@ void categories()
   CHECK(tab.tabID() == ModInfoTabIDs::Categories);
   QSignalSpy data(&tab, &ModInfoDialogTab::hasDataChanged);
 
-  // none yet: the tree as the categories are, nothing checked, nothing changed
+  // Only the "None" indicator is checked. It is never assigned to the mod.
   tab.update();
   QTreeWidget* tree = r.ui.categories;
   // from A to Z after "None", whatever the order of the file
@@ -507,11 +507,16 @@ void categories()
   CHECK(item(tree, "Plate")->parent() == item(tree, "Heavy"));
   CHECK(item(tree, "Weapons")->parent() == nullptr);
   CHECK(item(tree, "Armour")->checkState(0) == Qt::Unchecked);
+  CHECK(item(tree, "None")->checkState(0) == Qt::Checked);
+  item(tree, "None")->setCheckState(0, Qt::Unchecked);
+  CHECK(item(tree, "None")->checkState(0) == Qt::Checked);
+  CHECK(r.mod->cats().empty() && r.mod->primaryCategory() == -1);
   CHECK(r.ui.primaryCategories->count() == 0 && !tab.hasData());
   CHECK(r.mod->primaryCalls.isEmpty() && r.mod->m_categoryCalls.empty());
 
   // checking a child checks its parents, saves all and picks a primary
   item(tree, "Plate")->setCheckState(0, Qt::Checked);
+  CHECK(item(tree, "None")->checkState(0) == Qt::Unchecked);
   CHECK(item(tree, "Heavy")->checkState(0) == Qt::Checked);
   CHECK(item(tree, "Armour")->checkState(0) == Qt::Checked);
   CHECK(r.mod->cats() == (std::set<int>{1, 2, 3}));
@@ -556,6 +561,41 @@ void categories()
   CHECK(r.mod->primaryCalls.isEmpty() && r.mod->m_categoryCalls.empty());
   item(tree, "Plate")->setCheckState(0, Qt::Unchecked);
   CHECK(r.mod->cats() == std::set<int>{4} && r.mod->primaryCategory() == 4);
+
+  // An imported middle category might be assigned without its own parent.
+  // A subsequent manual check still selects every ancestor and keeps the primary.
+  r.mod->cats() = {2};
+  r.mod->setPrimaryCategory(2);
+  tab.update();
+  CHECK(item(tree, "Heavy")->checkState(0) == Qt::Checked);
+  CHECK(item(tree, "Armour")->checkState(0) == Qt::Unchecked);
+  r.mod->m_categoryCalls.clear();
+  item(tree, "Plate")->setCheckState(0, Qt::Checked);
+  CHECK(item(tree, "Armour")->checkState(0) == Qt::Checked);
+  CHECK(r.mod->cats() == (std::set<int>{1, 2, 3}));
+  CHECK(r.mod->primaryCategory() == 2 && r.ui.primaryCategories->currentData().toInt() == 2);
+  CHECK(r.mod->m_categoryCalls.size() == 2);
+
+  // "None" clears all levels, never persists ID 0, and stays empty on reopen.
+  r.mod->m_categoryCalls.clear();
+  item(tree, "None")->setCheckState(0, Qt::Checked);
+  CHECK(r.mod->cats().empty() && r.mod->primaryCategory() == -1);
+  CHECK(r.ui.primaryCategories->count() == 0 && !tab.hasData());
+  CHECK(r.mod->m_categoryCalls.size() == 3);
+  for (const auto& [id, active] : r.mod->m_categoryCalls) {
+    CHECK(id > 0 && !active);
+  }
+  r.mod->primaryCalls.clear();
+  r.mod->m_categoryCalls.clear();
+  tab.update();
+  CHECK(item(tree, "None")->checkState(0) == Qt::Checked);
+  CHECK(r.mod->primaryCalls.isEmpty() && r.mod->m_categoryCalls.empty());
+  item(tree, "Weapons")->setCheckState(0, Qt::Checked);
+  CHECK(r.ui.primaryCategories->count() == 1 && r.mod->primaryCategory() == 4);
+  item(tree, "Weapons")->setCheckState(0, Qt::Unchecked);
+  CHECK(r.mod->cats().empty() && r.mod->primaryCategory() == -1);
+  CHECK(item(tree, "None")->checkState(0) == Qt::Checked && !tab.hasData());
+  item(tree, "Weapons")->setCheckState(0, Qt::Checked);
 
   // The categories list can still contain a reference to a removed parent.
   kit::write(g_root + "/categories.dat", "4|Weapons||99\n");

@@ -34,10 +34,9 @@ public:
 public slots:
   void accepted();
   void rejected();
-  void on_strategyClicked(QAbstractButton* button);
-  void on_assignOptionClicked(bool clicked);
 
 private:
+  void updateRemapOption();
   Ui::CategoryImportDialog* ui;
 };
 

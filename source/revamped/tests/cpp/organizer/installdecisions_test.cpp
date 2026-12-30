@@ -55,6 +55,16 @@ void testReadMeta()
   // an explicit empty repository stays empty
   write(g_dir + "/c.7z.meta", "[General]\nmodID=5\nfileID=9\nrepository=\n");
   CHECK(readDownloadMeta(g_dir + "/c.7z.meta", 0).repository.isEmpty());
+
+  write(g_dir + "/other.meta", "[General]\nmodID=1\nrepository=Other\ncategory=42\nfileCategory=3\n");
+  m = readDownloadMeta(g_dir + "/other.meta", 0);
+  CHECK(m.repository == "Other" && m.category == 0 && m.fileCategoryID == 3);
+  write(g_dir + "/legacy-category.meta", "[General]\nmodID=1\ncategory=42\n");
+  CHECK(readDownloadMeta(g_dir + "/legacy-category.meta", 0).category == 42);
+  write(g_dir + "/padded.meta", "[General]\nrepository=\" NeXuS \"\ncategory=42\n");
+  CHECK(readDownloadMeta(g_dir + "/padded.meta", 0).category == 42);
+  write(g_dir + "/negative.meta", "[General]\nrepository=Nexus\ncategory=-1\n");
+  CHECK(readDownloadMeta(g_dir + "/negative.meta", 0).category == 0);
 }
 
 void testGuesses()
@@ -252,6 +262,34 @@ void testInstalledNexusCategory()
   writeInstallMeta(ini, v);
   CHECK(keyOf(ini, "nexusCategory").isNull());
   CHECK(keyOf(ini, "category") == "99,42");
+
+  // An old merge plan may include a numeric mapping from another repository.
+  const QString foreign = g_dir + "/other-source.ini";
+  v.categoryID = 17;
+  writeInstallMeta(foreign, v);
+  CHECK(keyOf(foreign, "nexusCategory").isNull());
+  CHECK(keyOf(foreign, "category") == "0");
+
+  // The download was installed before mappings were imported. A reinstall
+  // can fill the placeholder, but must leave a user's explicit removal alone.
+  const QString again = g_dir + "/reinstall-category.ini";
+  v.gameName      = "SkyrimSE";
+  v.repository    = "Nexus";
+  v.nexusCategory = 42;
+  v.categoryID    = 0;
+  v.merge         = false;
+  writeInstallMeta(again, v);
+  CHECK(keyOf(again, "category") == "0" && keyOf(again, "nexusCategory") == 42);
+  v.categoryID = 17;
+  writeInstallMeta(again, v);
+  CHECK(keyOf(again, "category") == "17");
+  QSettings(again, QSettings::IniFormat).setValue("category", "-1,");
+  v.merge = true;
+  writeInstallMeta(again, v);
+  CHECK(keyOf(again, "category") == "-1,");
+  QSettings(again, QSettings::IniFormat).setValue("category", "48,9");
+  writeInstallMeta(again, v);
+  CHECK(keyOf(again, "category") == "48,9");
 }
 
 void testReplaceHelpers()

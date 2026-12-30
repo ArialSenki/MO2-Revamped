@@ -4426,39 +4426,42 @@ CollectionSession::sharedFilePairs(const std::vector<std::pair<int, QString>>& f
   return pairs;
 }
 
-QString CollectionSession::categoryName(const Entry& e) const
+int CollectionSession::categoryFor(const Entry& e,
+                                   const QHash<QString, int>& nexusNames) const
 {
-  // the curator's category, else the Nexus mod's
-  const QString curator = modOf(e).category;
-  return !curator.isEmpty() ? curator : e.category.trimmed();
-}
-
-int CollectionSession::categoryFor(const Entry& e) const
-{
-  const QString name = categoryName(e);
-
-  // the Nexus category, through the mapping MO2 keeps (categories.dat); only
-  // when it is the category the collection names
+  const QString curator = modOf(e).category.trimmed();
+  const QString nexus   = e.category.trimmed();
+  const QString name    = curator.isEmpty() ? nexus : curator;
   const bool nexusSame =
-      e.categoryId > 0 &&
-      (modOf(e).category.isEmpty() ||
-       modOf(e).category.compare(e.category, Qt::CaseInsensitive) == 0);
-  if (nexusSame) {
-    if (const int id = m_host.categoryOfNexus(e.categoryId); id != 0) {
+      curator.isEmpty() || curator.compare(nexus, Qt::CaseInsensitive) == 0;
+  const int nexusId = nexusSame && e.categoryId > 0 ? e.categoryId : 0;
+
+  // An explicit mapping wins even if several categories share the same name.
+  if (nexusId > 0) {
+    if (const int id = m_host.categoryOfNexus(nexusId); id > 0) {
       return id;
     }
   }
-  if (name.isEmpty()) {
+  const auto key = name.toCaseFolded();
+  if (name.isEmpty() || (nexusSame && nexusNames.value(key) < 0)) {
     return 0;
   }
 
-  // one of the user's categories with that name
-  if (const int id = m_host.categoryByName(name); id != 0) {
-    return id;
+  // Match a literal name first. As in the category importer, a Nexus "User
+  // Interface" may use "UI" only when there isn't a separate Nexus "UI".
+  // A negative result means the local name is ambiguous. Don't create a
+  // further duplicate or choose one of the existing categories arbitrarily.
+  int existing = m_host.categoryByName(name);
+  if (existing == 0 && nexusSame && key == QStringLiteral("user interface") &&
+      !nexusNames.contains(QStringLiteral("ui"))) {
+    existing = m_host.categoryByName(QStringLiteral("UI"));
+  }
+  if (existing != 0) {
+    return std::max(0, existing);
   }
 
   // a new one, tied to its Nexus category when there is one
-  const int id = m_host.addCategory(name, e.category, nexusSame ? e.categoryId : 0);
+  const int id = m_host.addCategory(name, nexus, nexusId);
   if (id > 0 && !m_createdCategories.contains(name)) {
     m_createdCategories.append(name);
   }
@@ -4594,6 +4597,27 @@ void CollectionSession::applyModOrder()
                                                      m_entries[rowOfMod[b]].modName));
   }
 
+  // Repeated files in one category are common. Ignore conflicting ID/name
+  // pairs for name-based guesses, without losing explicit local mappings.
+  QHash<QString, int> nexusNames;
+  QHash<int, QString> nameById;
+  for (const Entry& e : m_entries) {
+    const auto key = e.category.trimmed().toCaseFolded();
+    if (!key.isEmpty()) {
+      int& id = nexusNames[key];
+      if (e.categoryId > 0) {
+        id = id == 0 || id == e.categoryId ? e.categoryId : -1;
+        auto& first = nameById[e.categoryId];
+        if (first.isEmpty()) {
+          first = key;
+        } else if (first != key) {
+          id = -1;
+          nexusNames[first] = -1;
+        }
+      }
+    }
+  }
+
   // each mod installed here gets its category; the user's own mods (kept as
   // they were, or marked as done) keep theirs. Not part of the order
   std::map<int, QString> groupOf;
@@ -4601,7 +4625,7 @@ void CollectionSession::applyModOrder()
     const Entry& e = m_entries[rowOfMod[mod]];
     int category   = 0;
     if (!e.keptExisting && e.reason.isEmpty()) {
-      category = categoryFor(e);
+      category = categoryFor(e, nexusNames);
       if (category > 0) {
         m_host.setModCategory(e.modName, category);
       }

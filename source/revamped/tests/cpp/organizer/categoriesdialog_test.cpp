@@ -30,6 +30,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -44,6 +45,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <Windows.h>
 
 #include <deque>
 
@@ -195,7 +197,11 @@ private:
       if (!target) {
         target = box->defaultButton();
       }
-      target->click();
+      if (target) {
+        target->click();
+      } else {
+        box->reject();
+      }
     } else if (auto* import = qobject_cast<CategoryImportDialog*>(w)) {
       const QString wanted = imports.empty() ? "cancel" : imports.front();
       if (!imports.empty()) {
@@ -498,6 +504,10 @@ void showing()
   search->setText("boot");
   r.settle();
   CHECK(r.shape() == "Armour(Boots)");
+  CHECK(r.current().isEmpty() && !r.button("Remove")->isEnabled());
+  CHECK(!r.button("New subcategory")->isEnabled());
+  r.button("Remove")->click();
+  r.settle();
   search->clear();
   CHECK(r.shape() == "Armour(Boots) Mine Weapons");
 
@@ -572,6 +582,21 @@ void editing()
                                          "4|New category|0", "5|Hats|0", "6|Helmets|5"}));
   CHECK(r.factory.getCategoryNameByID(6) == "Helmets");
   CHECK(r.categoriesOf("A") == std::set<int>({1, 2}));
+
+  // Renaming a filtered row can temporarily remove its match. Keep the edits
+  // on the same row until the user changes the search.
+  Rig filtered;
+  filtered.open();
+  auto* search = filtered.dialog->findChild<QLineEdit*>("instanceFilter");
+  search->setText("boot");
+  filtered.choose("Boots");
+  filtered.type("Shoes");
+  CHECK(filtered.current() == "Shoes" && filtered.shape() == "Armour(Shoes)");
+  search->setFocus();
+  search->setText("missing");
+  CHECK(filtered.current().isEmpty() && !filtered.button("Remove")->isEnabled());
+  search->clear();
+  CHECK(filtered.shape() == "Armour(Shoes) Mine Weapons");
 }
 
 void removing()
@@ -757,9 +782,9 @@ void mappings()
       }
     }
     CHECK(titles.contains("Desconocida") && !titles.contains("Unknown"));
-    CHECK(old.entries(old.picker()).contains("Desconocida (now in Weapons)"));
+    CHECK(old.entries(old.picker()).contains("Desconocida · Nexus ID 52 (now in Weapons)"));
     old.choose("Mine");
-    old.pick(old.picker(), "Desconocida (now in Weapons)");
+    old.pick(old.picker(), "Desconocida · Nexus ID 52 (now in Weapons)");
     old.ok();
     CHECK(lines(mapPath()).contains("4|Unknown|52"));
     CHECK(lines(mapPath()).contains("1|Unknown|51"));
@@ -801,6 +826,7 @@ void nexusAnswer()
                    });
   r.press("Load from Nexus");
   CHECK(asked == 1);
+  CHECK(!r.button("Import…")->isEnabled());
   const auto statusSays = [&](const QString& part) {
     for (auto* l : r.dialog->findChildren<QLabel*>()) {
       if (l->text().contains(part)) {
@@ -815,9 +841,11 @@ void nexusAnswer()
   CHECK(!r.entries(r.picker()).join(' ').contains("Potions"));
   r.dialog->nxmRequestFailed({}, 0, 0, {}, 8, 500, "no");
   CHECK(g_notices.isEmpty());
+  CHECK(!r.button("Import…")->isEnabled());
   // an empty one keeps what there was
   r.dialog->nxmGameInfoAvailable("skyrimse", {}, answer({{"", 90}, {"skyrimse", 91}}), 7);
   CHECK(statusSays("no valid categories"));
+  CHECK(r.button("Import…")->isEnabled());
   CHECK(r.mappingsOf("Armour") == QStringList({"54"}));
 
   // a real one: names that match are mapped, the others kept
@@ -827,6 +855,7 @@ void nexusAnswer()
       answer({{"Armour", 54}, {"Boots", 55}, {"Potions", 90}, {"Potions", 90}}), 7);
   r.settle();
   CHECK(statusSays("Loaded 3 Nexus categories"));
+  CHECK(r.button("Import…")->isEnabled());
   CHECK(r.mappingsOf("Armour") == QStringList({"54"}));
   CHECK(r.mappingsOf("Boots") == QStringList({"55"}));
   CHECK(r.mappingsOf("Weapons") == QStringList({"36"}));
@@ -846,6 +875,7 @@ void nexusAnswer()
   f.dialog->setNexusRequest(3);
   f.dialog->nxmRequestFailed({}, 0, 0, {}, 3, 500, "server down");
   CHECK(g_notices.size() == 1 && g_notices.value(0).contains("server down"));
+  CHECK(f.button("Import…")->isEnabled());
   f.dialog->setNexusRequest(-1);
   bool said = false;
   for (auto* l : f.dialog->findChildren<QLabel*>()) {
@@ -854,6 +884,57 @@ void nexusAnswer()
   CHECK(said);
   f.dialog->nxmGameInfoAvailable("skyrimse", {}, answer({{"Potions", 90}}), -1);
   CHECK(!f.entries(f.picker()).join(' ').contains("Potions"));
+
+  // A rename keeps its ID. Reusing the old name for another Nexus ID must
+  // not move that new category to the old manual destination too.
+  Rig renamed;
+  kit::write(mapPath(), "4|Armour|54\n");
+  renamed.factory.loadCategories();
+  renamed.open();
+  renamed.dialog->setNexusRequest(11);
+  renamed.dialog->nxmGameInfoAvailable(
+      "skyrimse", {}, answer({{"Clothing", 54}, {"Armour", 55}}), 11);
+  renamed.settle();
+  CHECK(renamed.mappingsOf("Mine") == QStringList({"54"}));
+  CHECK(renamed.mappingsOf("Armour") == QStringList({"55"}));
+  renamed.ok();
+  CHECK(lines(mapPath()).contains("4|Clothing|54"));
+  CHECK(lines(mapPath()).contains("1|Armour|55"));
+
+  // Two different names for one ID give no reliable new assignment.
+  Rig conflicting;
+  conflicting.open();
+  conflicting.dialog->setNexusRequest(8);
+  conflicting.dialog->nxmGameInfoAvailable(
+      "skyrimse", {}, answer({{"Boots", 80}, {"Mine", 80}}), 8);
+  conflicting.settle();
+  CHECK(conflicting.mappingsOf("Boots").isEmpty());
+  CHECK(conflicting.mappingsOf("Mine").isEmpty());
+  CHECK(conflicting.entries(conflicting.picker()).contains("Swords (now in Weapons)"));
+  conflicting.dialog->setNexusRequest(9);
+  const QVariantList malformed{
+      QVariantMap{{"name", "Mine"}, {"category_id", true}},
+      QVariantMap{{"name", "Boots"}, {"category_id", 1.8}},
+      QVariantMap{{"name", 34}, {"category_id", 81}}};
+  conflicting.dialog->nxmGameInfoAvailable(
+      "skyrimse", {}, QVariantMap{{"categories", malformed}}, 9);
+  conflicting.settle();
+  CHECK(conflicting.mappingsOf("Mine").isEmpty());
+  CHECK(conflicting.mappingsOf("Boots").isEmpty());
+  CHECK(conflicting.entries(conflicting.picker()).contains("Swords (now in Weapons)"));
+
+  // A partial reply can't turn two existing links to namesakes into one.
+  Rig partial;
+  kit::write(mapPath(), "1|Twin|70\n2|Twin|71\n");
+  partial.factory.loadCategories();
+  partial.open();
+  partial.dialog->setNexusRequest(4);
+  partial.dialog->nxmGameInfoAvailable("skyrimse", {}, answer({{"Twin", 70}}), 4);
+  partial.settle();
+  CHECK(partial.mappingsOf("Armour") == QStringList({"70"}));
+  CHECK(partial.mappingsOf("Boots") == QStringList({"71"}));
+  partial.ok();
+  CHECK(lines(mapPath()).contains("1|Twin|70") && lines(mapPath()).contains("2|Twin|71"));
 }
 
 // ---- importing the Nexus list
@@ -899,6 +980,19 @@ void importing()
   CHECK(m.shape() == "Armour(Boots) Mine Potions Swords Weapons");
   CHECK(m.mappingsOf("Swords") == QStringList({"36"}));
 
+  // Reassigning an ID returned by Nexus preserves another ID on the same row
+  // that wasn't included in the partial response.
+  Rig partial;
+  partial.open();
+  partial.dialog->setNexusRequest(3);
+  partial.dialog->nxmGameInfoAvailable("skyrimse", {}, answer({{"Weapons", 40}}), 3);
+  partial.settle();
+  partial.driver.imports = {"merge remap"};
+  partial.press("Import…");
+  partial.ok();
+  CHECK(lines(mapPath()).contains("3|Weapons|40"));
+  CHECK(lines(mapPath()).contains("3|Swords|36"));
+
   // without linking: only the categories
   Rig n(false);
   n.open();
@@ -938,6 +1032,40 @@ void importing()
   q.driver.imports = {"replace"};
   q.press("Import…");
   CHECK(q.driver.texts.isEmpty() && q.shape() == "Armour Potions Swords Weapons");
+
+  // An all-ambiguous reply has no importable names. Even an affirmative
+  // answer must not replace the list with nothing. IDs still work by hand.
+  Rig twins;
+  twins.open();
+  twins.dialog->setNexusRequest(5);
+  twins.dialog->nxmGameInfoAvailable(
+      "skyrimse", {}, answer({{"Twin", 70}, {"Twin", 71}}), 5);
+  twins.settle();
+  twins.driver.imports = {"replace"};
+  twins.driver.answers = {QMessageBox::Yes};
+  twins.press("Import…");
+  CHECK(twins.shape() == "Armour(Boots) Mine Weapons");
+  CHECK(twins.driver.texts.isEmpty() && g_notices.size() == 1);
+  twins.choose("Mine");
+  CHECK(twins.entries(twins.picker()).contains("Twin · Nexus ID 70"));
+  CHECK(twins.entries(twins.picker()).contains("Twin · Nexus ID 71"));
+  twins.pick(twins.picker(), "Twin · Nexus ID 71");
+  CHECK(twins.mappingsOf("Mine") == QStringList({"71"}));
+  twins.ok();
+  CHECK(lines(mapPath()).contains("4|Twin|71"));
+  CHECK(twins.categoriesOf("A") == std::set<int>({1, 2}));
+
+  // Replacement only becomes final on OK in the outer dialog.
+  Rig cancel;
+  cancel.open();
+  reply(cancel);
+  cancel.driver.imports = {"replace"};
+  cancel.driver.answers = {QMessageBox::Yes};
+  cancel.press("Import…");
+  cancel.dialog->reject();
+  CHECK(cancel.filesUnchanged());
+  CHECK(cancel.categoriesOf("A") == std::set<int>({1, 2}));
+  CHECK(cancel.factory.getCategoryNameByID(2) == "Boots");
 }
 
 void interfaceMappings()
@@ -986,6 +1114,18 @@ void interfaceMappings()
   CHECK(custom.mappingsOf("UI").isEmpty() && custom.mappingsOf("User Interface").isEmpty());
   custom.ok();
   CHECK(lines(mapPath()) == QStringList({"18|User Interface|42"}));
+
+  Rig ambiguous;
+  kit::write(datPath(), "17|UI|0\n71|UI|0\n");
+  kit::write(mapPath(), "-1|User Interface|42\n");
+  ambiguous.factory.loadCategories();
+  ambiguous.open();
+  refresh(ambiguous);
+  ambiguous.driver.imports = {"merge"};
+  ambiguous.press("Import…");
+  CHECK(ambiguous.shape() == "UI UI");
+  ambiguous.ok();
+  CHECK(lines(mapPath()) == QStringList({"-1|User Interface|42"}));
 }
 
 // ---- saved data and a table that aren't as the window writes them
@@ -1018,11 +1158,16 @@ void oddFiles()
   }
   names.sort();
   CHECK(names == QStringList({"Armour", "B", "Gone", "Mine", "Swords"}));
-  // the full name goes to the category so named; neither of two namesakes gets one
+  // Discard the stale single letter without stealing the full entry from its owner.
   QStringList armour = r.mappingsOf("Armour");
   armour.sort();
-  CHECK(armour == QStringList({"32", "54"}));
-  CHECK(r.mappingsOf("Weapons").isEmpty() && r.mappingsOf("Mine").isEmpty());
+  CHECK(armour == QStringList({"32"}));
+  CHECK(r.mappingsOf("Weapons") == QStringList({"54"}) && r.mappingsOf("Mine").isEmpty());
+  r.dialog->setNexusRequest(3);
+  r.dialog->nxmGameInfoAvailable("fallout4", {}, answer({{"Other game", 54}}), 3);
+  r.settle();
+  CHECK(!r.entries(r.picker()).join(' ').contains("Other game"));
+  CHECK(r.entries(r.picker()).contains("Armour (now in Weapons)"));
   // an answer from Nexus names the game, and leaves its root category out
   r.dialog->setNexusRequest(4);
   r.dialog->nxmGameInfoAvailable("skyrimse", {},
@@ -1033,7 +1178,9 @@ void oddFiles()
                        "Loaded 1 Nexus categories for Skyrim Special Edition (game).");
   }
   CHECK(said);
-  r.dialog->reject();
+  r.ok();
+  CHECK(lines(mapPath()).contains("3|Armour|54"));
+  CHECK(!lines(mapPath()).contains("1|A|114"));
   Settings::instance().game().setPlugin(nullptr);
 }
 
@@ -1121,6 +1268,49 @@ void brokenRows()
   n.dialog->findChild<QPushButton*>("addCategoryButton")->click();
   const int added = rowOf(table, "new");
   CHECK(added >= 0 && table->item(added, 0)->text().toInt() > 4);
+
+  // Keep the IDs of special filters and removed entries out of new rows.
+  Rig nearFilters;
+  kit::write(datPath(), "9999|Last|0\n");
+  nearFilters.factory.loadCategories();
+  nearFilters.open();
+  nearFilters.press("New category");
+  nearFilters.ok();
+  CHECK(lines(datPath()).contains("10011|New category|0"));
+
+  Rig maximum;
+  kit::write(datPath(), "1|Old|0\n4|Removed|0\n2147483647|High|0\n");
+  maximum.factory.loadCategories();
+  maximum.open();
+  maximum.choose("Removed");
+  maximum.press("Remove");
+  maximum.press("New category");
+  CHECK(maximum.current() == "New category");
+  maximum.ok();
+  CHECK(lines(datPath()).contains("5|New category|0"));
+  CHECK(lines(datPath()).contains("2147483647|High|0"));
+  CHECK(maximum.categoriesOf("B").empty() && maximum.categoriesOf("C").empty());
+
+  // Saving an incomplete list must not remove assignments even in memory.
+  Rig locked;
+  const auto handle = ::CreateFileW(QDir::toNativeSeparators(mapPath()).toStdWString().c_str(),
+                                    GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+  CHECK(handle != INVALID_HANDLE_VALUE);
+  if (handle != INVALID_HANDLE_VALUE) {
+    locked.factory.loadCategories();
+    ::CloseHandle(handle);
+    CHECK(!locked.factory.categoriesReadable());
+    locked.open();
+    locked.choose("Boots");
+    locked.press("Remove");
+    locked.driver.answers = {QMessageBox::Ok};
+    locked.ok();
+    CHECK(locked.factory.categoryExists(2));
+    CHECK(locked.categoriesOf("B") == std::set<int>({2}));
+    CHECK(locked.filesUnchanged());
+    locked.factory.loadCategories();
+  }
 }
 
 // a Nexus answer over such rows: assignments are kept by number, name or the one letter
@@ -1256,6 +1446,20 @@ void importWindow()
   }
   CHECK(headings == QStringList({"MO2 category list", "Nexus mappings"}));
   CHECK(dialog.strategy() == CategoryImportDialog::Merge);
+  auto* assign = dialog.findChild<QCheckBox*>("assignOption");
+  auto* remap  = dialog.findChild<QCheckBox*>("remapOption");
+  CHECK(dialog.assign() && remap->isEnabled() && !dialog.remap());
+  remap->click();
+  CHECK(dialog.remap());
+  assign->setChecked(false);
+  CHECK(!remap->isEnabled() && !dialog.remap());
+  assign->setChecked(true);
+  CHECK(remap->isEnabled() && !dialog.remap());
+  remap->click();
+  dialog.findChild<QRadioButton*>("replaceOption")->setChecked(true);
+  CHECK(!remap->isEnabled() && !dialog.remap());
+  dialog.findChild<QRadioButton*>("mergeOption")->setChecked(true);
+  CHECK(remap->isEnabled() && !dialog.remap());
   dialog.findChild<QButtonGroup*>("strategyGroup")->setExclusive(false);
   for (auto* radio : dialog.findChildren<QRadioButton*>()) {
     radio->setAutoExclusive(false);

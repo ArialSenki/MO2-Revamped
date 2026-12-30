@@ -3,6 +3,8 @@
 
 #include "modlistsortproxy.h"
 #include <QTreeWidgetItem>
+#include <set>
+#include <vector>
 
 namespace Ui
 {
@@ -39,9 +41,12 @@ private:
   Ui::MainWindow* ui;
   OrganizerCore& m_core;
   CategoryFactory& m_factory;
+  std::vector<std::vector<int>> m_modCategories;
+  bool m_refreshQueued = false;
 
   void onItemActivated(QTreeWidgetItem* item);
   void onOptionsChanged();
+  void queueRefresh();
 
   void editCategories();
   void checkCriteria();
@@ -52,8 +57,7 @@ private:
                                    int categoryID, ModListSortProxy::CriteriaType type);
 
   void addContentCriteria();
-  void addCategoryCriteria(QTreeWidgetItem* root, const std::set<int>& categoriesUsed,
-                           int targetID);
+  void addCategoryCriteria(const std::set<int>& categoriesUsed);
   void addSpecialCriteria(int type);
 };
 

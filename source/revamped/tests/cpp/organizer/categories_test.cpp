@@ -174,8 +174,12 @@ void loadFiles(CategoryFactory& cf)
   CHECK(cf.resolveNexusID(5) == static_cast<unsigned>(cf.getCategoryIndex(1)));
   CHECK(cf.resolveNexusID(6) == static_cast<unsigned>(cf.getCategoryIndex(1)));
   CHECK(cf.resolveNexusID(777) == 0);  // not mapped
-  // "bad" read as id 0 and mapped to Beta
-  CHECK(cf.resolveNexusID(0) == static_cast<unsigned>(cf.getCategoryIndex(2)));
+  // Neither side of a malformed mapping can stand for zero or replace "None".
+  CHECK(cf.resolveNexusID(0) == 0);
+  CHECK(cf.resolveNexusID(9) == 0);
+  CHECK(cf.getCategoryIndex(0) == 0 && cf.getCategoryNameByID(0) == "None");
+  CHECK(cf.resolveNexusID(7) == static_cast<unsigned>(cf.getCategoryIndex(4)));
+  CHECK(cf.getCategoryID("BadId") < 0 && cf.getCategoryID("BadFour") < 0);
 
   // a damaged parent leaves the file's category as it is
   CHECK(cf.getCategoryID("Pipe") == -1);  // the line has five cells, so it is refused
@@ -208,6 +212,54 @@ void loadFiles(CategoryFactory& cf)
   data(nullptr, "1|Alpha Nexus|5\n");
   cf.loadCategories();
   CHECK(cf.numCategories() > 50);
+  CHECK(cf.resolveNexusID(5) == 0);
+  cf.saveCategories();
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat") == "-1|Alpha Nexus|5\n");
+}
+
+void localIDs(CategoryFactory& cf)
+{
+  data("1|Shared|0\n2|Other|0\n3|Shared|2\n", "");
+  cf.loadCategories();
+  CHECK(!cf.uniqueCategoryID("Shared").has_value());
+  CHECK(cf.getCategoryID("Shared") == -1);
+  CHECK(cf.uniqueCategoryID("Other") == 2);
+  CHECK(cf.uniqueCategoryID("New category") == -1);
+  CHECK(cf.uniqueCategoryID("None") == 0);
+
+  // Two legacy entries sharing a number, a repeated identical row and a
+  // later row with a lower ID. The first valid definition keeps its ID.
+  data("\xEF\xBB\xBF" "39|Voice|101|0\r\n39|Tattoos|102|10\r\n"
+       "39|Voice|103|0\n1|Animation|0\n10|Body|0\n0|Fake|0\n-2|Negative|0\n",
+       "\xEF\xBB\xBF" "39|Speech|201\r\n2|Deleted|202\n1|Broken|-1\n");
+  cf.loadCategories();
+  CHECK(cf.numCategories() == 5);
+  CHECK(cf.getCategoryIndex(0) == 0 && cf.getCategoryNameByID(0) == "None");
+  CHECK(cf.getCategoryID("Voice") == 39 && cf.getCategoryID("Animation") == 1);
+  CHECK(cf.getCategoryID("Tattoos") == 2 && cf.getParentID(cf.getCategoryIndex(2)) == 10);
+  CHECK(!cf.categoryExists(-2) && cf.resolveNexusID(-1) == 0);
+  CHECK(cf.isDescendantOf(2, 10) && cf.hasChildren(cf.getCategoryIndex(10)));
+  cf.saveCategories();
+  cf.loadCategories();
+  CHECK(cf.numCategories() == 5);
+  for (int id : {101, 103, 201}) {
+    CHECK(cf.getCategoryID(cf.resolveNexusID(id)) == 39);
+  }
+  CHECK(cf.getCategoryID(cf.resolveNexusID(102)) == 2);
+  CHECK(cf.resolveNexusID(202) == 0);
+
+  // Reusing the first free number must not resurrect stale links or parents.
+  data("1|Parent|0\n3|Orphan|2\n4|Self|4\n", "2|Missing|42\n");
+  cf.loadCategories();
+  CHECK(!cf.hasChildren(cf.getCategoryIndex(1)));
+  CHECK(!cf.isDescendantOf(4, 4) && !cf.hasChildren(cf.getCategoryIndex(4)));
+  CHECK(cf.addCategory("New", {}, 1) == 2);
+  CHECK(cf.hasChildren(cf.getCategoryIndex(1)) && cf.isDescendantOf(2, 1));
+  CHECK(!cf.isDescendantOf(3, 2) && !cf.hasChildren(cf.getCategoryIndex(2)));
+  CHECK(cf.resolveNexusID(42) == 0);
+  cf.loadCategories();
+  CHECK(cf.getParentID(cf.getCategoryIndex(3)) == 0 && cf.resolveNexusID(42) == 0);
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat").contains("-1|Missing|42\n"));
 }
 
 void repairs(CategoryFactory& cf)
@@ -366,15 +418,87 @@ void interfaceMappings(CategoryFactory& cf)
   CHECK(cf.resolveNexusID(42) == 0);
 }
 
+void importCategories(CategoryFactory& cf)
+{
+  const auto localID = [&](int id) { return cf.getCategoryID(cf.resolveNexusID(id)); };
+  data("17|UI|0\n9|Gameplay|0\n48|Overhauls|9\n33|Custom|0\n"
+       "56|Ambiguous|0\n57|ambiguous|0\n",
+       "33|Old name|70\n33|Legacy|90\n");
+  cf.loadCategories();
+  const auto count = cf.numCategories();
+  int saved = 0;
+  const auto conn = QObject::connect(&cf, &CategoryFactory::categoriesSaved,
+                                     [&] { ++saved; });
+  cf.setNexusCategories({Nexus("User Interface", 42), Nexus("User Interface", 42),
+                         Nexus("Overhauls", 70), Nexus("New entry", 81),
+                         Nexus("New entry", 81), Nexus("Ambiguous", 82),
+                         Nexus("Duplicated", 83), Nexus("Duplicated", 84),
+                         Nexus("Unknown", 90), Nexus("Another", 90),
+                         Nexus("Broken", 0), Nexus("   ", 99)},
+                        true, true);
+  QObject::disconnect(conn);
+  CHECK(saved == 1);
+  CHECK(cf.numCategories() == count + 1);
+  CHECK(localID(42) == 17 && cf.getCategoryID("User Interface") == -1);
+  CHECK(localID(70) == 33 && localID(90) == 33);
+  CHECK(cf.getCategoryID("Overhauls") == 48 && cf.isDescendantOf(48, 9));
+  CHECK(localID(81) == 1 && cf.getCategoryNameByID(1) == "New entry");
+  CHECK(localID(82) == 0 && localID(83) == 0 && localID(84) == 0);
+  CHECK(cf.getCategoryID("Duplicated") == -1 && cf.getCategoryID("Broken") == -1);
+  cf.loadCategories();
+  CHECK(cf.numCategories() == count + 1);
+  CHECK(localID(42) == 17 && localID(70) == 33 && localID(81) == 1 && localID(90) == 33);
+  CHECK(cf.isDescendantOf(48, 9) && cf.hasChildren(cf.getCategoryIndex(9)));
+  cf.setNexusCategories({Nexus("New entry", 81)}, true, true);
+  CHECK(cf.numCategories() == count + 1 && localID(42) == 17);
+  const auto incoming = CategoryFactory::uniqueNexusCategories(
+      {Nexus(" Ready ", 1), Nexus("READY", 1), Nexus("Other", 2),
+       Nexus("Conflict", 2), Nexus("No id", -1), Nexus(" | ", 3)});
+  CHECK(incoming.size() == 1 && incoming.front().name() == "Ready" &&
+        incoming.front().ID() == 1);
+  data("17|UI|0\n18|ui|0\n", "");
+  cf.loadCategories();
+  cf.setNexusCategories({Nexus("User Interface", 42)}, true, true);
+  CHECK(cf.numCategories() == 3 && cf.resolveNexusID(42) == 0);
+}
+
 void cycles(CategoryFactory& cf)
 {
   data("1|A||2\n2|B||1\n3|C||1\n", "");
   cf.loadCategories();
-  // A's parent is B and B's is A: following the chain notices and says no
+  // A and B form a cycle. The lowest ID becomes visible at the root.
   CHECK(!cf.isDescendantOf(1, 99));
   CHECK(kit::logHas("cycle in category"));
   CHECK(cf.isDescendantOf(3, 1));
-  CHECK(cf.isDescendantOf(1, 2));
+  CHECK(!cf.isDescendantOf(1, 2) && cf.isDescendantOf(2, 1));
+  CHECK(cf.getParentID(cf.getCategoryIndex(1)) == 0);
+  CHECK(!cf.isDescendantOf(1, 1));
+
+  // The first and smallest ID leads into the cycle, but is not part of it.
+  data("1|Leaf|30\n30|Child|20\n20|Middle|10\n10|Root|30\n"
+       "9|Gameplay|0\n48|Overhauls|9\n", "30|Child|150\n");
+  cf.loadCategories();
+  CHECK(cf.numCategories() == 7);
+  CHECK(cf.getParentID(cf.getCategoryIndex(10)) == 0);
+  CHECK(cf.getParentID(cf.getCategoryIndex(1)) == 30);
+  CHECK(cf.isDescendantOf(1, 10) && cf.isDescendantOf(30, 20));
+  CHECK(cf.hasChildren(cf.getCategoryIndex(10)) && cf.hasChildren(cf.getCategoryIndex(30)));
+  CHECK(cf.isDescendantOf(48, 9));
+  cf.saveCategories();
+  cf.loadCategories();
+  CHECK(cf.getParentID(cf.getCategoryIndex(10)) == 0 && cf.isDescendantOf(1, 10));
+  CHECK(cf.getCategoryID(cf.resolveNexusID(150)) == 30);
+  CHECK(cf.isDescendantOf(48, 9));
+
+  // A long custom hierarchy must not need a stack frame per ancestor.
+  QByteArray hierarchy;
+  for (int i = 1; i <= 4096; ++i) {
+    hierarchy += QByteArray::number(i) + "|Node|" + QByteArray::number(i - 1) + "\n";
+  }
+  data(hierarchy.constData(), "");
+  cf.loadCategories();
+  CHECK(cf.isDescendantOf(4096, 1));
+  CHECK(!cf.isDescendantOf(4096, 4097));
 }
 
 void gameRoots()
@@ -418,6 +542,7 @@ void unreadable(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved
         CHECK(held->locked());
       }
       cf.loadCategories();
+      CHECK(!cf.categoriesReadable());
       if (name == "nexuscatmap.dat") {
         CHECK(cf.getCategoryNameByID(2) == "Two");  // what could be read is there
       } else {
@@ -428,6 +553,10 @@ void unreadable(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved
       cf.addCategory("Three", {}, 0);  // a save: refused, and said
       CHECK(closer.closed == closed + 1);
       CHECK(closer.texts.back().contains("can't be read"));
+      const auto count = cf.numCategories();
+      cf.setNexusCategories({Nexus("Unsaved", 100)}, true, true);
+      CHECK(cf.numCategories() == count && cf.resolveNexusID(100) == 0);
+      CHECK(closer.closed == closed + 1);
       if (whole != INVALID_HANDLE_VALUE) {
         ::CloseHandle(whole);
       }
@@ -443,6 +572,7 @@ void unreadable(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved
     CHECK(kit::read(g_dir + "/nexuscatmap.dat") == map);
     // read again: saved as usual
     cf.loadCategories();
+    CHECK(cf.categoriesReadable());
     cf.addCategory("Three", {}, 0);
     CHECK(saved == savedBefore + 1);
     CHECK(kit::read(g_dir + "/categories.dat").contains("|Three|"));
@@ -532,9 +662,11 @@ int main(int argc, char** argv)
   CHECK(&CategoryFactory::instance() == &cf);
   defaults(cf);
   loadFiles(cf);
+  localIDs(cf);
   repairs(cf);
   refresh(cf);
   interfaceMappings(cf);
+  importCategories(cf);
   cycles(cf);
   gameRoots();
 
@@ -558,9 +690,10 @@ int main(int argc, char** argv)
   CHECK(saved == 1);
 
   // the mappings can't be replaced (another program holds the file and doesn't let it
-  // go): said, the old mappings stay and nothing is announced
+  // go): both files keep their previous bytes and nothing is announced
   data("1|One||0\n", "1|Nexus One|5\n");
   cf.loadCategories();
+  const QByteArray oldCategories = kit::read(g_dir + "/categories.dat");
   const QByteArray oldMap = kit::read(g_dir + "/nexuscatmap.dat");
   const int closed        = closer.closed;
   HANDLE held             = ::CreateFileW(
@@ -574,7 +707,25 @@ int main(int argc, char** argv)
   CHECK(closer.texts.back().contains("nexus category mappings"));
   CHECK(saved == 1);
   CHECK(kit::read(g_dir + "/nexuscatmap.dat") == oldMap);
+  CHECK(kit::read(g_dir + "/categories.dat") == oldCategories);
+  cf.saveCategories();
+  CHECK(saved == 2);
   CHECK(kit::read(g_dir + "/categories.dat").contains("|Two|"));
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat") == oldMap);
+
+  // There was no local file to restore on this failed first save.
+  data(nullptr, "1|Nexus One|5\n");
+  cf.loadCategories();
+  held = ::CreateFileW(
+      QDir::toNativeSeparators(g_dir + "/nexuscatmap.dat").toStdWString().c_str(),
+      GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+      nullptr);
+  CHECK(held != INVALID_HANDLE_VALUE);
+  cf.saveCategories();
+  ::CloseHandle(held);
+  CHECK(saved == 2);
+  CHECK(!QFile::exists(g_dir + "/categories.dat"));
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat") == oldMap);
 
   unreadable(cf, closer, saved);
   fullDisk(cf, closer, saved);

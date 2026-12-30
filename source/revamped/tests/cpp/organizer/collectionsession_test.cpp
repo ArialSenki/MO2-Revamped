@@ -3441,6 +3441,86 @@ int at(const Rig& r, const QString& name)
   return r.host.modPriority(name);
 }
 
+void testCategoryMapping()
+{
+  Scale scale(100);
+  const auto file = [](int offset, int id, const QString& name) {
+    const auto mod = QString::fromLatin1("ABC").mid(offset, 1);
+    return nexusFile(1001 + offset, 1 + offset, mod, false, mod + ".zip", 10, "MAIN",
+                     "published", id, name);
+  };
+  const auto install = [&](Rig& r, const QVariantList& files,
+                           const QStringList& curator = {"", "", ""}) {
+    r.host.refreshNow = true;
+    readyWith(r, sharedCollection(curator, {}), files);
+    autoArrive(r);
+    startCurrent(r);
+    CHECK(runToEnd(r, 15000));
+    CHECK(r.s->count(Status::Installed) == 3);
+  };
+  const auto assigned = [](const Rig& r, const QString& name, int id) {
+    const auto* mod = r.host.find(name);
+    CHECK(mod && mod->category == id && mod->primaryCategory == id);
+  };
+  {
+    // Repeated reports from Nexus and files without a category ID can use UI.
+    Rig r("category-ui");
+    r.host.categories = {{17, "UI", 0}};
+    install(r, {file(0, 42, "User Interface"), file(1, 42, " USER INTERFACE "),
+                file(2, 0, "User Interface")});
+    for (const auto* mod : {"A", "B", "C"}) {
+      assigned(r, mod, 17);
+    }
+    CHECK(r.host.categories.size() == 1 && r.host.categories.front().nexusId == 0);
+    CHECK(!r.s->summary().contains("Categories added to your category list:"));
+  }
+  {
+    // A custom link wins over the alias and the literal. An explicit different
+    // curator category keeps its own name, even for the same Nexus ID.
+    Rig r("category-custom");
+    r.host.categories = {{17, "UI", 0}, {18, "HUD", 42}, {19, "User Interface", 0}};
+    install(r, {file(0, 42, " User Interface "), file(1, 0, "User Interface"),
+                file(2, 42, "User Interface")}, {"user interface", "", "UI"});
+    assigned(r, "A", 18);
+    assigned(r, "B", 19);
+    assigned(r, "C", 17);
+    CHECK(r.host.categories.size() == 3 && r.host.categoryOfNexus(42) == 18);
+  }
+  {
+    // When Nexus supplies both labels, UI and User Interface are distinct.
+    Rig r("category-distinct");
+    r.host.categories = {{17, "UI", 0}};
+    install(r, {file(0, 42, "User Interface"), file(1, 99, "UI"),
+                file(2, 42, "User Interface")});
+    CHECK(r.host.categories.size() == 2);
+    CHECK(r.host.categoryOfNexus(42) == 100);
+    assigned(r, "A", 100);
+    assigned(r, "B", 17);
+    assigned(r, "C", 100);
+  }
+  {
+    // The same name cannot identify two IDs. Keep the known mapping only.
+    Rig r("category-conflict");
+    r.host.categories = {{17, "UI", 0}, {18, "HUD", 42}};
+    install(r, {file(0, 42, "User Interface"), file(1, 77, " USER INTERFACE "),
+                file(2, 0, "User Interface")});
+    assigned(r, "A", 18);
+    assigned(r, "B", 0);
+    assigned(r, "C", 0);
+    CHECK(r.host.categories.size() == 2 && r.host.categoryOfNexus(42) == 18);
+  }
+  {
+    // Two names for the same ID must not create a mapping based on install order.
+    Rig r("category-inconsistent");
+    install(r, {file(0, 42, "User Interface"), file(1, 42, "Weather"),
+                file(2, 42, "User Interface")});
+    for (const auto* mod : {"A", "B", "C"}) {
+      assigned(r, mod, 0);
+    }
+    CHECK(r.host.categories.empty());
+  }
+}
+
 void testOrder()
 {
   Scale scale(100);
@@ -4543,6 +4623,7 @@ int main(int argc, char** argv)
   run("testPatches", testPatches);
   run("testOverrides", testOverrides);
   run("testIniTweaks", testIniTweaks);
+  run("testCategoryMapping", testCategoryMapping);
   run("testOrder", testOrder);
   run("testFinalizeStops", testFinalizeStops);
   run("testUpdate", testUpdate);

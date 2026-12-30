@@ -254,13 +254,79 @@ void testMissingParent()
 
 void testLoop()
 {
-  loadCategories("3|Weapons|0\n7|Loop A|8\n8|Loop B|7\n");
-  mods({{7}, {3}});
-  Pane p;
   kit::logLines().clear();
+  loadCategories("3|Weapons|0\n7|Loop A|8\n8|Loop B|7\n");
+  CHECK(kit::logHas("cycle in category: 7"));
+  mods({{8}, {3}});
+  Pane p;
   p.list->refresh();
-  CHECK(kit::logHas("cycle in categories"));
   CHECK(p.names().contains("Weapons"));
+  CHECK(p.names().count("Loop A") == 1 && p.names().count("Loop B") == 1);
+  CHECK(p.names().indexOf("Loop A") < p.names().indexOf("Loop B"));
+}
+
+void testLiveCategories()
+{
+  loadCategories("9|Gameplay|0\n48|Overhauls|9\n17|UI|0\n");
+  mods({{}, {}});
+  Pane p;
+  p.list->refresh();
+  CHECK(!p.item("UI") && !p.item("Overhauls"));
+  p.ui.filters->setCurrentItem(p.item("Has category"));
+
+  // The two mods gain their first category in the same assignment batch.
+  ModInfo::all[0]->categories = {17};
+  p.core.list.notifyChange(0, 0);
+  ModInfo::all[1]->categories = {17};
+  p.core.list.notifyChange(1, 1);
+  CHECK(!p.item("UI") && p.criteria.empty());
+  QCoreApplication::processEvents();
+  CHECK(p.item("UI") && p.criteria.size() == 1);
+  CHECK(p.ui.filters->currentItem() == p.item("Has category"));
+
+  p.list->select({{P::TypeCategory, 17, true}});
+  const auto changes = p.criteria.size();
+  // Marker changes notify the whole row too. They must not rebuild the pane.
+  p.core.list.notifyChange(0, 1);
+  QCoreApplication::processEvents();
+  CHECK(p.criteria.size() == changes && p.state("UI") == Exclude);
+
+  ModInfo::all[0]->categories = {48};
+  p.core.list.notifyChange(0, 0);
+  QCoreApplication::processEvents();
+  CHECK(p.names() == Special + QStringList{"Gameplay", "Overhauls", "UI"});
+  CHECK(p.state("UI") == Exclude);
+  ModInfo::all[1]->categories.clear();
+  p.core.list.notifyChange(1, 1);
+  QCoreApplication::processEvents();
+  CHECK(!p.item("UI") && !p.criteria.empty() && p.criteria.back().empty());
+
+  // A new child must be listed immediately, before reloading categories.dat.
+  const int child = F::instance().addCategory("Tweaks", {}, 48);
+  ModInfo::all[1]->categories.insert(child);
+  p.core.list.notifyChange(1, 1);
+  QCoreApplication::processEvents();
+  CHECK(p.names() == Special + QStringList{"Gameplay", "Overhauls", "Tweaks"});
+  p.list->select({{P::TypeCategory, 48, false}});
+  const auto beforeRename = p.criteria.size();
+  loadCategories("9|Gameplay|0\n48|Reworks|9\n");
+  F::instance().saveCategories();
+  QCoreApplication::processEvents();
+  CHECK(p.state("Reworks") == Include && !p.item("Overhauls"));
+  CHECK(p.criteria.size() == beforeRename + 1);
+
+  mods({{}});
+  p.core.list.removeRow(1);
+  QCoreApplication::processEvents();
+  CHECK(p.names() == Special && p.criteria.back().empty());
+  mods({{}, {48}});
+  p.core.list.insertRow(1);
+  QCoreApplication::processEvents();
+  CHECK(p.item("Gameplay") && p.item("Reworks"));
+  mods({});
+  p.core.list.clear();
+  QCoreApplication::processEvents();
+  CHECK(p.names() == Special);
 }
 
 void testClicks()
@@ -672,6 +738,7 @@ int main(int argc, char** argv)
   testListed();
   testMissingParent();
   testLoop();
+  testLiveCategories();
   testClicks();
   testSelect();
   testManageCategories();

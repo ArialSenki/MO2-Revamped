@@ -112,14 +112,21 @@ void CategoriesTab::updatePrimary()
       ui->primaryCategories->setCurrentIndex(index);
     }
   }
-  setHasData(ui->primaryCategories->count() > 0);
+  // "None" represents an empty selection. ID 0 is ignored when reading meta.ini.
+  const bool assigned = ui->primaryCategories->count() > 0;
+  auto* none = ui->categories->topLevelItem(0);
+  if (none && none->data(0, Qt::UserRole).toInt() == 0) {
+    QSignalBlocker blocker(ui->categories);
+    none->setCheckState(0, assigned ? Qt::Unchecked : Qt::Checked);
+  }
+  setHasData(assigned);
 }
 
 void CategoriesTab::addChecked(QTreeWidgetItem* tree)
 {
   for (int i = 0; i < tree->childCount(); ++i) {
     QTreeWidgetItem* child = tree->child(i);
-    if (child->checkState(0) == Qt::Checked) {
+    if (child->checkState(0) == Qt::Checked && child->data(0, Qt::UserRole).toInt() > 0) {
       ui->primaryCategories->addItem(child->text(0), child->data(0, Qt::UserRole));
     }
     addChecked(child);
@@ -131,8 +138,11 @@ void CategoriesTab::save(QTreeWidgetItem* currentNode)
   for (int i = 0; i < currentNode->childCount(); ++i) {
     QTreeWidgetItem* childNode = currentNode->child(i);
 
-    mod().setCategory(childNode->data(0, Qt::UserRole).toInt(),
-                      childNode->checkState(0));
+    const int id = childNode->data(0, Qt::UserRole).toInt();
+    const bool active = id > 0 && childNode->checkState(0) == Qt::Checked;
+    if (mod().getCategories().contains(id) != active) {
+      mod().setCategory(id, active);
+    }
 
     save(childNode);
   }
@@ -140,25 +150,35 @@ void CategoriesTab::save(QTreeWidgetItem* currentNode)
 
 void CategoriesTab::onCategoryChanged(QTreeWidgetItem* item, int)
 {
-  // Explicitly checking a child still checks its parents. Removing a
-  // standalone child must not assign unrelated parent categories.
   if (item->checkState(0) == Qt::Checked) {
     QSignalBlocker blocker(ui->categories);
-    auto* parent = item->parent();
-    while (parent && (parent->flags() & Qt::ItemIsUserCheckable) &&
-           parent->checkState(0) == Qt::Unchecked) {
-      parent->setCheckState(0, Qt::Checked);
-      parent = parent->parent();
+    if (item->data(0, Qt::UserRole).toInt() == 0) {
+      for (QTreeWidgetItemIterator it(ui->categories); *it; ++it) {
+        if (*it != item && (*it)->checkState(0) == Qt::Checked) {
+          (*it)->setCheckState(0, Qt::Unchecked);
+        }
+      }
+    } else {
+      // An automatically assigned parent may itself have unchecked ancestors.
+      // Only a manual check should select those ancestors.
+      for (auto* parent = item->parent(); parent; parent = parent->parent()) {
+        if (parent->flags() & Qt::ItemIsUserCheckable) {
+          parent->setCheckState(0, Qt::Checked);
+        }
+      }
     }
   }
 
   updatePrimary();
-  // Only edits can elect a replacement when the old primary is absent.
-  if (ui->primaryCategories->currentIndex() >= 0 &&
-      ui->primaryCategories->currentData().toInt() != mod().primaryCategory()) {
-    onPrimaryChanged(ui->primaryCategories->currentIndex());
-  }
   save(ui->categories->invisibleRootItem());
+  // Removing a category can change the primary. Keep it in sync with the
+  // visible selection, including the empty state after the last removal.
+  const int primary = ui->primaryCategories->currentIndex() >= 0
+                          ? ui->primaryCategories->currentData().toInt()
+                          : -1;
+  if (primary != mod().primaryCategory()) {
+    mod().setPrimaryCategory(primary);
+  }
 }
 
 void CategoriesTab::onPrimaryChanged(int index)

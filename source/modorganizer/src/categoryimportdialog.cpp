@@ -27,7 +27,7 @@ CategoryImportDialog::CategoryImportDialog(QWidget* parent)
   // Fluent v4: one card of Settings rows, the list choice as radio rows and
   // the mappings as switches, instead of two group boxes side by side (their
   // titles head the two groups of rows)
-    ui->strategyBox->hide();
+  ui->strategyBox->hide();
   ui->mappingBox->hide();
   auto* card = new QFrame(this);
   card->setProperty("fluentCard", true);
@@ -64,10 +64,11 @@ CategoryImportDialog::CategoryImportDialog(QWidget* parent)
           &CategoryImportDialog::accepted);
   connect(ui->buttonBox, &QDialogButtonBox::rejected, this,
           &CategoryImportDialog::rejected);
-  connect(ui->strategyGroup, &QButtonGroup::buttonClicked, this,
-          &CategoryImportDialog::on_strategyClicked);
-  connect(ui->assignOption, &QCheckBox::clicked, this,
-          &CategoryImportDialog::on_assignOptionClicked);
+  connect(ui->mergeOption, &QRadioButton::toggled, this,
+          &CategoryImportDialog::updateRemapOption);
+  connect(ui->assignOption, &QCheckBox::toggled, this,
+          &CategoryImportDialog::updateRemapOption);
+  updateRemapOption();
 }
 
 void CategoryImportDialog::accepted()
@@ -105,19 +106,9 @@ bool CategoryImportDialog::remap()
   return ui->remapOption->isChecked();
 }
 
-void CategoryImportDialog::on_strategyClicked(QAbstractButton* button)
+void CategoryImportDialog::updateRemapOption()
 {
-  const bool canUpdateMappings =
-      button == ui->mergeOption && ui->assignOption->isChecked();
-  ui->remapOption->setEnabled(canUpdateMappings);
-  if (!canUpdateMappings) {
-    ui->remapOption->setChecked(false);
-  }
-}
-
-void CategoryImportDialog::on_assignOptionClicked(bool checked)
-{
-  const bool canUpdateMappings = checked && strategy() == ImportStrategy::Merge;
+  const bool canUpdateMappings = assign() && strategy() == ImportStrategy::Merge;
   ui->remapOption->setEnabled(canUpdateMappings);
   if (!canUpdateMappings) {
     ui->remapOption->setChecked(false);

@@ -141,6 +141,7 @@ private:
 
   // adds the categories menu (change/primary)
   //
+  QModelIndexList categoryTargets() const;
   void addCategoryContextMenus(ModInfo::Ptr mod);
 
   // add actions/menus to this menu for each type of mod

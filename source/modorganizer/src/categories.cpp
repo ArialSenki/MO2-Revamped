@@ -32,6 +32,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QList>
 #include <QObject>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <algorithm>
 #include <set>
 #include <utility>
 
@@ -61,13 +63,17 @@ enum class Read
 // MO2 Revamped: a file read whole, before anything is taken from it. Line by line, a
 // read that failed (part of the file held by another program, a drive that stopped
 // answering) gave empty lines for ever and MO2 hung
-Read readWhole(const QString& path, QByteArray& content)
+Read readWhole(const QString& path, QByteArray& content, bool stripBom = true)
 {
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly)) {
     return file.exists() ? Read::Unreadable : Read::Missing;
   }
   content = file.readAll();
+  // Windows text editors can put a UTF-8 signature before the first ID.
+  if (stripBom && content.startsWith("\xEF\xBB\xBF")) {
+    content.remove(0, 3);
+  }
   return file.error() == QFileDevice::NoError ? Read::Done : Read::Unreadable;
 }
 }  // namespace
@@ -100,12 +106,28 @@ void CategoryFactory::loadCategories()
 
   QByteArray categoryContent;
   const Read categories = readWhole(categoriesFilePath(), categoryContent);
-  bool needLoad         = categories != Read::Done;
+  const bool needLoad   = categories != Read::Done;
   if (categories == Read::Unreadable) {
     unreadable(categoriesFilePath());
   }
 
+  QByteArray mapContent;
+  const Read mapping = readWhole(nexusMappingFilePath(), mapContent);
+  if (mapping == Read::Unreadable) {
+    unreadable(nexusMappingFilePath());
+  }
+
+  std::set<int> declared;
   if (!needLoad) {
+    // Keep distinct entries that shared a number in an old list (for
+    // example Voice and Tattoos). Never use a later row's ID as the repair.
+    for (const auto& row : categoryContent.split('\n')) {
+      const auto separators = row.count('|');
+      if (separators == 2 || separators == 3) {
+        declared.insert(row.left(row.indexOf('|')).toInt());
+      }
+    }
+    int nextID = 1;
     QBuffer categoryFile(&categoryContent);
     categoryFile.open(QIODevice::ReadOnly);
     int lineNum = 0;
@@ -113,80 +135,91 @@ void CategoryFactory::loadCategories()
       QByteArray line = categoryFile.readLine();
       ++lineNum;
       QList<QByteArray> cells = line.split('|');
-      if (cells.count() == 4) {
-        std::vector<NexusCategory> nexusCats;
-        if (cells[2].length() > 0) {
-          QList<QByteArray> nexusIDStrings = cells[2].split(',');
-          for (QList<QByteArray>::iterator iter = nexusIDStrings.begin();
-               iter != nexusIDStrings.end(); ++iter) {
-            bool ok  = false;
-            int temp = iter->toInt(&ok);
-            if (!ok) {
-              log::error(tr("invalid category id {0}"), iter->constData());
-            }
-            nexusCats.push_back(NexusCategory("Unknown", temp));
-          }
-        }
-        bool cell0Ok = true;
-        bool cell3Ok = true;
-        int id       = cells[0].toInt(&cell0Ok);
-        int parentID = cells[3].trimmed().toInt(&cell3Ok);
-        if (!cell0Ok || !cell3Ok) {
-          log::error(tr("invalid category line {0}: {1}"), lineNum, line.constData());
-        }
-        addCategory(id, QString::fromUtf8(cells[1].constData()), nexusCats, parentID);
-      } else if (cells.count() == 3) {
-        bool cell0Ok = true;
-        bool cell3Ok = true;
-        int id       = cells[0].toInt(&cell0Ok);
-        int parentID = cells[2].trimmed().toInt(&cell3Ok);
-        if (!cell0Ok || !cell3Ok) {
-          log::error(tr("invalid category line {0}: {1}"), lineNum, line.constData());
-        }
-
-        addCategory(id, QString::fromUtf8(cells[1].constData()),
-                    std::vector<NexusCategory>(), parentID);
-      } else {
+      if (cells.count() != 3 && cells.count() != 4) {
         log::error(tr("invalid category line {0}: {1} ({2} cells)"), lineNum,
                    line.constData(), cells.count());
+        continue;
       }
-    }
 
-    // MO2 Revamped: no mapping file (an instance from before 2.5, whose mappings
-    // are in categories.dat itself) leaves the user's categories as they are;
-    // upstream added the default list on top of them, with the same ids
-    QByteArray mapContent;
-    const Read mapping = readWhole(nexusMappingFilePath(), mapContent);
-    if (mapping == Read::Unreadable) {
-      unreadable(nexusMappingFilePath());
-    } else if (mapping == Read::Done) {
-      QBuffer nexusMapFile(&mapContent);
-      nexusMapFile.open(QIODevice::ReadOnly);
-      int nexLineNum = 0;
-      while (!nexusMapFile.atEnd()) {
-        QByteArray nexLine = nexusMapFile.readLine();
-        ++nexLineNum;
-        QList<QByteArray> nexCells = nexLine.split('|');
-        if (nexCells.count() == 3) {
-          std::vector<NexusCategory> nexusCats;
-          QString nexName = QString::fromUtf8(nexCells[1].constData(),
-                                              nexCells[1].size()).trimmed();
-          bool ok         = false;
-          int nexID       = nexCells[2].trimmed().toInt(&ok);
-          if (!ok) {
-            log::error(tr("invalid nexus ID {}"), nexCells[2].constData());
+      bool valid = false;
+      int id     = cells[0].toInt(&valid);
+      if (!valid || id <= 0) {
+        // Zero belongs exclusively to the built-in "None" row.
+        log::error(tr("invalid category line {0}: {1}"), lineNum, line.constData());
+        continue;
+      }
+      const auto name = QString::fromUtf8(cells[1]);
+      int parentID    = cells.last().trimmed().toInt(&valid);
+      if (!valid || parentID < 0 || parentID == id ||
+          (parentID > 0 && !declared.count(parentID))) {
+        log::error(tr("invalid category line {0}: {1}"), lineNum, line.constData());
+        parentID = 0;
+      }
+      std::vector<NexusCategory> nexusCats;
+      if (cells.count() == 4 && !cells[2].isEmpty()) {
+        for (const auto& value : cells[2].split(',')) {
+          const int nexusID = value.toInt(&valid);
+          if (!valid || nexusID <= 0) {
+            log::error(tr("invalid category id {0}"), value.constData());
+            continue;
           }
-          int catID = nexCells[0].trimmed().toInt(&ok);
-          if (!ok) {
-            log::error(tr("invalid category id {}"), nexCells[0].constData());
-          }
-          m_NexusMap.insert_or_assign(nexID, NexusCategory(nexName, nexID));
-          m_NexusMap.at(nexID).setCategoryID(catID);
-        } else {
-          log::error(tr("invalid nexus category line {0}: {1} ({2} cells)"), lineNum,
-                     nexLine.constData(), nexCells.count());
+          nexusCats.emplace_back("Unknown", nexusID);
         }
       }
+
+      if (categoryExists(id)) {
+        const auto& original = m_Categories[getCategoryIndex(id)];
+        if (original.name() == name && original.parentID() == parentID) {
+          for (auto& nexus : nexusCats) {
+            nexus.setCategoryID(id);
+            m_NexusMap.insert_or_assign(nexus.ID(), nexus);
+          }
+          continue;
+        }
+        while (declared.count(nextID) || (nextID >= Checked && nextID <= Tracked)) {
+          ++nextID;
+        }
+        log::warn("Duplicate category ID {} on line {}, using {}", id, lineNum, nextID);
+        id = nextID++;
+      }
+      addCategory(id, name, nexusCats, parentID);
+    }
+  }
+
+  // An old four-column list already has its mappings. An independent
+  // mapping file may also exist without its local list.
+  if (mapping == Read::Done) {
+    QBuffer nexusMapFile(&mapContent);
+    nexusMapFile.open(QIODevice::ReadOnly);
+    int nexLineNum = 0;
+    while (!nexusMapFile.atEnd()) {
+      const auto nexLine  = nexusMapFile.readLine();
+      const auto nexCells = nexLine.split('|');
+      ++nexLineNum;
+      if (nexCells.count() != 3) {
+        log::error(tr("invalid nexus category line {0}: {1} ({2} cells)"), nexLineNum,
+                   nexLine.constData(), nexCells.count());
+        continue;
+      }
+      const auto nexName = QString::fromUtf8(nexCells[1]).trimmed();
+      bool ok            = false;
+      const int nexID    = nexCells[2].trimmed().toInt(&ok);
+      if (!ok || nexID <= 0) {
+        log::error(tr("invalid nexus ID {}"), nexCells[2].constData());
+        continue;
+      }
+      const int catID = nexCells[0].trimmed().toInt(&ok);
+      if (!ok) {
+        log::error(tr("invalid category id {}"), nexCells[0].constData());
+        continue;
+      }
+      // Retain a dangling mapping's name for manual linking. A new
+      // category using the old number must not inherit that mapping.
+      NexusCategory nexus(nexName, nexID);
+      if (catID > 0 && declared.count(catID)) {
+        nexus.setCategoryID(catID);
+      }
+      m_NexusMap.insert_or_assign(nexID, nexus);
     }
   }
 
@@ -276,6 +309,43 @@ void CategoryFactory::reset()
 
 void CategoryFactory::setParents()
 {
+  // Menus and the mod information tree both start at roots. Give a cyclic
+  // component one stable root, keeping every branch leading into the cycle.
+  // Iterating also bounds the stack for long user-created hierarchies.
+  enum class Visit { Unseen, InPath, Done };
+  std::vector<Visit> visited(m_Categories.size(), Visit::Unseen);
+  std::vector<unsigned int> path;
+  for (unsigned int start = 0; start < m_Categories.size(); ++start) {
+    if (visited[start] == Visit::Done) {
+      continue;
+    }
+    path.clear();
+    unsigned int current = start;
+    while (visited[current] == Visit::Unseen) {
+      visited[current] = Visit::InPath;
+      path.push_back(current);
+      auto& category = m_Categories[current];
+      const auto parent = m_IDMap.find(category.parentID());
+      if (category.parentID() <= 0 || parent == m_IDMap.end()) {
+        category.setParentID(0);
+        break;
+      }
+      current = parent->second;
+      if (visited[current] == Visit::InPath) {
+        const auto first = std::find(path.begin(), path.end(), current);
+        const auto root = *std::min_element(first, path.end(), [&](auto a, auto b) {
+          return m_Categories[a].ID() < m_Categories[b].ID();
+        });
+        log::error("cycle in category: {}", m_Categories[root].ID());
+        m_Categories[root].setParentID(0);
+        break;
+      }
+    }
+    for (const auto index : path) {
+      visited[index] = Visit::Done;
+    }
+  }
+
   for (auto& category : m_Categories) {
     category.setHasChildren(false);
   }
@@ -305,33 +375,36 @@ void CategoryFactory::saveCategories()
     return;
   }
 
-  // MO2 Revamped: through a temporary file, so a failed write doesn't leave the
-  // file empty or cut; names lose any '|' or line break that would split a line
+  // Stage both files before replacing either. If the second replacement
+  // fails, restore the previous local IDs so they still match the old map.
+  const QString path = categoriesFilePath();
+  QByteArray previous;
+  const Read old = readWhole(path, previous, false);
+  if (old == Read::Unreadable) {
+    reportError(tr("Failed to save custom categories"));
+    return;
+  }
+  bool savingMap = false;
   try {
-    SafeWriteFile categoryFile(categoriesFilePath());
+    SafeWriteFile categoryFile(path);
+    QByteArray next;
     for (const auto& category : m_Categories) {
       if (category.ID() == 0) {
         continue;
       }
-      QByteArray line;
-      line.append(QByteArray::number(category.ID()))
+      next.append(QByteArray::number(category.ID()))
           .append("|")
           .append(cleanCategoryName(category.name()).toUtf8())
           .append("|")
           .append(QByteArray::number(category.parentID()))
           .append("\n");
-      if (categoryFile->write(line) != line.size()) {
-        reportError(tr("Failed to save custom categories"));
-        return;
-      }
     }
-    categoryFile.commit();
-  } catch (const std::exception&) {
-    reportError(tr("Failed to save custom categories"));
-    return;
-  }
+    if (categoryFile->write(next) != next.size() || !categoryFile->flush()) {
+      reportError(tr("Failed to save custom categories"));
+      return;
+    }
 
-  try {
+    savingMap = true;
     SafeWriteFile nexusMapFile(nexusMappingFilePath());
     for (const auto& nexMap : m_NexusMap) {
       QByteArray line;
@@ -343,24 +416,58 @@ void CategoryFactory::saveCategories()
         return;
       }
     }
-    nexusMapFile.commit();
+    if (!nexusMapFile->flush()) {
+      reportError(tr("Failed to save nexus category mappings"));
+      return;
+    }
+
+    savingMap = false;
+    QSaveFile rollback(path);
+    if (old == Read::Done && previous != next &&
+        (!rollback.open(QIODevice::WriteOnly) ||
+         rollback.write(previous) != previous.size() || !rollback.flush())) {
+      reportError(tr("Failed to save custom categories"));
+      return;
+    }
+    categoryFile.commit();
+    savingMap = true;
+    try {
+      nexusMapFile.commit();
+    } catch (const std::exception&) {
+      if (old == Read::Missing || previous != next) {
+        QByteArray current;
+        // Do not undo another writer's changes during the retry interval.
+        if (readWhole(path, current, false) != Read::Done || current != next ||
+            !(old == Read::Missing ? QFile::remove(path) : rollback.commit())) {
+          log::error("Could not restore the previous categories in {}", path);
+        }
+      }
+      throw;
+    }
   } catch (const std::exception&) {
-    reportError(tr("Failed to save nexus category mappings"));
+    reportError(savingMap ? tr("Failed to save nexus category mappings")
+                          : tr("Failed to save custom categories"));
     return;
   }
 
   emit categoriesSaved();
 }
 
+int CategoryFactory::nextCategoryID(int id) const
+{
+  while (categoryExists(id) || (id >= Checked && id <= Tracked)) {
+    ++id;
+  }
+  return id;
+}
+
 int CategoryFactory::addCategory(const QString& name,
                                  const std::vector<NexusCategory>& nexusCats,
                                  int parentID)
 {
-  int id = 1;
-  while (m_IDMap.find(id) != m_IDMap.end()) {
-    ++id;
-  }
-  addCategory(id, name, nexusCats, parentID);
+  const int id = nextCategoryID();
+  addCategory(id, name, nexusCats, categoryExists(parentID) ? parentID : 0);
+  setParents();
 
   saveCategories();
   return id;
@@ -379,6 +486,9 @@ void CategoryFactory::addCategory(int id, const QString& name,
                                   int parentID)
 {
   for (const auto& nexusCat : nexusCats) {
+    if (nexusCat.ID() <= 0) {
+      continue;
+    }
     m_NexusMap.insert_or_assign(nexusCat.ID(), nexusCat);
     m_NexusMap.at(nexusCat.ID()).setCategoryID(id);
   }
@@ -420,9 +530,49 @@ int CategoryFactory::NexusNames::match(const QString& name) const
   return -1;
 }
 
-void CategoryFactory::setNexusCategories(
-    const std::vector<CategoryFactory::NexusCategory>& nexusCats, bool matchNames)
+std::vector<CategoryFactory::NexusCategory>
+CategoryFactory::uniqueNexusCategories(const std::vector<NexusCategory>& nexusCats)
 {
+  // Count an identical repeated response row once. A conflicting pair
+  // cannot supply either a reliable name or a replacement for a manual link.
+  std::vector<NexusCategory> candidates;
+  std::map<int, QString> seen;
+  std::set<int> conflicts;
+  for (const auto& item : nexusCats) {
+    const auto name = cleanCategoryName(item.name()).trimmed();
+    if (item.ID() <= 0 || name.isEmpty()) {
+      continue;
+    }
+    const auto [it, inserted] = seen.emplace(item.ID(), name);
+    if (inserted) {
+      candidates.emplace_back(name, item.ID());
+      candidates.back().setCategoryID(item.categoryID());
+    } else if (it->second.compare(name, Qt::CaseInsensitive) != 0) {
+      conflicts.insert(item.ID());
+    }
+  }
+  std::erase_if(candidates, [&](const auto& item) {
+    return conflicts.contains(item.ID());
+  });
+  return candidates;
+}
+
+void CategoryFactory::setNexusCategories(
+    const std::vector<CategoryFactory::NexusCategory>& nexusCats, bool matchNames,
+    bool createMissing)
+{
+  if (!categoriesReadable()) {
+    saveCategories();  // give the same one-time read error as a manual save
+    return;
+  }
+  const auto candidates = uniqueNexusCategories(nexusCats);
+  if (createMissing && candidates.empty()) {
+    return;
+  }
+  if (m_Categories.empty()) {
+    reset();
+  }
+
   std::map<int, NexusCategory> refreshed;
   std::set<int> repairedLegacyIDs;
 
@@ -447,7 +597,7 @@ void CategoryFactory::setNexusCategories(
     const QString expectedPrefix = legacyName + secondCharacter;
     const QString localName      = getCategoryNameByID(localCategoryID).trimmed();
     int matchCount               = 0;
-    for (const auto& candidate : nexusCats) {
+    for (const auto& candidate : candidates) {
       if (candidate.ID() != existing.first &&
           candidate.name().startsWith(expectedPrefix, Qt::CaseInsensitive) &&
           candidate.name().compare(localName, Qt::CaseInsensitive) == 0) {
@@ -466,12 +616,13 @@ void CategoryFactory::setNexusCategories(
         names.addLocal(category.name(), category.ID());
       }
     }
-    for (const auto& category : nexusCats) {
+    for (const auto& category : candidates) {
       names.addNexus(category.name());
     }
   }
 
-  for (const auto& nexusCat : nexusCats) {
+  int nextID = 1;
+  for (const auto& nexusCat : candidates) {
     NexusCategory current = nexusCat;
     const auto existing   = m_NexusMap.find(nexusCat.ID());
     if (existing != m_NexusMap.end() && existing->second.categoryID() > 0 &&
@@ -479,7 +630,19 @@ void CategoryFactory::setNexusCategories(
         !repairedLegacyIDs.count(nexusCat.ID())) {
       current.setCategoryID(existing->second.categoryID());
     } else if (matchNames) {
-      current.setCategoryID(names.match(nexusCat.name()));
+      const auto key = nexusCat.name().toCaseFolded();
+      int target = names.match(nexusCat.name());
+      const auto ui = QStringLiteral("ui");
+      const bool ambiguousAlias =
+          key == QStringLiteral("user interface") && !names.counts.contains(ui) &&
+          names.local.contains(ui);
+      if (createMissing && target < 0 && !ambiguousAlias && !names.local.contains(key) &&
+          names.counts.value(key) == 1) {
+        target = nextCategoryID(nextID);
+        nextID = target + 1;
+        addCategory(target, nexusCat.name(), 0);
+      }
+      current.setCategoryID(target);
     }
     refreshed.insert_or_assign(current.ID(), current);
   }
@@ -612,34 +775,26 @@ bool CategoryFactory::categoryExists(int id) const
 
 bool CategoryFactory::isDescendantOf(int id, int parentID) const
 {
-  // handles cycles
+  if (id == parentID) {
+    return false;
+  }
   std::set<int> seen;
-  return isDescendantOfImpl(id, parentID, seen);
-}
-
-bool CategoryFactory::isDescendantOfImpl(int id, int parentID,
-                                         std::set<int>& seen) const
-{
-  if (!seen.insert(id).second) {
-    log::error("cycle in category: {}", id);
-    return false;
-  }
-
-  std::map<int, unsigned int>::const_iterator iter = m_IDMap.find(id);
-
-  if (iter != m_IDMap.end()) {
-    unsigned int index = iter->second;
-    if (m_Categories[index].parentID() == 0) {
+  while (seen.insert(id).second) {
+    const auto iter = m_IDMap.find(id);
+    if (iter == m_IDMap.end()) {
+      log::warn(tr("{} is no valid category id"), id);
       return false;
-    } else if (m_Categories[index].parentID() == parentID) {
-      return true;
-    } else {
-      return isDescendantOfImpl(m_Categories[index].parentID(), parentID, seen);
     }
-  } else {
-    log::warn(tr("{} is no valid category id"), id);
-    return false;
+    id = m_Categories[iter->second].parentID();
+    if (id <= 0) {
+      return false;
+    }
+    if (id == parentID) {
+      return true;
+    }
   }
+  log::error("cycle in category: {}", id);
+  return false;
 }
 
 bool CategoryFactory::hasChildren(unsigned int index) const
@@ -745,22 +900,27 @@ int CategoryFactory::getCategoryIndex(int ID) const
 
 int CategoryFactory::getCategoryID(const QString& name) const
 {
-  auto iter = std::find_if(m_Categories.begin(), m_Categories.end(),
-                           [name](const Category& cat) -> bool {
-                             return cat.name() == name;
-                           });
+  return uniqueCategoryID(name).value_or(-1);
+}
 
-  if (iter != m_Categories.end()) {
-    return iter->ID();
-  } else {
-    return -1;
+std::optional<int> CategoryFactory::uniqueCategoryID(const QString& name) const
+{
+  int id = -1;
+  for (const auto& category : m_Categories) {
+    if (category.name() == name) {
+      if (id >= 0) {
+        return std::nullopt;
+      }
+      id = category.ID();
+    }
   }
+  return id;
 }
 
 unsigned int CategoryFactory::resolveNexusID(int nexusID) const
 {
   auto result = m_NexusMap.find(nexusID);
-  if (result != m_NexusMap.end()) {
+  if (nexusID > 0 && result != m_NexusMap.end() && result->second.categoryID() > 0) {
     if (m_IDMap.count(result->second.categoryID())) {
       log::debug(tr("nexus category id {0} maps to internal {1}"), nexusID,
                  m_IDMap.at(result->second.categoryID()));

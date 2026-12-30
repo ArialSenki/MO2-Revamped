@@ -722,6 +722,7 @@ void categories()
   CHECK(description.contains("<i>Clothing</i></span> , <span"));
   // Clothing is under Armor
   CHECK(mod->categorySet(10));
+  CHECK(!mod->removeCategory("Armor"));  // inherited, never assigned directly
   CHECK(mod->categorySet(20));
   CHECK(!mod->categorySet(31));
   mod->setCategory(20, false);
@@ -731,6 +732,10 @@ void categories()
   CHECK(mod->primaryCategory() == -1);
   mod->setPrimaryCategory(10);
   CHECK(mod->primaryCategory() == 10);
+  CHECK(mod->getCategories() == std::set<int>{10});
+  mod->setPrimaryCategory(999);
+  mod->setCategory(0, true);
+  CHECK(mod->primaryCategory() == 10 && mod->getCategories() == std::set<int>{10});
 
   // by name
   mod->addCategory("Weapons");
@@ -752,6 +757,123 @@ void categories()
   CHECK((fromNexus->getCategories() == std::set<int>{10}));
   fromNexus->saveMeta();
   CHECK(metaValue("FromNexus", "category").toString() == "10,");
+}
+
+void categoryPersistence()
+{
+  // An unquoted INI list is returned by QSettings as a QStringList.
+  const auto dir = makeFolder("Unquoted");
+  kit::write(dir + "/meta.ini", "[General]\ncategory=999,30,10,30\nmodid=64532\n");
+  auto mod = only("Unquoted");
+  CHECK(mod->primaryCategory() == 30);
+  CHECK((mod->getCategories() == std::set<int>{10, 30}));
+  mod->setPrimaryCategory(10);
+  mod->saveMeta();
+  CHECK(metaValue("Unquoted", "category").toString() == "10,30");
+  makeFolder("Unquoted", {{"category", "20,"}, {"modid", 80455}});
+  mod->readMeta();
+  CHECK(mod->primaryCategory() == 20 && mod->getCategories() == std::set<int>{20});
+  CHECK(ModInfo::getByModID("SkyrimSE", 64532).empty());
+  CHECK(ModInfo::getByModID("SkyrimSE", 80455).size() == 1);
+  makeFolder("Unquoted", {{"category", "0"}});
+  mod->readMeta();
+  CHECK(mod->primaryCategory() == -1 && mod->getCategories().empty());
+  mod->setNotes("new");
+  mod->setNexusCategory(42);
+  CHECK(metaValue("Unquoted", "category").toString() == "0");
+  mod->setCategory(30, true);
+  mod->setCategory(30, false);
+  mod->saveMeta();
+  CHECK(metaValue("Unquoted", "category").toString() == "-1,");
+
+  // A locked catalog can only offer fallback IDs. Saving another field
+  // must preserve custom assignments until the catalog is available again.
+  CategoryFactory& factory = CategoryFactory::instance();
+  const auto original = qApp->property("dataPath").toString();
+  const auto temporary = g_root + "/categoryRecovery";
+  kit::write(temporary + "/categories.dat",
+             "910|Equipment & Gear|0\n920|<Light>|910\n930|Heavy|910\n"
+             "940|Duplicate|920\n950|Duplicate|930\n");
+  kit::write(temporary + "/nexuscatmap.dat", "");
+  qApp->setProperty("dataPath", temporary);
+  {
+    Hold locked(temporary + "/categories.dat");
+    CHECK(locked.ok());
+    factory.loadCategories();
+    CHECK(!factory.categoriesReadable());
+    mod = only("LockedCatalog", {{"category", "920,910"}, {"nexusCategory", 42}});
+    mod->setNotes("keep");
+    mod->saveMeta();
+    CHECK(metaValue("LockedCatalog", "notes").toString() == "keep");
+    CHECK(metaValue("LockedCatalog", "category").toString() == "920,910");
+    CHECK(metaValue("LockedCatalog", "nexusCategory").toInt() == 42);
+  }
+  factory.loadCategories();
+  CHECK(factory.categoriesReadable());
+  mod->setCategory(930, true);
+  CHECK(mod->primaryCategory() == 920);
+  CHECK((mod->getCategories() == std::set<int>{910, 920, 930}));
+  mod->saveMeta();
+  CHECK(metaValue("LockedCatalog", "category").toString() == "920,910,930");
+  CHECK(mod->getDescription().contains("Equipment &amp; Gear"));
+  CHECK(mod->getDescription().contains("&lt;Light&gt;"));
+  const auto count = factory.numCategories();
+  mod->addCategory("Duplicate");
+  CHECK(factory.numCategories() == count);
+  CHECK((mod->getCategories() == std::set<int>{910, 920, 930}));
+  mod->setCategory(940, true);
+  mod->setCategory(950, true);
+  CHECK(!mod->removeCategory("Duplicate"));
+  CHECK((mod->getCategories() == std::set<int>{910, 920, 930, 940, 950}));
+  CHECK(mod->primaryCategory() == 920);
+  mod->saveMeta();
+  qApp->setProperty("dataPath", original);
+  factory.loadCategories();
+  // A filter or tooltip can observe this mod before its list is rebuilt.
+  CHECK(mod->categories().isEmpty());
+  CHECK(mod->getDescription().isEmpty());
+}
+
+void categorySourceChanges()
+{
+  // Two entries from the same page. Reassigning one must leave the other
+  // discoverable, and a manual category refresh must use the new key now.
+  auto mod = only("Source", {{"modid", 64532}, {"nexusCategory", 42}, {"category", "20,"}});
+  auto sibling = g_core.makeMod(makeFolder("SourceSibling", {{"modid", 64532}}));
+  OrganizerCore::reindex();
+  mod->setNexusID(80455);
+  CHECK(mod->getNexusCategory() == 0 && mod->primaryCategory() == 20);
+  CHECK(ModInfo::getByModID("SkyrimSE", 64532) == std::vector<ModInfo::Ptr>{sibling});
+  CHECK(ModInfo::getByModID("skyrimse", 80455) == std::vector<ModInfo::Ptr>{mod});
+  mod->setLastNexusQuery(QDateTime::currentDateTimeUtc());
+  mod->setNexusCategory(42);
+  mod->setGameName("SKYRIMSE");
+  CHECK(mod->getNexusCategory() == 42 && !mod->updateNXMInfo());
+  mod->setGameName("Oblivion");
+  CHECK(mod->getNexusCategory() == 0 && mod->primaryCategory() == 20);
+  CHECK(ModInfo::getByModID("SkyrimSE", 80455).empty());
+  CHECK(ModInfo::getByModID("oblivion", 80455) == std::vector<ModInfo::Ptr>{mod});
+  QObject receiver;
+  mi_fakes::calls.clear();
+  ModInfo::manualUpdateCheck(&receiver, {{"Oblivion", 80455}});
+  CHECK(allCalls() == "updates oblivion 80455");
+  CHECK(mod->updateNXMInfo());
+  CHECK(allCalls() == "description Oblivion 80455 Oblivion");
+  mod->setRepository("Other");
+  ModInfo::manualUpdateCheck(&receiver, {{"Oblivion", 80455}});
+  CHECK(!mod->updateNXMInfo() && !mod->canBeUpdated());
+  CHECK(allCalls().isEmpty());
+  mod->setRepository(" ");
+  CHECK(mod->canBeUpdated());
+  mod->setRepository(" nEXus ");
+  mod->setGameName("SkyrimSE");
+  mod->setNexusID(64532);
+  CHECK((ModInfo::getByModID("SkyrimSE", 64532) ==
+         std::vector<ModInfo::Ptr>{mod, sibling}));
+  auto fresh = only("Replacement", {{"modid", 64532}});
+  mod->setNexusID(80455);  // the old pointer no longer owns this index
+  CHECK(ModInfo::getByModID("SkyrimSE", 64532) == std::vector<ModInfo::Ptr>{fresh});
+  CHECK(ModInfo::getByModID("SkyrimSE", 80455).empty());
 }
 
 void descriptionsAndContents()
@@ -1249,7 +1371,7 @@ void customUrls()
   CHECK(parsed("", true).isEmpty());
   kit::logLines().clear();
   CHECK(parsed("[", true).isEmpty());
-  CHECK(kit::logHas("has an invalid custom url"));
+  CHECK(kit::logHas("has an invalid custom URL"));
   CHECK(parsed("file:///C:/Windows/notepad.exe", true).isEmpty());
   CHECK(kit::logHas("is not a web page"));
   CHECK(parsed("\\\\server\\share", true).isEmpty());
@@ -1807,6 +1929,8 @@ int main(int argc, char** argv)
       {"saving", saving},
       {"updates", updates},
       {"categories", categories},
+      {"categoryPersistence", categoryPersistence},
+      {"categorySourceChanges", categorySourceChanges},
       {"descriptionsAndContents", descriptionsAndContents},
       {"nexus", nexus},
       {"renaming", renaming},

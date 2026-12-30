@@ -598,12 +598,17 @@ void categoriesFromNexus()
   MainWindow& win = w.open();
   auto& factory   = CategoryFactory::instance();
   CategoriesDialog dialog;
-  // the categories window's "Load from Nexus": the game's, or its first source's
+  // Loading in the editor and importing on first start use the same domain.
   mw::calls.clear();
   factory.refreshNexusCategories(&dialog);
   CHECK(mw::called("nexus game info SkyrimSE"));
   CHECK(mw::count("categories request ") == 1);
   w.game.m_primary = {"Skyrim"};
+  mw::calls.clear();
+  factory.refreshNexusCategories(&dialog);
+  CHECK(mw::called("nexus game info SkyrimSE"));
+  CHECK(!mw::called("nexus game info Skyrim"));
+  w.game.m_nexus = "";
   mw::calls.clear();
   factory.refreshNexusCategories(&dialog);
   CHECK(mw::called("nexus game info Skyrim"));
@@ -734,8 +739,18 @@ void categoriesRemoved()
   kit::write(file, "77|Kept||0\n");
   factory.loadCategories();
   w.core->mods.gone = {"Removed mod"};
+  mw::calls.clear();
   factory.saveCategories();
   CHECK(info->getCategories() == std::set<int>({77}));
+  CHECK(info->primaryCategory() == 77);
+  CHECK(mw::count("modlist change") == 1);
+  // A rename also changes the Category column, even though no IDs disappeared.
+  kit::write(file, "77|Renamed||0\n");
+  factory.loadCategories();
+  mw::calls.clear();
+  factory.saveCategories();
+  CHECK(info->primaryCategory() == 77);
+  CHECK(mw::count("modlist change") == 1);
   QFile::remove(file);
   QFile::remove(data + "/nexuscatmap.dat");
   factory.loadCategories();

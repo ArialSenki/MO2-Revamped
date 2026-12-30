@@ -5100,13 +5100,19 @@ void MainWindow::saveModMetas()
 
 void MainWindow::fixCategories()
 {
+  // An unreadable catalogue is not evidence that its categories were deleted.
+  if (!m_CategoryFactory.categoriesReadable()) {
+    return;
+  }
   for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
-    ModInfo::Ptr modInfo     = ModInfo::getByIndex(i);
-    std::set<int> categories = modInfo->getCategories();
-    for (std::set<int>::iterator iter = categories.begin(); iter != categories.end();
-         ++iter) {
-      if (!m_CategoryFactory.categoryExists(*iter)) {
-        modInfo->setCategory(*iter, false);
+    auto mod = ModInfo::getByIndex(i);
+    if (!mod) {
+      continue;
+    }
+    const auto categories = mod->getCategories();  // setCategory changes the set
+    for (int id : categories) {
+      if (!m_CategoryFactory.categoryExists(id)) {
+        mod->setCategory(id, false);
       }
     }
   }
@@ -6492,27 +6498,20 @@ void MainWindow::refreshNexusCategories(CategoriesDialog* dialog)
 {
   NexusInterface& nexus = NexusInterface::instance();
   nexus.setPluginContainer(&m_PluginContainer);
-  const IPluginGame* game   = Settings::instance().game().plugin();
-  const QStringList sources = game->primarySources();
+  // Use the same game as the initial import. A game with its own Nexus page
+  // may also support mods from a game with different category IDs.
   dialog->setNexusRequest(nexus.requestGameInfo(
-      sources.isEmpty() ? nexusPageGame(game) : sources.first(), dialog, QVariant(),
-      QString()));
+      nexusPageGame(Settings::instance().game().plugin()), dialog, QVariant(), QString()));
 }
 
 void MainWindow::categoriesSaved()
 {
-  for (auto modName : m_OrganizerCore.modList()->allMods()) {
-    auto mod = ModInfo::getByName(modName);
-    // MO2 Revamped: a name the mod list has but no mod (one just removed)
-    if (mod == nullptr) {
-      continue;
-    }
-    // setCategory() changes the mod's set
-    const std::set<int> categories = mod->getCategories();
-    for (int category : categories) {
-      if (!m_CategoryFactory.categoryExists(category))
-        mod->setCategory(category, false);
-    }
+  fixCategories();
+  // The Category column and its sort can change even on a rename, without
+  // any change to the set of IDs held by an individual mod.
+  const int count = static_cast<int>(ModInfo::getNumMods());
+  if (count > 0) {
+    m_OrganizerCore.modList()->notifyChange(0, count - 1);
   }
 }
 
@@ -7498,6 +7497,18 @@ void MainWindow::finishUpdateInfo(const NxmUpdateInfoData& data)
   }
 }
 
+// The mod index uses game and ID only. A different repository can use the
+// very same number, and the mod's source can change while Nexus is replying.
+static bool matchesNexusReply(const ModInfo::Ptr& mod, const QString& game, int id)
+{
+  if (!mod || id <= 0 || game.isEmpty() || mod->nexusId() != id ||
+      mod->gameName().compare(game, Qt::CaseInsensitive) != 0) {
+    return false;
+  }
+  const auto repository = mod->repository().trimmed();
+  return repository.isEmpty() || repository.compare("Nexus", Qt::CaseInsensitive) == 0;
+}
+
 void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userData,
                                      QVariant resultData, int requestID)
 {
@@ -7514,9 +7525,8 @@ void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userD
   const bool manualCheck     = userData.toString() == QStringLiteral("manualUpdateCheck");
 
   for (auto mod : modsList) {
-    if (mod->nexusId() != modID ||
-        mod->gameName().compare(gameNameReal, Qt::CaseInsensitive) != 0) {
-      continue;  // the source changed while the request was in flight
+    if (!matchesNexusReply(mod, gameNameReal, modID)) {
+      continue;
     }
     missingCategory |= manualCheck && mod->getNexusCategory() <= 0;
     QString validNewVersion;
@@ -7661,11 +7671,13 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
 
   std::vector<ModInfo::Ptr> modsList = ModInfo::getByModID(gameNameReal, modID);
 
-  const int category = result.value("category_id").toInt();
+  if (result.contains("mod_id") && result.value("mod_id").toString().toInt() != modID) {
+    return;
+  }
+  const int category = result.value("category_id").toString().toInt();
   const bool categoryOnly = userData.toString() == QStringLiteral("missingModCategory");
   for (auto mod : modsList) {
-    if (mod->nexusId() != modID ||
-        mod->gameName().compare(gameNameReal, Qt::CaseInsensitive) != 0) {
+    if (!matchesNexusReply(mod, gameNameReal, modID)) {
       continue;
     }
     if (category > 0 && category != mod->getNexusCategory() &&
@@ -7876,22 +7888,30 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
     return;
   }
   m_categoryImportRequest = -1;
-  QVariantMap result          = resultData.toMap();
-  QVariantList categories     = result["categories"].toList();
-  CategoryFactory& catFactory = CategoryFactory::instance();
   QStringList gameNames{gameName};
   if (auto* game = Settings::instance().game().plugin()) {
+    if (!game->gameNexusName().isEmpty() &&
+        game->gameNexusName().compare(gameName, Qt::CaseInsensitive) != 0) {
+      return;
+    }
     gameNames << game->gameName() << game->gameShortName() << game->gameNexusName();
   }
-
-  categories.removeIf([&gameNames](const QVariant& category) {
-    const QVariantMap catMap = category.toMap();
-    return CategoryFactory::isNexusGameRootCategory(
-        catMap["name"].toString(), catMap["category_id"].toInt(), gameNames);
-  });
-  // MO2 Revamped: an answer with nothing to import emptied the categories; they
-  // are kept, as the categories window does
-  if (categories.isEmpty()) {
+  const auto rows = resultData.toMap().value("categories").toList();
+  std::vector<CategoryFactory::NexusCategory> categories;
+  categories.reserve(rows.size());
+  for (const auto& row : rows) {
+    const auto fields = row.toMap();
+    const auto name   = fields.value("name");
+    const int id      = fields.value("category_id").toString().toInt();
+    if (name.typeId() == QMetaType::QString &&
+        !CategoryFactory::isNexusGameRootCategory(name.toString(), id, gameNames)) {
+      categories.emplace_back(name.toString().trimmed(), id);
+    }
+  }
+  // An answer consisting solely of conflicting or empty rows must leave the
+  // saved list and unmapped entries intact, just like an empty reply.
+  categories = CategoryFactory::uniqueNexusCategories(categories);
+  if (categories.empty()) {
     log::warn("Nexus returned no categories to import for {}", gameName);
     MessageDialog::showMessage(
         tr("Nexus returned no valid categories. The current list and mappings were "
@@ -7900,22 +7920,18 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
     return;
   }
 
-  catFactory.reset();
-  for (auto category : categories) {
-    auto catMap = category.toMap();
-    const QString categoryName = catMap["name"].toString();
-    const int categoryID       = catMap["category_id"].toInt();
-
-    std::vector<CategoryFactory::NexusCategory> nexusCat;
-    nexusCat.push_back(CategoryFactory::NexusCategory(categoryName, categoryID));
-    catFactory.addCategory(categoryName, nexusCat, 0);
-  }
+  // Import is also offered to existing instances. Keep their IDs and mappings
+  // and publish a single complete list before checking mods for deleted IDs.
+  m_CategoryFactory.setNexusCategories(categories, true, true);
 }
 
 void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVariant,
                                   int requestID, int errorCode,
                                   const QString& errorString)
 {
+  if (requestID >= 0 && requestID == m_categoryImportRequest) {
+    m_categoryImportRequest = -1;
+  }
   // MO2 Revamped: the check of who uploaded the MO2 Revamped page fails quietly
   if (requestID >= 0 && requestID == s_ownerCheckRequest) {
     endListingOwnerCheck();
@@ -7970,10 +7986,13 @@ void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVari
 
     // update last checked timestamp on orphaned mods as well to avoid repeating
     // requests
-    auto orphanedMods = ModInfo::getByModID(
-        gameOfNexusDomain(m_PluginContainer, m_OrganizerCore.managedGame(), gameName),
-        modID);
+    const auto game = gameOfNexusDomain(
+        m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
+    auto orphanedMods = ModInfo::getByModID(game, modID);
     for (auto mod : orphanedMods) {
+      if (!matchesNexusReply(mod, game, modID)) {
+        continue;
+      }
       mod->setLastNexusUpdate(QDateTime::currentDateTimeUtc());
       mod->setLastNexusQuery(QDateTime::currentDateTimeUtc());
     }

@@ -68,6 +68,7 @@ public:
   QString m_name;
   QString m_path;
   QString m_installationFile;
+  QString m_repository;
   QString m_url;
   bool m_separator = false;
   bool m_backup    = false;
@@ -95,6 +96,7 @@ public:
   auto installedFiles() const { return ids; }
   QUrl parseCustomURL() const { return QUrl(m_url); }
   QString gameName() const { return "skyrimse"; }
+  QString repository() const { return m_repository; }
   bool isSeparator() const { return m_separator; }
   bool isBackup() const { return m_backup; }
   bool isForeign() const { return m_foreign; }
@@ -390,6 +392,9 @@ public:
     fake::note(QString("setCategories %1 %2 %3")
                    .arg(many(selected), one(ref))
                    .arg(categories.size()));
+    for (const auto& index : selected) {
+      fake::note(QString("notify %1").arg(index.data(ModList::IndexRole).toInt()));
+    }
   }
   void setPrimaryCategory(const QModelIndexList& selected, int category) const
   {

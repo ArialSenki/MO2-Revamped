@@ -181,23 +181,15 @@ std::vector<ModInfo::Ptr> ModInfo::getByModID(QString game, int modID)
 {
   QMutexLocker locker(&s_Mutex);
 
-  // MO2 Revamped: by reference; a copy of every entry's name and indices
-  // per call made an update check of thousands of mods take seconds
-  std::vector<unsigned int> match;
-  for (const auto& iter : s_ModsByModID) {
-    if (iter.first.second == modID) {
-      if (iter.first.first.compare(game, Qt::CaseInsensitive) == 0) {
-        match.insert(match.end(), iter.second.begin(), iter.second.end());
-      }
-    }
-  }
-  if (match.empty()) {
-    return std::vector<ModInfo::Ptr>();
+  const auto match = s_ModsByModID.find({game.toCaseFolded(), modID});
+  if (match == s_ModsByModID.end()) {
+    return {};
   }
 
   std::vector<ModInfo::Ptr> result;
-  for (auto iter : match) {
-    result.push_back(getByIndex(iter));
+  result.reserve(match->second.size());
+  for (auto index : match->second) {
+    result.push_back(getByIndex(index));
   }
 
   return result;
@@ -447,12 +439,36 @@ void ModInfo::updateIndices()
 
   for (unsigned int i = 0; i < s_Collection.size(); ++i) {
     QString modName          = s_Collection[i]->internalName();
-    QString game             = s_Collection[i]->gameName();
+    QString game             = s_Collection[i]->gameName().toCaseFolded();
     int modID                = s_Collection[i]->nexusId();
     s_Collection[i]->m_Index = i;
     s_ModsByName[modName]    = i;
     s_ModsByModID[std::pair<QString, int>(game, modID)].push_back(i);
   }
+}
+
+void ModInfo::updateNexusIndex(const QString& previousGame, int previousID)
+{
+  QMutexLocker locker(&s_Mutex);
+  // A dialog can still hold an object replaced during a refresh.
+  const auto index = static_cast<unsigned int>(m_Index);
+  if (index >= s_Collection.size() || s_Collection[index].data() != this) {
+    return;
+  }
+  const auto oldKey = std::make_pair(previousGame.toCaseFolded(), previousID);
+  const auto newKey = std::make_pair(gameName().toCaseFolded(), nexusId());
+  if (oldKey == newKey) {
+    return;
+  }
+  auto old = s_ModsByModID.find(oldKey);
+  if (old == s_ModsByModID.end() || std::erase(old->second, index) == 0) {
+    return;  // newly created mod, not indexed yet
+  }
+  if (old->second.empty()) {
+    s_ModsByModID.erase(old);
+  }
+  auto& entries = s_ModsByModID[newKey];
+  entries.insert(std::lower_bound(entries.begin(), entries.end(), index), index);
 }
 
 ModInfo::ModInfo(OrganizerCore& core) : m_PrimaryCategory(-1), m_Core(core) {}
@@ -613,7 +629,7 @@ void ModInfo::manualUpdateCheck(QObject* receiver, std::multimap<QString, int> I
   }
   mods.erase(std::remove_if(mods.begin(), mods.end(),
                             [](ModInfo::Ptr mod) -> bool {
-                              return mod->nexusId() <= 0;
+                              return mod->nexusId() <= 0 || !mod->usesNexusRepository();
                             }),
              mods.end());
   for (auto mod : mods) {
@@ -651,25 +667,33 @@ void ModInfo::setVersion(const VersionInfo& version)
 
 void ModInfo::addCategory(const QString& categoryName)
 {
-  int id = CategoryFactory::instance().getCategoryID(categoryName);
-  if (id == -1) {
-    id = CategoryFactory::instance().addCategory(
-        categoryName, std::vector<CategoryFactory::NexusCategory>(), 0);
+  auto& catalog = CategoryFactory::instance();
+  if (!catalog.categoriesReadable()) {
+    return;
   }
-  setCategory(id, true);
+  // Plugins pass just the name. Two branches with the same label cannot
+  // be distinguished, and neither warrants creating a third category.
+  const auto id = catalog.uniqueCategoryID(categoryName);
+  if (!id || *id == 0) {
+    return;
+  }
+  setCategory(*id == -1 ? catalog.addCategory(categoryName, {}, 0) : *id, true);
 }
 
 bool ModInfo::removeCategory(const QString& categoryName)
 {
-  int id = CategoryFactory::instance().getCategoryID(categoryName);
-  if (id == -1) {
+  const auto& catalog = CategoryFactory::instance();
+  const auto id       = catalog.uniqueCategoryID(categoryName);
+  if (!catalog.categoriesReadable() || !id || *id <= 0) {
     return false;
   }
-  if (!categorySet(id)) {
+  // categorySet also includes a parent inherited through a child, which
+  // removing an explicit assignment cannot clear.
+  if (!m_Categories.contains(*id)) {
     return false;
   }
-  setCategory(id, false);
-  return true;
+  setCategory(*id, false);
+  return !m_Categories.contains(*id);
 }
 
 QStringList ModInfo::categories() const
@@ -678,7 +702,10 @@ QStringList ModInfo::categories() const
 
   CategoryFactory& catFac = CategoryFactory::instance();
   for (int id : m_Categories) {
-    result.append(catFac.getCategoryName(catFac.getCategoryIndex(id)));
+    // The catalog can be reloaded before the mod list drops removed IDs.
+    if (catFac.categoryExists(id)) {
+      result.append(catFac.getCategoryNameByID(id));
+    }
   }
 
   return result;

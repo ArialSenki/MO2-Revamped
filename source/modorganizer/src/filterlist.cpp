@@ -11,7 +11,9 @@
 #include "ui_mainwindow.h"
 #include <QHash>
 #include <QHeaderView>
+#include <QScrollBar>
 #include <QSettings>
+#include <QTimer>
 #include <utility.h>
 #include <algorithm>
 #include <vector>
@@ -269,6 +271,37 @@ FilterList::FilterList(Ui::MainWindow* ui, OrganizerCore& core,
   ui->filters->installEventFilter(eventFilter);
   ui->filters->viewport()->installEventFilter(eventFilter);
 
+  // The pane only lists categories currently in use. The first assignment
+  // and the removal of the last one can both change its rows. ModList also
+  // notifies changes to markers and flags, so compare only the affected rows.
+  auto* mods = m_core.modList();
+  connect(mods, &QAbstractItemModel::dataChanged, this,
+          [this](const QModelIndex& first, const QModelIndex& last) {
+            if (m_refreshQueued || first.column() > ModList::COL_CATEGORY ||
+                last.column() < ModList::COL_CATEGORY) {
+              return;
+            }
+            if (m_modCategories.size() != ModInfo::getNumMods()) {
+              queueRefresh();
+              return;
+            }
+            for (int row = first.row(); row >= 0 && row <= last.row() &&
+                                        static_cast<size_t>(row) < m_modCategories.size();
+                 ++row) {
+              const auto mod = ModInfo::getByIndex(row);
+              const auto& ids = mod->getCategories();
+              const auto& previous = m_modCategories[row];
+              if (!std::equal(ids.begin(), ids.end(), previous.begin(), previous.end())) {
+                queueRefresh();
+                return;
+              }
+            }
+          });
+  connect(mods, &QAbstractItemModel::modelReset, this, &FilterList::queueRefresh);
+  connect(mods, &QAbstractItemModel::rowsInserted, this, &FilterList::queueRefresh);
+  connect(mods, &QAbstractItemModel::rowsRemoved, this, &FilterList::queueRefresh);
+  connect(&factory, &CategoryFactory::categoriesSaved, this, &FilterList::queueRefresh);
+
   // the same as the button under the mod list
   connect(ui->filtersClear, &QPushButton::clicked, [&] {
     this->ui->modFilterEdit->clear();
@@ -397,37 +430,52 @@ void FilterList::addContentCriteria()
       true);
 }
 
-void FilterList::addCategoryCriteria(QTreeWidgetItem* root,
-                                     const std::set<int>& categoriesUsed, int targetID)
+void FilterList::addCategoryCriteria(const std::set<int>& categoriesUsed)
 {
-  // MO2 Revamped: in alphabetical order, not in the order of categories.dat
-  const auto count = static_cast<unsigned int>(m_factory.numCategories());
+  // Order the used categories once. A newly added child may not yet be
+  // reflected in its parent's cached hasChildren() flag.
   std::vector<unsigned int> indices;
-  for (unsigned int i = 1; i < count; ++i) {
-    indices.push_back(i);
+  for (unsigned int i = 1; i < m_factory.numCategories(); ++i) {
+    const int id = m_factory.getCategoryID(i);
+    if (categoriesUsed.count(id) && m_factory.getCategoryIndex(id) == static_cast<int>(i)) {
+      indices.push_back(i);
+    }
   }
   std::stable_sort(indices.begin(), indices.end(), [this](unsigned int a, unsigned int b) {
     return QString::localeAwareCompare(m_factory.getCategoryName(a),
                                        m_factory.getCategoryName(b)) < 0;
   });
-  for (unsigned int i : indices) {
-    int parentID = m_factory.getParentID(i);
-    // MO2 Revamped: as in the Categories window, a category whose parent is
-    // gone is a top one
-    if (parentID != 0 && !m_factory.categoryExists(parentID)) {
-      parentID = 0;
+  QHash<int, std::vector<unsigned int>> children;
+  for (const auto i : indices) {
+    const int parent = m_factory.getParentID(i);
+    children[categoriesUsed.count(parent) ? parent : 0].push_back(i);
+  }
+  std::set<int> listed;
+  const auto add = [&](unsigned int index) {
+    const int id = m_factory.getCategoryID(index);
+    if (!listed.insert(id).second) {
+      return false;
     }
-    if (parentID == targetID) {
-      int categoryID = m_factory.getCategoryID(i);
-      if (categoriesUsed.find(categoryID) != categoriesUsed.end()) {
-        QTreeWidgetItem* item =
-            addCriteriaItem(root, m_factory.getCategoryName(i), categoryID,
-                            ModListSortProxy::TypeCategory);
-        if (m_factory.hasChildren(i)) {
-          addCategoryCriteria(item, categoriesUsed, categoryID);
-        }
+    addCriteriaItem(nullptr, m_factory.getCategoryName(index), id,
+                    ModListSortProxy::TypeCategory);
+    return true;
+  };
+  // List each child after its parent, with missing parents treated as roots.
+  const auto& roots = children[0];
+  std::vector<unsigned int> pending(roots.rbegin(), roots.rend());
+  while (!pending.empty()) {
+    const auto index = pending.back();
+    pending.pop_back();
+    if (add(index)) {
+      const auto it = children.constFind(m_factory.getCategoryID(index));
+      if (it != children.cend()) {
+        pending.insert(pending.end(), it->rbegin(), it->rend());
       }
     }
+  }
+  // Categories linked in a cycle have no root. Keep them accessible once.
+  for (const auto i : indices) {
+    add(i);
   }
 }
 
@@ -439,9 +487,28 @@ void FilterList::addSpecialCriteria(int type)
                   ModListSortProxy::TypeSpecial);
 }
 
+void FilterList::queueRefresh()
+{
+  // Do not change filters from inside ModList::notifyChange. One bulk
+  // assignment can also issue a notification for each selected mod.
+  if (!m_refreshQueued) {
+    m_refreshQueued = true;
+    QTimer::singleShot(0, this, [this] {
+      if (m_refreshQueued) {
+        refresh();
+      }
+    });
+  }
+}
+
 void FilterList::refresh()
 {
+  const bool categoriesChanged = m_refreshQueued;
+  m_refreshQueued = false;
   const auto oldSelection = selectedCriteria();
+  const auto* current = dynamic_cast<CriteriaItem*>(ui->filters->currentItem());
+  const QString currentKey = current ? current->identity() : QString();
+  const int scroll = ui->filters->verticalScrollBar()->value();
 
   ui->filters->clear();
 
@@ -465,9 +532,12 @@ void FilterList::refresh()
   addContentCriteria();
 
   std::set<int> categoriesUsed;
-  for (unsigned int modIdx = 0; modIdx < ModInfo::getNumMods(); ++modIdx) {
+  m_modCategories.resize(ModInfo::getNumMods());
+  for (unsigned int modIdx = 0; modIdx < m_modCategories.size(); ++modIdx) {
     ModInfo::Ptr modInfo = ModInfo::getByIndex(modIdx);
-    for (int categoryID : modInfo->getCategories()) {
+    const auto& ids = modInfo->getCategories();
+    m_modCategories[modIdx].assign(ids.begin(), ids.end());
+    for (int categoryID : ids) {
       int currentID = categoryID;
       std::set<int> cycleTest;
       // also add parents so they show up in the tree
@@ -484,11 +554,21 @@ void FilterList::refresh()
     }
   }
 
-  addCategoryCriteria(nullptr, categoriesUsed, 0);
+  addCategoryCriteria(categoriesUsed);
   setSelection(oldSelection);
+  if (!currentKey.isEmpty()) {
+    for (int i = 0; i < ui->filters->topLevelItemCount(); ++i) {
+      auto* item = dynamic_cast<CriteriaItem*>(ui->filters->topLevelItem(i));
+      if (item && item->identity() == currentKey) {
+        ui->filters->setCurrentItem(item);
+        break;
+      }
+    }
+  }
+  ui->filters->verticalScrollBar()->setValue(scroll);
 
-  // a ticked filter can be gone, as its category was removed
-  if (selectedCriteria() != oldSelection) {
+  // A selected ID may have been renamed, reparented or removed.
+  if (categoriesChanged || selectedCriteria() != oldSelection) {
     checkCriteria();
   }
 }

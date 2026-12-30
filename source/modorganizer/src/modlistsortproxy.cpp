@@ -79,11 +79,17 @@ void ModListSortProxy::setCriteria(const std::vector<Criteria>& criteria)
 void ModListSortProxy::applyCriteria(const std::vector<Criteria>& criteria)
 {
   const bool changed = (criteria != m_Criteria);
-  const bool isForUpdates = std::any_of(criteria.begin(), criteria.end(), [](const auto& c) {
-    return c.type == TypeSpecial && c.id == CategoryFactory::UpdateAvailable;
-  });
+  // The pane can reapply the same IDs after a change of category membership,
+  // hierarchy or name. A text search can depend on that name too.
+  const bool needsRefresh =
+      (!m_Filter.isEmpty() && m_EnabledColumns[ModList::COL_CATEGORY]) ||
+      std::any_of(criteria.begin(), criteria.end(), [](const auto& c) {
+        return c.type == TypeCategory ||
+               (c.type == TypeSpecial && (c.id == CategoryFactory::UpdateAvailable ||
+                                          c.id == CategoryFactory::HasCategory));
+      });
 
-  if (changed || isForUpdates) {
+  if (changed || needsRefresh) {
     const auto shown = modsShown();
     m_Criteria = criteria;
     updateFilterActive();
@@ -171,21 +177,22 @@ bool ModListSortProxy::lessThan(const QModelIndex& left, const QModelIndex& righ
       lt = comp < 0;
   } break;
   case ModList::COL_CATEGORY: {
-    if (leftMod->primaryCategory() != rightMod->primaryCategory()) {
-      if (leftMod->primaryCategory() < 0)
-        lt = false;
-      else if (rightMod->primaryCategory() < 0)
-        lt = true;
-      else {
-        try {
-          CategoryFactory& categories = CategoryFactory::instance();
-          QString leftCatName         = categories.getCategoryName(
-              categories.getCategoryIndex(leftMod->primaryCategory()));
-          QString rightCatName = categories.getCategoryName(
-              categories.getCategoryIndex(rightMod->primaryCategory()));
-          lt = leftCatName < rightCatName;
-        } catch (const std::exception& e) {
-          log::error("failed to compare categories: {}", e.what());
+    const int leftID  = leftMod->primaryCategory();
+    const int rightID = rightMod->primaryCategory();
+    if (leftID != rightID) {
+      // Category IDs can outlive a removed entry. Sort those rows together
+      // with uncategorized mods, and break equal names by priority even if
+      // two unrelated categories happen to have the same display name.
+      const auto& categories = CategoryFactory::instance();
+      const bool hasLeft     = leftID > 0 && categories.categoryExists(leftID);
+      const bool hasRight    = rightID > 0 && categories.categoryExists(rightID);
+      if (hasLeft != hasRight) {
+        lt = hasLeft;
+      } else if (hasLeft) {
+        const auto a = categories.getCategoryNameByID(leftID);
+        const auto b = categories.getCategoryNameByID(rightID);
+        if (a != b) {
+          lt = a < b;
         }
       }
     }
@@ -393,7 +400,11 @@ bool ModListSortProxy::categoryMatchesMod(ModInfo::Ptr info, bool enabled,
   }
 
   case CategoryFactory::HasCategory: {
-    b = !info->getCategories().empty();
+    // Stale IDs from an edited categories.dat have no corresponding filter.
+    const auto& ids = info->getCategories();
+    b = std::any_of(ids.begin(), ids.end(), [](int id) {
+      return id > 0 && CategoryFactory::instance().categoryExists(id);
+    });
     break;
   }
 
@@ -641,7 +652,10 @@ bool ModListSortProxy::filterAcceptsRow(int source_row, const QModelIndex& paren
     return false;
   }
 
-  if (source_row >= static_cast<int>(m_Profile->numMods())) {
+  // A mod can be in several category groups. Group headings and ungrouped
+  // mods can therefore have row numbers greater than the profile size.
+  if (source_row >= static_cast<int>(m_Profile->numMods()) &&
+      !qobject_cast<QtGroupingProxy*>(sourceModel())) {
     log::warn("invalid row index: {}", source_row);
     return false;
   }
@@ -663,7 +677,8 @@ bool ModListSortProxy::filterAcceptsRow(int source_row, const QModelIndex& paren
 
   if (sourceModel()->hasChildren(idx)) {
     // we need to check the separator itself first
-    if (index < ModInfo::getNumMods() && ModInfo::getByIndex(index)->isSeparator()) {
+    if (index < m_Profile->numMods() && index < ModInfo::getNumMods() &&
+        ModInfo::getByIndex(index)->isSeparator()) {
       if (filterMatchesMod(ModInfo::getByIndex(index), false)) {
         return true;
       }
@@ -676,6 +691,9 @@ bool ModListSortProxy::filterAcceptsRow(int source_row, const QModelIndex& paren
 
     return false;
   } else {
+    if (index >= m_Profile->numMods() || index >= ModInfo::getNumMods()) {
+      return false;
+    }
     bool modEnabled =
         idx.sibling(source_row, 0).data(Qt::CheckStateRole).toInt() == Qt::Checked;
     return filterMatchesMod(ModInfo::getByIndex(index), modEnabled);

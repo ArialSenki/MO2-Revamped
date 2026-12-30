@@ -181,6 +181,7 @@ public:
   QString m_name;
   QString m_path;
   QString m_game = "skyrimse";
+  QString m_repository;
   QString m_installationFile;
   QString m_comments;
   QUrl m_url;
@@ -283,6 +284,7 @@ public:
   std::set<std::pair<int, int>> ids;
   auto installedFiles() const { return ids; }
   QString gameName() const { return m_game; }
+  QString repository() const { return m_repository; }
   QString comments() const { return m_comments; }
   int nexusId() const { return m_nexusId; }
   int getNexusCategory() const { return m_nexusCategory; }
@@ -709,6 +711,14 @@ public:
 class OrganizerCore
 {
 public:
+  struct Game
+  {
+    QString gameShortName() const { return "SkyrimSE"; }
+    QString gameName() const { return "Skyrim Special Edition"; }
+    QString gameNexusName() const { return "skyrimspecialedition"; }
+  } game;
+  const Game* managedGame() const { return &game; }
+
   Profile profile;
   ModList list;
   Settings m_settings;

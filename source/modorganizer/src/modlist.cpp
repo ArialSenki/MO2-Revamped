@@ -235,7 +235,9 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
             // cov-exclude-end
           } else {  // cov-exclude: the compiler's jump over the catch above, after a return
             log::warn("category {} doesn't exist (may have been removed)", category);
-            modInfo->setCategory(category, false);
+            if (categoryFactory.categoriesReadable()) {
+              modInfo->setCategory(category, false);
+            }
             return QString();
           }
         } else {  // cov-exclude: the compiler's jump after the return above
@@ -278,10 +280,13 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       QVariantList categoryNames;
       std::set<int> categories         = modInfo->getCategories();
       CategoryFactory& categoryFactory = CategoryFactory::instance();
-      for (auto iter = categories.begin(); iter != categories.end(); ++iter) {
-        categoryNames.append(
-            categoryFactory.getCategoryDisplayName(
-            categoryFactory.getCategoryIndex(*iter)));
+      // The list can outlive a removed category while its filters are rebuilt.
+      // Keep every remaining group, including those after the missing ID.
+      for (const int id : categories) {
+        if (categoryFactory.categoryExists(id)) {
+          categoryNames.append(categoryFactory.getCategoryDisplayName(
+              categoryFactory.getCategoryIndex(id)));
+        }
       }
       if (categoryNames.count() != 0) {
         return categoryNames;
@@ -474,26 +479,20 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       if (categories.empty()) {
         return QVariant();
       }
-      std::wostringstream categoryString;
-      categoryString << ToWString(tr("Categories: <br>"));
+      QStringList labels;
       CategoryFactory& categoryFactory = CategoryFactory::instance();
-      for (std::set<int>::const_iterator catIter = categories.begin();
-           catIter != categories.end(); ++catIter) {
-        if (catIter != categories.begin()) {
-          categoryString << " , ";
-        }
-        try {
-          categoryString << "<span style=\"white-space: nowrap;\"><i>"
-                         << ToWString(categoryFactory.getCategoryDisplayName(
-                                categoryFactory.getCategoryIndex(*catIter)))
-                         << "</i></span>";
-        } catch (const std::exception& e) {
-          log::error("failed to generate tooltip: {}", e.what());
-          return QString();
+      for (const int id : categories) {
+        if (categoryFactory.categoryExists(id)) {
+          const auto name = categoryFactory.getCategoryDisplayName(
+              categoryFactory.getCategoryIndex(id));
+          labels.append(QStringLiteral("<span style=\"white-space: nowrap;\"><i>%1</i></span>")
+                            .arg(name.toHtmlEscaped()));
         }
       }
-
-      return ToQString(categoryString.str());
+      if (labels.isEmpty()) {
+        return QVariant();
+      }
+      return tr("Categories: <br>") + labels.join(QStringLiteral(" , "));
     } else if (column == COL_NOTES) {
       return getFlagText(ModInfo::FLAG_NOTES, modInfo);
     } else {

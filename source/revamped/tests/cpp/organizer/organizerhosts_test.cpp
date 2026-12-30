@@ -1377,6 +1377,21 @@ void testCollections(OrganizerCore& core)
   CHECK(h.categoryOfNexus(100) == 0 && h.categoryOfNexus(900) == 0);
   CHECK(h.categoryByName("WEAPONS") == 12);
   CHECK(h.categoryByName("None") == 0 && h.categoryByName("Magic") == 0);
+  {
+    auto& categories = CategoryFactory::instance().categories;
+    const auto previous = categories;
+    categories.emplace_back(17, "  UI  ");
+    CHECK(h.categoryByName(" ui ") == 17);
+    CHECK(h.categoryByName("User Interface") == 0);
+    categories.emplace_back(25, "ui");
+    CHECK(h.categoryByName("UI") == -1);
+    categories.emplace_back(26, "User Interface");
+    CHECK(h.categoryByName(" user interface ") == 26);
+    categories.emplace_back(27, "USER INTERFACE");
+    CHECK(h.categoryByName("User Interface") == -1);
+    CHECK(h.categoryByName("   ") == 0);
+    categories = previous;
+  }
   CHECK(h.addCategory("Magic", "Spells", 31) == 13);
   CategoryFactory::instance().added = -1;
   CHECK(h.addCategory("Other", "x", 0) == 0);

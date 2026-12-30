@@ -555,13 +555,21 @@ int OrganizerCollectionHost::categoryOfNexus(int nexusId) const
 
 int OrganizerCollectionHost::categoryByName(const QString& name) const
 {
+  const auto key = name.trimmed().toCaseFolded();
+  if (key.isEmpty()) {
+    return 0;
+  }
   auto& factory = CategoryFactory::instance();
+  int found     = 0;
   for (unsigned int i = 1; i < factory.numCategories(); ++i) {
-    if (factory.getCategoryName(i).compare(name, Qt::CaseInsensitive) == 0) {
-      return factory.getCategoryID(i);
+    if (factory.getCategoryName(i).trimmed().toCaseFolded() == key) {
+      if (found != 0) {
+        return -1;
+      }
+      found = factory.getCategoryID(i);
     }
   }
-  return 0;
+  return found;
 }
 
 int OrganizerCollectionHost::addCategory(const QString& name, const QString& nexusName,

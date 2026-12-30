@@ -62,6 +62,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <Shellapi.h>
 
 #include <boost/assign.hpp>
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <optional>
@@ -1059,6 +1060,31 @@ InstallationResult InstallationManager::doInstall(
   // an extraction that throws (a damaged archive, a full disk) also leaves it whole
   m_MergeUntouched = merge;
 
+  // An archive packed from a mod folder can include the author's meta.ini.
+  // Preserve the installed copy (including manual categories and notes) before
+  // extraction or the merge plan can replace it. A nested meta.ini is mod data.
+  const bool keepMeta = (merge || result.replaced()) &&
+                        QFileInfo((merge ? targetDirectory : m_ReplacedFolder) +
+                                  "/meta.ini").isFile();
+  if (keepMeta) {
+    const auto rootMeta = [](const std::wstring& path) {
+      return path.size() == 8 &&
+             QString::fromStdWString(path).compare("meta.ini", Qt::CaseInsensitive) == 0;
+    };
+    for (auto* entry : m_ArchiveHandler->getFileList()) {
+      const auto& outputs = entry->getOutputFilePaths();
+      if (std::any_of(outputs.begin(), outputs.end(), rootMeta)) {
+        const auto paths = outputs;
+        entry->clearOutputFilePaths();
+        for (const auto& path : paths) {
+          if (!rootMeta(path)) {
+            entry->addOutputFilePath(path);
+          }
+        }
+      }
+    }
+  }
+
   log::debug("installing to \"{}\"", targetDirectoryNative);
   if (!extractFiles(extractDirectory, "", true, false)) {
     return {IPluginInstaller::RESULT_CANCELED};
@@ -1068,7 +1094,10 @@ InstallationResult InstallationManager::doInstall(
   {
     std::vector<std::pair<QString, QString>> created;
     for (auto& p : m_CreatedFiles) {
-      created.emplace_back(p.first->path(), p.second);
+      const auto path = p.first->path();
+      if (!keepMeta || path.compare("meta.ini", Qt::CaseInsensitive) != 0) {
+        created.emplace_back(path, p.second);
+      }
     }
     if (!InstallDecisions::copyCreatedFiles(created, extractDirectory)) {
       return {IPluginInstaller::RESULT_FAILED};
@@ -1408,13 +1437,15 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
     modID = download.modID;
     modName.update(htmlToPlainText(download.name), GUESS_FALLBACK);
     modName.update(download.modName, GUESS_META);
-    const auto localCategory = m_Host->categoryFor(download.category);
-    if (!localCategory) {
-      // A missing mapping should not block installing the archive.
-      log::debug("Nexus category {} has no mapping; installing without a category.",
-                 download.category);
-    } else {
-      categoryID = *localCategory;
+    if (download.category > 0) {
+      const auto localCategory = m_Host->categoryFor(download.category);
+      if (!localCategory) {
+        // A missing mapping should not block installing the archive.
+        log::debug("Nexus category {} has no mapping; installing without a category.",
+                   download.category);
+      } else {
+        categoryID = *localCategory;
+      }
     }
   }
 

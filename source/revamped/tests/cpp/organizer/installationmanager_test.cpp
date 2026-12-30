@@ -274,6 +274,42 @@ void testMetaFile()
   CHECK(f.host.categoryAsks == std::vector<int>{7});
 }
 
+void testInstalledCategories()
+{
+  // IDs belonging to another repository must not pick a local Nexus mapping.
+  Env external("im-category-other");
+  external.host.categories[42] = 17;
+  const auto foreign = external.zip("External.zip", simpleFiles());
+  write(foreign + ".meta", "[General]\nmodID=5\ncategory=42\nrepository=Other\n");
+  CHECK(ok(external.install(foreign, "External")));
+  CHECK(external.host.categoryAsks.empty());
+  CHECK(external.meta("External", "category").toInt() == 0);
+  CHECK(!external.meta("External", "nexusCategory").isValid());
+  CHECK(external.meta("External", "repository").toString() == "Other");
+
+  for (const auto action : {Act::Merge, Act::Replace}) {
+    const bool merge = action == Act::Merge;
+    Env e(merge ? "im-category-merge" : "im-category-replace");
+    e.host.categories[42] = 17;
+    makeInstalled(e, "Interface", "[General]\nmodid=64532\ncategory=\"48,9\"\nnotes=mine\n");
+    e.host.overwrites.push_back(IInstallHost::OverwriteAnswer{action, false});
+    // A mod packed from another instance can carry root metadata. Its
+    // nested files with the same name must still be extracted as usual.
+    const auto archive = e.zip("Interface.zip",
+        {{"Meta.ini", "[General]\ncategory=13\nnotes=author\n"},
+         {"sub/meta.ini", "mod data"}, {"texture.dds", "new"}});
+    write(archive + ".meta",
+          "[General]\nmodID=64532\ngameName=SkyrimSE\ncategory=42\nrepository=Nexus\n");
+    const auto result = e.install(archive, "Interface");
+    CHECK(ok(result) && result.merged() == merge && result.replaced() == !merge);
+    CHECK(e.meta("Interface", "category").toString() == "48,9");
+    CHECK(e.meta("Interface", "notes").toString() == "mine");
+    CHECK(e.meta("Interface", "nexusCategory").toInt() == 42);
+    CHECK(e.read(e.mod("Interface/sub/meta.ini")) == "mod data");
+    CHECK(e.read(e.mod("Interface/texture.dds")) == "new");
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 void testRefusals()
 {
@@ -1978,6 +2014,7 @@ int main(int argc, char** argv)
   };
   run("testBasic", testBasic);
   run("testMetaFile", testMetaFile);
+  run("testInstalledCategories", testInstalledCategories);
   run("testRefusals", testRefusals);
   run("testInvalidHandler", testInvalidHandler);
   run("testLogCallback", testLogCallback);

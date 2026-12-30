@@ -9,12 +9,14 @@
 #define PLUGINCONTAINER_H
 #define MO2_GAME_FEATURES_H
 #define CATEGORIESDIALOG_H
+#define MODLIST_H
 #define MODLISTSORTPROXY_H
 #define NEXUSINTERFACE_H
 
 #include <QDialog>
 #include <QList>
 #include <QSharedPointer>
+#include <QStandardItemModel>
 #include <QString>
 
 #include <functional>
@@ -22,6 +24,17 @@
 #include <vector>
 
 class Settings;
+
+class ModList : public QStandardItemModel
+{
+public:
+  enum { COL_CATEGORY = 4 };
+  ModList() : QStandardItemModel(2, 5) {}
+  void notifyChange(int first, int last)
+  {
+    emit dataChanged(index(first, 0), index(last, COL_CATEGORY));
+  }
+};
 
 class ModListSortProxy
 {
@@ -113,6 +126,8 @@ class OrganizerCore
 {
 public:
   Settings* m_settings = nullptr;
+  ModList list;
+  ModList* modList() { return &list; }
   ModDataContents contents;
   PluginContainer plugins;
   ModDataContents& modDataContents() { return contents; }

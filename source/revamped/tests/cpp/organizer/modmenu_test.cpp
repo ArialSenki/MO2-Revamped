@@ -340,6 +340,25 @@ void nexus()
   r.open("A1");
   CHECK(!r.has("Nexus"));
 
+  // The clicked mod has no category. A selected mod has a download that can
+  // recover its category, while another belongs to a different repository.
+  auto a2 = r.info("A2");
+  auto b1 = r.info("B1");
+  a2->m_nexusId = 80455;
+  a2->m_installationFile = "CastingBar.7z";
+  b1->m_nexusId = 64532;
+  b1->m_repository = "Other";
+  b1->m_nexusCategory = 42;
+  r.open("A1", {"A1", "A2", "B1", "Game", "B1_backup", "Overwrite"});
+  CHECK(r.run("Nexus/Use the Nexus category") == N{"remapCategory A2"});
+  r.open("B1");
+  CHECK(!r.has("Nexus"));
+  // Include the row clicked outside the current selection exactly once.
+  r.open("A2", {"A1"});
+  CHECK(r.run("Nexus/Use the Nexus category") == N{"remapCategory A2"});
+  a2->m_nexusId = 0;
+  a2->m_installationFile.clear();
+
   // a mod from another site, with no Nexus id: its page opens for the new version
   a1->m_nexusId = 0;
   r.open("A1");
@@ -800,6 +819,12 @@ void categoryOddities()
   box("Armor")->setChecked(false);
   emit sub->aboutToHide();
   CHECK(a1->primaryCategory() == 20);
+  // Moving across Primary while Armor is unticked is not a primary edit.
+  auto* hover = r.find(*r.menu, "Primary category")->menu();
+  calls.clear();
+  emit hover->aboutToShow();
+  emit hover->aboutToHide();
+  CHECK(calls.isEmpty());
   box("Armor")->setChecked(true);
   emit sub->aboutToHide();
   CHECK(a1->getCategories() == std::set<int>({10, 20}) && a1->primaryCategory() == 10);
@@ -812,11 +837,71 @@ void categoryOddities()
   kit::logLines().clear();
   emit primary->aboutToShow();
   CHECK(kit::logHas("failed to create category checkbox: no name"));
-  CHECK(primary->actions().size() == 2);
+  CHECK(primary->actions().size() == 1);
   CHECK(primary->findChildren<QRadioButton*>().size() == 1);
   calls.clear();
   emit primary->aboutToHide();
   CHECK(calls.isEmpty() && a1->primaryCategory() == 10);
+
+  // Stale category IDs cannot be looked up after a deletion.
+  r.categories.unnamed.clear();
+  a1->m_categories.insert(901);
+  try {
+    emit primary->aboutToShow();
+    CHECK(primary->actions().size() == 2);
+    emit primary->aboutToHide();
+    CHECK(calls.isEmpty() && a1->primaryCategory() == 10);
+  } catch (const std::exception&) {
+    CHECK(false && "A removed category must not prevent the menu from opening");
+  }
+}
+
+void categorySelection()
+{
+  Rig r;
+  auto a1 = r.info("A1");
+  auto a2 = r.info("A2");
+  a1->setCategory(10, true);
+  a1->setCategory(20, true);
+  r.core.list.headings = {static_cast<int>(ModInfo::getIndex("B1"))};
+  r.open("A1", {"A2", "Game", "B1", "B1_backup", "Overwrite"});
+  auto* sub = r.find(*r.menu, "Categories")->menu();
+  for (auto* box : sub->findChildren<QCheckBox*>()) {
+    if (box->text() == "Boots") {
+      box->setChecked(true);
+    }
+  }
+  emit sub->aboutToHide();
+  CHECK(a1->categorySet(11) && a2->categorySet(11));
+  auto* primary = r.find(*r.menu, "Primary category")->menu();
+  emit primary->aboutToShow();
+  for (auto* radio : primary->findChildren<QRadioButton*>()) {
+    if (radio->text() == "Weapons && more") {
+      radio->setChecked(true);
+    }
+  }
+  calls.clear();
+  emit primary->aboutToHide();
+  CHECK(calls == N{"setPrimary A1,A2 20"});
+  CHECK(a1->primaryCategory() == 20 && a2->primaryCategory() == 20);
+  for (auto* name : {"SepA", "B1", "Game", "B1_backup", "Overwrite"}) {
+    CHECK(r.info(name)->getCategories().empty());
+  }
+
+  // Closing a submenu on a refresh must not apply choices to a replacement.
+  r.open("A1");
+  primary = r.find(*r.menu, "Primary category")->menu();
+  emit primary->aboutToShow();
+  for (auto* radio : primary->findChildren<QRadioButton*>()) {
+    if (radio->text() == "Armor") {
+      radio->setChecked(true);
+    }
+  }
+  std::swap(ModInfo::all[1], ModInfo::all[2]);
+  calls.clear();
+  emit primary->aboutToHide();
+  CHECK(calls.isEmpty());
+  CHECK(a1->primaryCategory() == 20 && a2->primaryCategory() == 20);
 }
 
 // ---- no selection
@@ -911,6 +996,7 @@ int main(int argc, char** argv)
       {"nextToAMod", nextToAMod},
       {"expandableRows", expandableRows},
       {"headingSelected", headingSelected},
+      {"categorySelection", categorySelection},
       {"openFolderMenu", openFolderMenu},
       {"endorseNever", endorseNever},
       {"categoryOddities", categoryOddities}};

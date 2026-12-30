@@ -138,6 +138,8 @@ private:
   int m_groupedRole;
 
   int m_aggregateRole;
+  QList<QVariant> m_categoryKeys;
+  bool m_categoryRefreshPending = false;
 };
 
 #endif  // GROUPINGPROXY_H

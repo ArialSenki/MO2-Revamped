@@ -56,6 +56,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStyleOptionViewItem>
 #include <QVector>
 #include <functional>
+#include <limits>
 
 class ExistingIDValidator : public QIntValidator
 {
@@ -87,7 +88,9 @@ class ValidatingDelegate : public QItemDelegate
 public:
   ValidatingDelegate(QObject* parent, QValidator* validator)
       : QItemDelegate(parent), m_Validator(validator)
-  {}
+  {
+    m_Validator->setParent(this);
+  }
 
   QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem&,
                         const QModelIndex&) const
@@ -113,7 +116,7 @@ private:
 
 CategoriesDialog::CategoriesDialog(QWidget* parent)
     : TutorableDialog("Categories", parent), ui(new Ui::CategoriesDialog),
-      m_ContextRow(-1), m_HighestID(0)
+      m_ContextRow(-1)
 {
   ui->setupUi(this);
   if (auto* game = Settings::instance().game().plugin()) {
@@ -209,15 +212,23 @@ int CategoriesDialog::exec()
   return QDialog::exec();
 }
 
-void CategoriesDialog::cellChanged(int row, int)
+void CategoriesDialog::cellChanged(int row, int column)
 {
-  if (row >= 0 && row < ui->categoriesTable->rowCount()) {
+  if (column == 0 && row >= 0 && row < ui->categoriesTable->rowCount()) {
     refreshIDs();
   }
 }
 
 void CategoriesDialog::commitChanges()
 {
+  CategoryFactory& categories = CategoryFactory::instance();
+  if (!categories.categoriesReadable()) {
+    // The factory reports the read error once. Do not reset the catalogue
+    // or remove mod assignments based on incomplete input.
+    categories.saveCategories();
+    return;
+  }
+
   struct PendingCategory
   {
     int id;
@@ -283,7 +294,6 @@ void CategoriesDialog::commitChanges()
     pendingCategories.push_back(std::move(pending));
   }
 
-  CategoryFactory& categories = CategoryFactory::instance();
   categories.reset();
   for (const auto& category : pendingCategories) {
     categories.addCategory(category.id, category.name, category.nexusCategories,
@@ -325,19 +335,30 @@ void CategoriesDialog::commitChanges()
 
 void CategoriesDialog::refreshIDs()
 {
-  // never lowered: an ID that was removed may still be on a mod until the commit
   m_IDs.clear();
   for (int i = 0; i < ui->categoriesTable->rowCount(); ++i) {
     const auto* idItem = ui->categoriesTable->item(i, 0);
     if (!idItem) {
       continue;
     }
-    int id = idItem->text().toInt();
-    if (id > m_HighestID) {
-      m_HighestID = id;
-    }
+    const int id = idItem->text().toInt();
     m_IDs.insert(id);
+    m_reservedIDs.insert(id);
   }
+}
+
+int CategoriesDialog::reserveCategoryID()
+{
+  // Removed categories can still be on mods until OK. Keep their IDs out
+  // of circulation even when an imported list already uses INT_MAX.
+  const int last = m_reservedIDs.empty() ? 0 : *m_reservedIDs.rbegin();
+  int id = last == std::numeric_limits<int>::max() ? 1 : last + 1;
+  while (m_reservedIDs.count(id) || m_modCounts.contains(id) ||
+         (id >= CategoryFactory::Checked && id <= CategoryFactory::Tracked)) {
+    id = id == std::numeric_limits<int>::max() ? 1 : id + 1;
+  }
+  m_reservedIDs.insert(id);
+  return id;
 }
 
 void CategoriesDialog::fillTable()
@@ -469,7 +490,8 @@ void CategoriesDialog::fillTable()
     const int exact = localCategoryIDsByName.value(nameKey, -1);
     // Opening the editor should only repair known truncated entries. An
     // unlinked entry can be deliberate, just like a custom assignment.
-    if (!ambiguousLocalNames.contains(nameKey) && legacyTargets.contains(exact)) {
+    if (!categories.categoryExists(localCategoryID) &&
+        !ambiguousLocalNames.contains(nameKey) && legacyTargets.contains(exact)) {
       localCategoryID = exact;
     }
 
@@ -521,14 +543,14 @@ void CategoriesDialog::fillTable()
   refreshIDs();
 }
 
-void CategoriesDialog::addCategory_clicked()
+int CategoriesDialog::addCategory_clicked()
 {
   const bool wasSorting = ui->categoriesTable->isSortingEnabled();
   ui->categoriesTable->setSortingEnabled(false);
   int row = m_ContextRow >= 0 ? m_ContextRow : 0;
   ui->categoriesTable->insertRow(row);
   ui->categoriesTable->setVerticalHeaderItem(row, new QTableWidgetItem("  "));
-  const int newID = ++m_HighestID;
+  const int newID = reserveCategoryID();
   m_IDs.insert(newID);
   auto* idItem = new QTableWidgetItem(QString::number(newID));
   idItem->setFlags(idItem->flags() & ~Qt::ItemIsEditable);
@@ -541,6 +563,7 @@ void CategoriesDialog::addCategory_clicked()
   ui->categoriesTable->setSortingEnabled(wasSorting);
   m_ContextRow = -1;
   refreshIDs();
+  return newID;
 }
 
 void CategoriesDialog::removeCategory_clicked()
@@ -581,6 +604,9 @@ void CategoriesDialog::nexusRefresh_clicked()
 
 void CategoriesDialog::nexusImport_clicked()
 {
+  if (m_nexusRequest >= 0) {
+    return;
+  }
   if (ui->nexusCategoryList->count() == 0) {
     MessageDialog::showMessage(
         tr("The Nexus list is empty. Refresh it before importing categories."), this);
@@ -590,7 +616,20 @@ void CategoriesDialog::nexusImport_clicked()
   auto importDialog = CategoryImportDialog(this);
   if (importDialog.exec() && importDialog.strategy()) {
     refreshIDs();
+    QListWidget* list = ui->nexusCategoryList;
+    CategoryFactory::NexusNames nameIndex;
+    for (int i = 0; i < list->count(); ++i) {
+      nameIndex.addNexus(list->item(i)->text());
+    }
     if (importDialog.strategy() == CategoryImportDialog::Overwrite) {
+      // The import below skips ambiguous names. Do not clear the whole table
+      // if none of the incoming entries can take its place.
+      if (!nameIndex.counts.values().contains(1)) {
+        MessageDialog::showMessage(
+            tr("Nexus returned no valid categories. The current list and mappings were kept."),
+            this);
+        return;
+      }
       int affected = 0;
       for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
         if (auto mod = ModInfo::getByIndex(i)) {
@@ -614,12 +653,11 @@ void CategoriesDialog::nexusImport_clicked()
       }
     }
     QTableWidget* table = ui->categoriesTable;
-    QListWidget* list   = ui->nexusCategoryList;
     const bool wasSorting = table->isSortingEnabled();
     table->setSortingEnabled(false);
     if (importDialog.strategy() == CategoryImportDialog::Overwrite) {
       table->setRowCount(0);
-      // the new IDs stay above the old ones, or mods would get another category
+      // The old IDs stay reserved until this dialog closes.
       m_IDs.clear();
     }
 
@@ -662,16 +700,11 @@ void CategoriesDialog::nexusImport_clicked()
       }
     };
 
-    CategoryFactory::NexusNames nameIndex;
     for (int row = 0; row < table->rowCount(); ++row) {
       if (const auto* item = table->item(row, 1)) {
         nameIndex.addLocal(item->text(), row);
       }
     }
-    for (int i = 0; i < list->count(); ++i) {
-      nameIndex.addNexus(list->item(i)->text());
-    }
-
     for (int i = 0; i < list->count(); ++i) {
       QString name = list->item(i)->data(Qt::DisplayRole).toString();
       int nexusID  = list->item(i)->data(Qt::UserRole).toInt();
@@ -687,7 +720,11 @@ void CategoriesDialog::nexusImport_clicked()
 
       const QString key = name.trimmed().toCaseFolded();
       const int existingRow = nameIndex.match(name);
-      if (existingRow < 0 && (nameIndex.local.contains(key) ||
+      const auto uiKey = QStringLiteral("ui");
+      const bool ambiguousAlias =
+          key == QStringLiteral("user interface") && !nameIndex.counts.contains(uiKey) &&
+          nameIndex.local.contains(uiKey);
+      if (existingRow < 0 && (ambiguousAlias || nameIndex.local.contains(key) ||
                               nameIndex.counts.value(key) != 1)) {
         // Do not create another namesake when the match is ambiguous.
         continue;
@@ -705,7 +742,7 @@ void CategoriesDialog::nexusImport_clicked()
         table->insertRow(row);
 
         QScopedPointer<QTableWidgetItem> idItem(new QTableWidgetItem());
-        idItem->setData(Qt::DisplayRole, ++m_HighestID);
+        idItem->setData(Qt::DisplayRole, reserveCategoryID());
         idItem->setFlags(idItem->flags() & ~Qt::ItemIsEditable);
 
         QScopedPointer<QTableWidgetItem> nameItem(new QTableWidgetItem(name));
@@ -723,9 +760,10 @@ void CategoriesDialog::nexusImport_clicked()
         }
       } else if (importDialog.assign()) {
         if (importDialog.remap()) {
+          // A partial import only replaces the links it actually contains.
           unmapNexusID(nexusID, existingRow);
-          table->setItem(existingRow, 3, nexusCatItem.take());
-        } else if (mappedRow < 0 || mappedRow == existingRow) {
+        }
+        if (importDialog.remap() || mappedRow < 0 || mappedRow == existingRow) {
           auto* mappingItem = table->item(existingRow, 3);
           if (!mappingItem) {
             mappingItem = new QTableWidgetItem();
@@ -761,6 +799,10 @@ void CategoriesDialog::nexusImport_clicked()
 void CategoriesDialog::setNexusRequest(int requestID)
 {
   m_nexusRequest = requestID;
+  // An import confirmation runs a nested event loop. Its input must not
+  // change between choosing Replace and confirming it.
+  ui->nexusImportButton->setEnabled(requestID < 0 &&
+                                    Settings::instance().nexus().categoryMappings());
   if (requestID < 0) {
     // not sent (the rate limit or no game plugin): the status says so
     // instead of loading forever
@@ -777,31 +819,34 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
     return;
   }
   m_nexusRequest = -1;
+  ui->nexusImportButton->setEnabled(Settings::instance().nexus().categoryMappings());
   QVariantMap result          = resultData.toMap();
   QVariantList categories     = result["categories"].toList();
   QListWidget* list           = ui->nexusCategoryList;
   QStringList gameNames{gameName};
   QString gameDisplayName = gameName;
   if (auto* game = Settings::instance().game().plugin()) {
+    if (!game->gameNexusName().isEmpty() &&
+        game->gameNexusName().compare(gameName, Qt::CaseInsensitive) != 0 &&
+        game->gameShortName().compare(gameName, Qt::CaseInsensitive) != 0) {
+      setNexusRequest(-1);
+      return;
+    }
     gameNames << game->gameName() << game->gameShortName() << game->gameNexusName();
     gameDisplayName = game->gameName();
   }
-  std::vector<CategoryFactory::NexusCategory> refreshedCategories;
-  std::set<int> seenNexusIDs;
+  std::vector<CategoryFactory::NexusCategory> incoming;
   for (const auto& category : categories) {
-    auto catMap = category.toMap();
-    const QString categoryName = catMap["name"].toString();
-    const int categoryID       = catMap["category_id"].toInt();
-    if (CategoryFactory::isNexusGameRootCategory(categoryName, categoryID,
-                                                 gameNames)) {
-      continue;
+    const auto fields = category.toMap();
+    const auto name   = fields.value("name");
+    const int id      = fields.value("category_id").toString().toInt();
+    if (name.typeId() == QMetaType::QString &&
+        !CategoryFactory::isNexusGameRootCategory(name.toString(), id, gameNames)) {
+      incoming.emplace_back(name.toString().trimmed(), id);
     }
-    if (categoryName.trimmed().isEmpty() || !seenNexusIDs.insert(categoryID).second) {
-      continue;
-    }
-    refreshedCategories.emplace_back(categoryName, categoryID);
   }
 
+  const auto refreshedCategories = CategoryFactory::uniqueNexusCategories(incoming);
   if (refreshedCategories.empty()) {
     ui->nexusStatus->setText(
         tr("Nexus returned no valid categories. The current list and mappings were kept."));
@@ -842,14 +887,15 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
   }
 
   QHash<int, int> targetRows;
+  QSet<int> replacedIDs;
   int preservedAssignments = 0;
   int exactNameMappings    = 0;
   QString alias;
   for (const auto& category : refreshedCategories) {
     const QString key = category.name().trimmed().toCaseFolded();
-    int idMatchRow    = -1;
-    int nameMatchRow  = -1;
-    int shortMatchRow = -1;
+    int idMatchRow = -1;
+    QHash<int, int> nameMatches;
+    QHash<int, int> shortMatches;
 
     for (int row = 0; row < table->rowCount(); ++row) {
       const auto* mappingItem = table->item(row, 3);
@@ -871,18 +917,18 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
         bool idValid      = false;
         const int nexusID = mapping.at(1).toInt(&idValid);
         const QString name = mapping.at(0).toString().trimmed();
-        if (idValid && nexusID == category.ID()) {
+        if (!idValid || nexusID <= 0) {
+          continue;
+        }
+        if (nexusID == category.ID()) {
           idMatchRow = (localNameMatches || idMatchRow < 0) ? row : idMatchRow;
-        } else if (nameIndex.counts.value(key) == 1 &&
-                   name.compare(category.name().trimmed(),
-                                Qt::CaseInsensitive) == 0) {
-          nameMatchRow =
-              (localNameMatches || nameMatchRow < 0) ? row : nameMatchRow;
-        } else if (nameIndex.counts.value(key) == 1 && localNameMatches &&
-                   name.size() == 1 &&
-                   name.compare(category.name().left(1),
-                                Qt::CaseInsensitive) == 0) {
-          shortMatchRow = row;
+        } else if (!refreshedIDs.contains(nexusID) && nameIndex.counts.value(key) == 1) {
+          if (name.compare(category.name(), Qt::CaseInsensitive) == 0) {
+            nameMatches.insert(nexusID, row);
+          } else if (localNameMatches && name.size() == 1 &&
+                     name.compare(category.name().left(1), Qt::CaseInsensitive) == 0) {
+            shortMatches.insert(nexusID, row);
+          }
         }
       }
     }
@@ -893,12 +939,15 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
     if (idMatchRow >= 0) {
       targetRow = idMatchRow;
       ++preservedAssignments;
-    } else if (nameMatchRow >= 0) {
-      targetRow = nameMatchRow;
-      ++preservedAssignments;
-    } else if (shortMatchRow >= 0) {
-      targetRow = shortMatchRow;
-      ++preservedAssignments;
+    } else if (!nameMatches.isEmpty() || !shortMatches.isEmpty()) {
+      // Only retire an old ID when it supplied an unambiguous replacement.
+      // A partial reply can omit a second category with the same name.
+      const auto& matches = nameMatches.isEmpty() ? shortMatches : nameMatches;
+      if (matches.size() == 1) {
+        targetRow = matches.cbegin().value();
+        replacedIDs.insert(matches.cbegin().key());
+        ++preservedAssignments;
+      }
     } else {
       targetRow = nameIndex.match(category.name());
       if (targetRow >= 0) {
@@ -923,9 +972,6 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
       continue;
     }
 
-    const QString localName = table->item(row, 1)
-                                  ? table->item(row, 1)->text().trimmed()
-                                  : QString();
     for (const QVariant& entry : mappingItem->data(Qt::UserRole).toList()) {
       QVariantList mapping = entry.toList();
       if (mapping.size() < 2) {
@@ -935,25 +981,8 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
       bool idValid      = false;
       const int nexusID = mapping.at(1).toInt(&idValid);
       const QString name = mapping.at(0).toString().trimmed();
-      bool belongsToRefreshedCategory = idValid && refreshedIDs.contains(nexusID);
-      for (const auto& category : refreshedCategories) {
-        const QString key = category.name().trimmed().toCaseFolded();
-        if (nameIndex.counts.value(key) != 1) {
-          continue;
-        }
-
-        const bool fullNameMatch =
-            name.compare(category.name().trimmed(), Qt::CaseInsensitive) == 0;
-        const bool truncatedNameMatch =
-            !localName.isEmpty() &&
-            localName.compare(category.name().trimmed(), Qt::CaseInsensitive) == 0 &&
-            name.size() == 1 &&
-            name.compare(category.name().left(1), Qt::CaseInsensitive) == 0;
-        belongsToRefreshedCategory =
-            belongsToRefreshedCategory || fullNameMatch || truncatedNameMatch;
-      }
-
-      if (belongsToRefreshedCategory || !idValid || nexusID <= 0 || name.isEmpty()) {
+      if (!idValid || nexusID <= 0 || name.isEmpty() ||
+          refreshedIDs.contains(nexusID) || replacedIDs.contains(nexusID)) {
         continue;
       }
 
@@ -1027,6 +1056,7 @@ void CategoriesDialog::nxmRequestFailed(QString, int, int, QVariant, int request
     return;
   }
   m_nexusRequest = -1;
+  ui->nexusImportButton->setEnabled(Settings::instance().nexus().categoryMappings());
   ui->nexusStatus->setText(
       tr("Could not refresh the Nexus list. Check your connection and Nexus access."));
   MessageDialog::showMessage(
@@ -1206,7 +1236,10 @@ QWidget* CategoriesDialog::createFluentList()
   m_fluentSearch->setPlaceholderText(tr("Search categories"));
   m_fluentSearch->setClearButtonEnabled(true);
   layout->addWidget(m_fluentSearch);
-  connect(m_fluentSearch, &QLineEdit::textChanged, this, [this] { refreshFluentTree(); });
+  connect(m_fluentSearch, &QLineEdit::textChanged, this, [this] {
+    refreshFluentTree();
+    refreshFluentDetails();
+  });
 
   m_fluentTree = new QTreeWidget(card);
   m_fluentTree->setObjectName(QStringLiteral("categoryTree"));
@@ -1576,7 +1609,10 @@ void CategoriesDialog::refreshFluentTree()
   // a search shows the matches and the categories they are inside
   if (!search.isEmpty()) {
     std::function<bool(QTreeWidgetItem*)> filter = [&](QTreeWidgetItem* item) {
-      bool any = item->text(0).contains(search, Qt::CaseInsensitive);
+      // Keep the category being renamed visible while its name is changing.
+      bool any = item->text(0).contains(search, Qt::CaseInsensitive) ||
+                 (m_fluentNameEdit->hasFocus() &&
+                  item->data(0, CategoryIDRole).toInt() == current);
       for (int i = 0; i < item->childCount(); ++i) {
         any = filter(item->child(i)) || any;
       }
@@ -1588,7 +1624,7 @@ void CategoriesDialog::refreshFluentTree()
     }
   }
   m_fluentTree->expandAll();
-  if (current > 0 && items.contains(current)) {
+  if (current > 0 && items.contains(current) && !items[current]->isHidden()) {
     m_fluentTree->setCurrentItem(items[current]);
   }
   m_fluentSyncing = false;
@@ -1730,11 +1766,14 @@ void CategoriesDialog::refreshFluentDetails()
   }
   const int available = ui->nexusCategoryList->count();
   QList<std::pair<QString, int>> nexus;
+  QHash<QString, int> nameCounts;
   for (int i = 0; i < available; ++i) {
     const auto* item  = ui->nexusCategoryList->item(i);
     const int nexusID = item->data(Qt::UserRole).toInt();
+    const QString nexusName = item->text().trimmed();
+    ++nameCounts[nexusName.toCaseFolded()];
     if (nexusID > 0 && !mapped.contains(nexusID)) {
-      nexus.append({item->data(Qt::DisplayRole).toString().trimmed(), nexusID});
+      nexus.append({nexusName, nexusID});
     }
   }
   std::sort(nexus.begin(), nexus.end(), [](const auto& a, const auto& b) {
@@ -1747,7 +1786,10 @@ void CategoriesDialog::refreshFluentDetails()
                                0);
   for (const auto& [nexusName, nexusID] : nexus) {
     const QString owner = owners.value(nexusID);
-    const QString shown = shownNexusName(nexusName);
+    QString shown = shownNexusName(nexusName);
+    if (nameCounts.value(nexusName.toCaseFolded()) > 1) {
+      shown += QStringLiteral(" · ") + tr("Nexus ID %1").arg(nexusID);
+    }
     const QString label = owner.isEmpty() ? shown : tr("%1 (now in %2)").arg(shown, owner);
     m_fluentNexusPicker->addItem(label, nexusID);
     m_fluentNexusPicker->setItemData(m_fluentNexusPicker->count() - 1, label, Qt::ToolTipRole);
@@ -1809,8 +1851,7 @@ void CategoriesDialog::addFluentCategory(int parentID)
 {
   // new categories go at the end, so the order of the others stays
   m_ContextRow = ui->categoriesTable->rowCount();
-  addCategory_clicked();
-  const int id  = m_HighestID;
+  const int id  = addCategory_clicked();
   const int row = rowForID(id);
   if (row < 0) {
     return;  // cov-exclude: addCategory_clicked() has just added the row with that number

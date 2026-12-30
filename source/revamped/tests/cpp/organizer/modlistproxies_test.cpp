@@ -282,6 +282,13 @@ void sorting()
     ask.sort(ModList::COL_NOTES, Qt::AscendingOrder);
     CHECK(!ask.lessThan(none, some));
     CHECK(ask.lessThan(some, none));
+
+    // Both category IDs display "Weapons". Priority must still break the tie.
+    b->setPrimaryCategory(32);
+    const auto first  = rig.list.index(0, ModList::COL_CATEGORY);
+    const auto second = rig.list.index(1, ModList::COL_CATEGORY);
+    CHECK(ask.lessThan(first, second));
+    CHECK(!ask.lessThan(second, first));
   }
 
   // equal values keep the priority
@@ -311,12 +318,12 @@ void sorting()
   CHECK(rig.sorted(ModList::COL_GAME).mid(0, 2) == N({"Alpha", "alpha"}));
   CHECK(rig.sorted(ModList::COL_NAME).mid(0, 2) == N({"Alpha", "alpha"}));
 
-  // a category that doesn't exist is reported, and the priority decides
+  // A deleted category sorts with unassigned rows after all named categories.
   b->setPrimaryCategory(999);
   kit::logLines().clear();
   rig.fill();
-  rig.proxy->sort(ModList::COL_CATEGORY);
-  CHECK(kit::logHas("failed to compare categories"));
+  CHECK(rig.sorted(ModList::COL_CATEGORY) == N({"Gamma", "Alpha", "beta", "alpha"}));
+  CHECK(!kit::logHas("failed to compare categories"));
 
   // a column with no rule of its own
   rig.list.setColumnCount(Columns + 1);
@@ -493,6 +500,15 @@ void filtering()
   CHECK(invalidated.count() == before + 1);
   plain->m_downgrade = false;
   CHECK(with({special(CategoryFactory::HasCategory)}) == N({"Full"}));
+  plain->cats() = {0, 99999};
+  CHECK(with({special(CategoryFactory::HasCategory)}) == N({"Full"}));
+  CHECK(with({special(CategoryFactory::HasCategory, true)}).contains("Plain"));
+  plain->cats().insert(20);
+  CHECK(with({special(CategoryFactory::HasCategory)}) == N({"Plain", "Full"}));
+  plain->cats() = {20};
+  CHECK(with({{ModListSortProxy::TypeCategory, 20, false}}) == N({"Plain", "Full"}));
+  plain->cats().clear();
+  CHECK(with({{ModListSortProxy::TypeCategory, 20, false}}) == N({"Full"}));
   CHECK(with({special(CategoryFactory::Conflict)}) == N({"Full"}));
   CHECK(with({special(CategoryFactory::HasHiddenFiles)}) == N({"Full"}));
   CHECK(with({special(CategoryFactory::Endorsed)}) == N({"Full"}));
@@ -551,6 +567,12 @@ void filtering()
   rig.proxy->setOptions(ModListSortProxy::FilterAnd, ModListSortProxy::SeparatorFilter);
   CHECK(text("favourite") == N({"Full"}));
   CHECK(text("cloth") == N({"Full"}));
+  full->m_categoryNames = {"Clothes renamed to Outfits"};
+  CHECK(with({}) == N({"Full"}));
+  full->m_categoryNames = {"Outfits"};
+  CHECK(with({}).isEmpty());
+  full->m_categoryNames = {"Clothing"};
+  CHECK(with({}) == N({"Full"}));
   rig.proxy->setColumnVisible(ModList::COL_CATEGORY, false);
   CHECK(rig.names().isEmpty());
   rig.proxy->setColumnVisible(ModList::COL_CATEGORY, true);
@@ -830,6 +852,72 @@ QStringList headings(const QAbstractItemModel& model)
   return result;
 }
 
+void moreGroupsThanMods()
+{
+  clearMods();
+  auto ui = addMod("Meter");
+  ui->cats() = {10, 20, 30};
+  addMod("Unsorted");
+  Rig rig(false);
+  setGroup(rig.list, 0, QVariantList{"Armor", "Clothing", "Weapons"});
+  setGroup(rig.list, 1, QVariant());
+  QtGroupingProxy groups(QModelIndex(), ModList::COL_CATEGORY, Qt::DisplayRole, 0,
+                         ModList::AggrRole);
+  groups.setSourceModel(&rig.list);
+  rig.proxy->setSourceModel(&groups);
+  CHECK(rig.names() == QStringList({"Armor", "Clothing", "Weapons", "Unsorted"}));
+  rig.proxy->setColumnVisible(ModList::COL_NAME, true);
+  rig.proxy->updateFilter("unsorted");
+  CHECK(rig.names() == QStringList({"Unsorted"}));
+  rig.proxy->updateFilter("meter");
+  CHECK(rig.names() == QStringList({"Armor", "Clothing", "Weapons"}));
+  rig.proxy->updateFilter("");
+  rig.proxy->setCriteria({special(CategoryFactory::HasCategory, true)});
+  CHECK(rig.names() == QStringList({"Unsorted"}));
+  rig.proxy->setSourceModel(nullptr);
+}
+
+void liveCategoryGroups()
+{
+  clearMods();
+  addMod("Meter");
+  addMod("Bar");
+  Rig rig(false);
+  auto& list = rig.list;
+  const auto assign = [&](int row, const QVariant& categories) {
+    list.item(row, ModList::COL_CATEGORY)->setData(categories, Qt::UserRole);
+  };
+  assign(0, QVariantList{"UI"});
+  assign(1, QVariantList{"UI"});
+  QtGroupingProxy groups(QModelIndex(), ModList::COL_CATEGORY, Qt::UserRole, 0,
+                         ModList::AggrRole);
+  groups.setSourceModel(&list);
+  QSignalSpy resets(&groups, &QAbstractItemModel::modelReset);
+  CHECK(headings(groups) == QStringList({"UI:2"}));
+
+  list.item(0, ModList::COL_NAME)->setText("Meter 2");
+  emit list.dataChanged(list.index(0, 0), list.index(1, Columns - 1));
+  QCoreApplication::processEvents();
+  CHECK(resets.isEmpty());
+
+  // Only the grouping role changes. Batch several edits under a single reset.
+  assign(0, QVariantList{"Gameplay", "Overhauls"});
+  assign(1, QVariant());
+  CHECK(resets.isEmpty());
+  QCoreApplication::processEvents();
+  CHECK(resets.size() == 1);
+  CHECK(headings(groups) == QStringList({"Gameplay:1", "Overhauls:1", "Bar:0"}));
+  CHECK(children(groups, groups.index(1, 0)) == QStringList({"Meter 2"}));
+  assign(0, QVariantList{"Gameplay", "UI"});
+  QCoreApplication::processEvents();
+  CHECK(headings(groups) == QStringList({"Gameplay:1", "UI:1", "Bar:0"}));
+  assign(0, QVariant());
+  assign(1, QVariantList{"UI"});
+  QCoreApplication::processEvents();
+  CHECK(headings(groups) == QStringList({"UI:1", "Meter 2:0"}));
+  CHECK(children(groups, groups.index(0, 0)) == QStringList({"Bar"}));
+}
+
 void grouping()
 {
   clearMods();
@@ -1017,6 +1105,7 @@ void grouping()
   const QModelIndex empty = proxy.index(0, 0);
   CHECK(empty.isValid());
   CHECK(!proxy.hasChildren(empty));
+  CHECK(!proxy.dropMimeData(&data, Qt::MoveAction, 0, 0, {}));
   CHECK(!empty.data(ModList::PriorityRole).isValid());
   CHECK(!proxy.index(0, ModList::COL_VERSION).data().isValid());
   proxy.flags(empty);
@@ -1115,7 +1204,7 @@ int main(int argc, char** argv)
 
   const QString dataPath = g_root + "/categories";
   kit::write(dataPath + "/categories.dat",
-             "10|Armor|0\n20|Clothing|10\n30|Weapons|0\n31|Swords|30\n");
+             "10|Armor|0\n20|Clothing|10\n30|Weapons|0\n31|Swords|30\n32|Weapons|10\n");
   kit::write(dataPath + "/nexuscatmap.dat", "10|Armour|100\n");
   app.setProperty("dataPath", dataPath);
   CategoryFactory::instance().loadCategories();
@@ -1124,6 +1213,8 @@ int main(int argc, char** argv)
                                                       {"trees", trees},
                                                       {"filtering", filtering},
                                                       {"drops", drops},
+                                                      {"moreGroupsThanMods", moreGroupsThanMods},
+                                                      {"liveCategoryGroups", liveCategoryGroups},
                                                       {"grouping", grouping}};
   for (const auto& [name, test] : tests) {
     std::printf("-- %s\n", name);

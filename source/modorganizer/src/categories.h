@@ -25,6 +25,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStringList>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -106,6 +107,7 @@ public:
     int sortValue() const { return m_SortValue; }
     int ID() const { return m_ID; }
     int parentID() const { return m_ParentID; }
+    void setParentID(int id) { m_ParentID = id; }
     QString name() const { return m_Name; }
     bool hasChildren() const { return m_HasChildren; }
     void setHasChildren(bool b) { m_HasChildren = b; }
@@ -130,13 +132,19 @@ public:
    */
   void loadCategories();
 
+  bool categoriesReadable() const { return m_Unreadable.isEmpty(); }
+
   /**
    * @brief save the categories to the categories.dat file
    **/
   void saveCategories();
 
+  // createMissing is for an explicit import, never a background refresh.
   void setNexusCategories(const std::vector<CategoryFactory::NexusCategory>& nexusCats,
-                          bool matchNames = true);
+                          bool matchNames = true, bool createMissing = false);
+
+  static std::vector<NexusCategory>
+  uniqueNexusCategories(const std::vector<NexusCategory>& nexusCats);
 
   /**
    * @brief identify invalid or game-root entries returned with Nexus categories
@@ -211,10 +219,14 @@ public:
   int getCategoryID(unsigned int index) const;
 
   /**
-   * @brief look up the id of a category by its name
+   * @brief return the unique ID, or -1 for a missing or ambiguous name
    * @note O(n)
    */
   int getCategoryID(const QString& name) const;
+
+  // Plug-ins may create a missing category (-1), but must not change
+  // either namesake or create another when the name is ambiguous (nullopt).
+  std::optional<int> uniqueCategoryID(const QString& name) const;
 
   /**
    * @brief look up the index of a category by its id
@@ -271,6 +283,7 @@ private:
 
   void loadDefaultCategories();
 
+  int nextCategoryID(int start = 1) const;
   void addCategory(int id, const QString& name,
                    const std::vector<NexusCategory>& nexusCats, int parentID);
   void addCategory(int id, const QString& name, int parentID);
@@ -286,10 +299,6 @@ private:
   QString m_Unreadable;
   // and whether the save refused because of it has been said
   bool m_ToldUnreadable = false;
-
-private:
-  // called by isDescendantOf()
-  bool isDescendantOfImpl(int id, int parentID, std::set<int>& seen) const;
 };
 
 #endif  // CATEGORIES_H

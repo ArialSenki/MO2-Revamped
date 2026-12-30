@@ -444,33 +444,25 @@ void ModListPrimaryCategoryMenu::populate(const CategoryFactory* factory,
                                           ModInfo::Ptr mod)
 {
   clear();
-  // MO2 Revamped: from A to Z, not by the categories' numbers; one whose name
-  // can't be read goes first and is logged below
+  // Only current categories with a name can be picked. A removed category can
+  // still be in the mod's metadata until the next refresh.
   std::vector<std::pair<QString, int>> categories;
   for (int categoryID : mod->getCategories()) {
-    QString name;
     try {
-      name = factory->getCategoryName(factory->getCategoryIndex(categoryID));
-    } catch (const std::exception&) {
+      categories.emplace_back(factory->getCategoryName(factory->getCategoryIndex(categoryID)),
+                              categoryID);
+    } catch (const std::exception& e) {
+      log::error("failed to create category checkbox: {}", e.what());
     }
-    categories.emplace_back(std::move(name), categoryID);
   }
   std::stable_sort(categories.begin(), categories.end(), [](const auto& a, const auto& b) {
     return a.first.localeAwareCompare(b.first) < 0;
   });
   for (const auto& [name, categoryID] : categories) {
-    int catIdx            = factory->getCategoryIndex(categoryID);
     QWidgetAction* action = new QWidgetAction(this);
-    try {
-      QRadioButton* categoryBox =
-          new QRadioButton(factory->getCategoryName(catIdx).replace('&', "&&"), this);
-      categoryBox->setChecked(categoryID == mod->primaryCategory());
-      action->setDefaultWidget(categoryBox);
-      action->setData(categoryID);
-    } catch (const std::exception& e) {
-      log::error("failed to create category checkbox: {}", e.what());
-    }
-
+    auto* categoryBox = new QRadioButton(QString(name).replace('&', "&&"), this);
+    categoryBox->setChecked(categoryID == mod->primaryCategory());
+    action->setDefaultWidget(categoryBox);
     action->setData(categoryID);
     addAction(action);
   }
@@ -629,6 +621,28 @@ void ModListContextMenu::addSendToContextMenu()
   addMenu(menu);
 }
 
+QModelIndexList ModListContextMenu::categoryTargets() const
+{
+  // The clicked cell may be in a different column or outside the selection.
+  // A group heading has no IndexRole and must never turn into mod zero.
+  QModelIndexList rows = m_selected;
+  rows.append(m_index);
+  QModelIndexList targets;
+  std::set<unsigned int> seen;
+  for (const auto& idx : rows) {
+    bool ok = false;
+    const auto id = idx.data(ModList::IndexRole).toUInt(&ok);
+    if (!ok || id >= ModInfo::getNumMods() || !seen.insert(id).second) {
+      continue;
+    }
+    const auto info = ModInfo::getByIndex(id);
+    if (info && !info->isForeign() && !info->isBackup() && !info->isOverwrite()) {
+      targets.append(idx);
+    }
+  }
+  return targets;
+}
+
 void ModListContextMenu::addCategoryContextMenus(ModInfo::Ptr mod)
 {
   // plain submenus: the check boxes inside keep the menu open while several
@@ -648,29 +662,36 @@ void ModListContextMenu::addCategoryContextMenus(ModInfo::Ptr mod)
     std::map<int, bool> applied;  // the boxes as last applied
     struct Mod
     {
+      unsigned int index;
       ModInfo::Ptr info;
       std::set<int> categories;
       int primary;
     };
     std::vector<Mod> mods;
+    bool current() const
+    {
+      return std::all_of(mods.begin(), mods.end(), [](const Mod& m) {
+        return m.index < ModInfo::getNumMods() && ModInfo::getByIndex(m.index) == m.info;
+      });
+    }
   };
   auto snapshot = std::make_shared<Snapshot>();
   for (const auto& [id, enabled] : categoriesMenu->categories()) {
     snapshot->opened[id] = enabled;
   }
   snapshot->applied = snapshot->opened;
-  QModelIndexList targets = m_selected;
-  if (!targets.contains(m_index)) {
-    targets.append(m_index);
-  }
+  const auto targets = categoryTargets();
   for (const auto& idx : targets) {
-    const QVariant modIndex = idx.data(ModList::IndexRole);
-    if (modIndex.isValid()) {
-      ModInfo::Ptr info = ModInfo::getByIndex(modIndex.toInt());
-      snapshot->mods.push_back({info, info->getCategories(), info->primaryCategory()});
-    }
+    const auto index = idx.data(ModList::IndexRole).toUInt();
+    const auto info  = ModInfo::getByIndex(index);
+    snapshot->mods.push_back({index, info, info->getCategories(), info->primaryCategory()});
   }
   connect(categoriesMenu, &QMenu::aboutToHide, [=]() {
+    // The view also closes the menu on a refresh. Its row numbers may now
+    // refer to entirely different mods.
+    if (!snapshot->current()) {
+      return;
+    }
     bool changed = false;
     for (const auto& [id, enabled] : categoriesMenu->categories()) {
       if (snapshot->applied[id] == enabled) {
@@ -693,11 +714,7 @@ void ModListContextMenu::addCategoryContextMenus(ModInfo::Ptr mod)
         }
       }
       // nothing left to change: this refreshes the rows and the selection
-      m_actions.setCategories(m_selected, m_index, {});
-      // the clicked row, when it is not part of the selection
-      if (!m_selected.contains(m_index) && m_index.data(ModList::IndexRole).isValid()) {
-        m_core.modList()->notifyChange(m_index.data(ModList::IndexRole).toInt());
-      }
+      m_actions.setCategories(targets, m_index, {});
     }
   });
   addMenu(categoriesMenu);
@@ -712,10 +729,15 @@ void ModListContextMenu::addCategoryContextMenus(ModInfo::Ptr mod)
     // as above: hovering over the submenu must not give every selected mod
     // this mod's primary category
     auto appliedPrimary = std::make_shared<int>(mod->primaryCategory());
+    connect(primaryCategoryMenu, &QMenu::aboutToShow, [=]() {
+      // Removing a category in the adjacent menu may already have changed
+      // this mod's primary. Merely viewing that choice is not a bulk edit.
+      *appliedPrimary = mod->primaryCategory();
+    });
     connect(primaryCategoryMenu, &QMenu::aboutToHide, [=]() {
       int category = primaryCategoryMenu->primaryCategory();
-      if (category != -1 && category != *appliedPrimary) {
-        m_actions.setPrimaryCategory(m_selected, category);
+      if (category != -1 && category != *appliedPrimary && snapshot->current()) {
+        m_actions.setPrimaryCategory(targets, category);
         *appliedPrimary = category;
         // a primary picked here is not undone by putting a category back
         for (auto& m : snapshot->mods) {
@@ -1122,9 +1144,7 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
     });
   }
 
-  if (mod->nexusId() > 0) {
-    addNexusMenu(mod);
-  }
+  addNexusMenu(mod);
 
   if (std::find(flags.begin(), flags.end(), ModInfo::FLAG_INVALID) != flags.end()) {
     addAction(menuGlyph(MenuGlyphs::Warning), tr("Ignore missing data"), [=]() {
@@ -1159,7 +1179,7 @@ void ModListContextMenu::addNexusMenu(ModInfo::Ptr mod)
   auto* nexus = new QMenu(tr("Nexus"), this);
   nexus->setIcon(menuGlyph(MenuGlyphs::Web));
 
-  if (Settings::instance().nexus().endorsementIntegration()) {
+  if (mod->nexusId() > 0 && Settings::instance().nexus().endorsementIntegration()) {
     switch (mod->endorsedState()) {
     case EndorsedState::ENDORSED_TRUE: {
       nexus->addAction(FluentIcons::icon(":/MO/gui/contextmenu/endorse.svg"),
@@ -1189,7 +1209,7 @@ void ModListContextMenu::addNexusMenu(ModInfo::Ptr mod)
     }
   }
 
-  if (Settings::instance().nexus().trackedIntegration()) {
+  if (mod->nexusId() > 0 && Settings::instance().nexus().trackedIntegration()) {
     switch (mod->trackedState()) {
     case TrackedState::TRACKED_FALSE: {
       nexus->addAction(FluentIcons::icon(":/MO/gui/contextmenu/tracking.svg"),
@@ -1209,10 +1229,21 @@ void ModListContextMenu::addNexusMenu(ModInfo::Ptr mod)
     }
   }
 
-  if (mod->getNexusCategory() > 0 || !mod->installationFile().isEmpty()) {
+  QModelIndexList remappable;
+  for (const auto& index : categoryTargets()) {
+    const auto info = ModInfo::getByIndex(index.data(ModList::IndexRole).toUInt());
+    const auto source = info->repository().trimmed();
+    if (!info->isSeparator() &&
+        (source.isEmpty() || source.compare("Nexus", Qt::CaseInsensitive) == 0) &&
+        (info->getNexusCategory() > 0 ||
+         (info->nexusId() > 0 && !info->installationFile().isEmpty()))) {
+      remappable.append(index);
+    }
+  }
+  if (!remappable.isEmpty()) {
     nexus->addAction(FluentIcons::icon(":/MO/gui/contextmenu/remap-category.svg"),
                      tr("Use the Nexus category"), [=]() {
-                       m_actions.remapCategory(m_selected);
+                       m_actions.remapCategory(remappable);
                      });
   }
 

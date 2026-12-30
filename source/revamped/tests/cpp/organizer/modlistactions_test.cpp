@@ -794,10 +794,15 @@ void testCategories()
   separator->m_nexusCategory = 5;
 
   {
-    // not confirmed
+    // Cancelling must not suppress the next warning about replacing categories.
     Script script;
     script.steps.push_back([](QWidget* w) {
       CHECK(w->objectName() == "assignCategoriesDialog");
+      auto* box = w->findChild<QCheckBox*>("hideAssignCategoriesWarning");
+      CHECK(box != nullptr);
+      if (box) {
+        box->setChecked(true);
+      }
       static_cast<QDialog*>(w)->reject();
     });
     r.actions->assignCategories();
@@ -926,6 +931,9 @@ void testDownloadCategories()
   change("repository", "Other");
   unchanged();
   change("repository", "Nexus");
+  b->m_repository = "Other";
+  unchanged();
+  b->m_repository = "Nexus";
   change("category", 0);
   unchanged();
   change("category", 17);
@@ -935,6 +943,28 @@ void testDownloadCategories()
   QSettings(r.core.downloadsPath() + "/.meta", QSettings::IniFormat)
       .setValue("category", 17);
   unchanged();
+
+  // The short name, display name and Nexus domain identify the same game.
+  // A different game with the same numeric mod ID must still be rejected.
+  b->m_installationFile = "subfolder/Casting Bar.zip";
+  change("gameName", "skyrimspecialedition");
+  b->m_game = "Skyrim";
+  unchanged();
+  b->m_game = "Skyrim Special Edition";
+  r.actions->remapCategory(r.rows({1}));
+  CHECK(b->m_nexusCategory == 17 && b->m_primary == 10);
+  CHECK(b->getCategories() == std::set<int>({10, 99}));
+  b->m_nexusCategory = 0;
+  b->m_game = "SkyrimSE";
+  b->setPrimaryCategory(99);
+  r.actions->remapCategory(r.rows({1}));
+  CHECK(b->m_nexusCategory == 17 && b->m_primary == 10);
+
+  // A cached category from a previous repository must not erase a local edit.
+  b->m_repository = "Other";
+  b->setPrimaryCategory(99);
+  r.actions->assignCategories();
+  CHECK(b->m_primary == 99 && b->getCategories() == std::set<int>({10, 99}));
 }
 
 void testCategoriesOfAll()

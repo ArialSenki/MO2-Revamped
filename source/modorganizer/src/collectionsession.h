@@ -455,8 +455,7 @@ private:
                            const QString& dir,
                            std::vector<std::pair<QString, QString>>* found) const;
   // the MO2 category for an entry, 0 for none; made when it doesn't exist
-  int categoryFor(const Entry& e) const;
-  QString categoryName(const Entry& e) const;
+  int categoryFor(const Entry& e, const QHash<QString, int>& nexusNames) const;
   // a separator for a category, made the way MO2 makes them
   QString categorySeparator(const QString& category);
   void applyPlugins();

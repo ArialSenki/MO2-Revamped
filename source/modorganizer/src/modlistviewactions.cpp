@@ -31,6 +31,7 @@
 #include <QWidget>
 
 #include "filesystemutilities.h"
+#include <iplugingame.h>
 #include <log.h>
 #include <report.h>
 
@@ -236,11 +237,34 @@ bool confirmBulkModToggle(QWidget* parent, const QString& windowTitle,
   return dialog.exec() == QDialog::Accepted;
 }
 
+// An installation and its download can name the same game differently. Only
+// accept aliases reported by the managed game itself: compatible source games
+// have their own Nexus identifiers.
+bool matchesDownloadGame(const QString& game, const QString& installed,
+                         const OrganizerCore& core)
+{
+  if (game.isEmpty() || game.compare(installed, Qt::CaseInsensitive) == 0) {
+    return true;
+  }
+  const auto* managed = core.managedGame();
+  if (!managed || installed.isEmpty()) {
+    return false;
+  }
+  const QStringList names{managed->gameShortName(), managed->gameName(),
+                          managed->gameNexusName()};
+  return names.contains(game, Qt::CaseInsensitive) &&
+         names.contains(installed, Qt::CaseInsensitive);
+}
+
 // Older installations sometimes kept the Nexus mod category only beside the
 // download. An external archive has an absolute installationFile, while a
 // download in the instance is relative to its downloads directory.
 int nexusCategoryFor(ModInfo& mod, const OrganizerCore& core)
 {
+  const auto source = mod.repository().trimmed();
+  if (!source.isEmpty() && source.compare("Nexus", Qt::CaseInsensitive) != 0) {
+    return 0;
+  }
   const int known = mod.getNexusCategory();
   if (known > 0) {
     return known;
@@ -276,14 +300,14 @@ int nexusCategoryFor(ModInfo& mod, const OrganizerCore& core)
   // have no identity fields. Never substitute fileCategory (main/optional).
   QSettings meta(sidecar.filePath(), QSettings::IniFormat);
   const auto game = meta.value("gameName").toString();
-  const auto repository = meta.value("repository", "Nexus").toString();
+  const auto repository = meta.value("repository").toString().trimmed();
   bool validID = false;
   const int id = meta.value("modID", 0).toInt(&validID);
   const int category = meta.value("category").toInt();
   if (meta.status() != QSettings::NoError || category <= 0 || !validID ||
       (id > 0 && id != mod.nexusId()) ||
-      (!game.isEmpty() && game.compare(mod.gameName(), Qt::CaseInsensitive) != 0) ||
-      repository.compare("Nexus", Qt::CaseInsensitive) != 0) {
+      !matchesDownloadGame(game, mod.gameName(), core) ||
+      (!repository.isEmpty() && repository.compare("Nexus", Qt::CaseInsensitive) != 0)) {
     return 0;
   }
 
@@ -651,12 +675,11 @@ void ModListViewActions::assignCategories() const
 {
   if (!GlobalSettings::hideAssignCategoriesQuestion()) {
     bool hideWarning = false;
-    const bool accepted = confirmCategoryAssignment(m_parent, &hideWarning);
+    if (!confirmCategoryAssignment(m_parent, &hideWarning)) {
+      return;
+    }
     if (hideWarning) {
       GlobalSettings::setHideAssignCategoriesQuestion(true);
-    }
-    if (!accepted) {
-      return;
     }
   }
   // MO2 Revamped: the mods it could not assign are counted and named at the end;

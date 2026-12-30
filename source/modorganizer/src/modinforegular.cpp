@@ -18,8 +18,6 @@
 #include <QFileInfo>
 #include <QSettings>
 
-#include <sstream>
-
 using namespace MOBase;
 using namespace MOShared;
 
@@ -134,6 +132,8 @@ bool ModInfoRegular::isEmpty() const
 
 void ModInfoRegular::readMeta()
 {
+  const QString previousGame = m_GameName;
+  const int previousID       = m_NexusID;
   QSettings metaFile(m_Path + "/meta.ini", QSettings::IniFormat);
   m_Comments           = metaFile.value("comments", "").toString();
   m_Notes              = metaFile.value("notes", "").toString();
@@ -227,7 +227,6 @@ void ModInfoRegular::readMeta()
   m_NexusLastModified = QDateTime::fromString(
       metaFile.value("nexusLastModified", QDateTime::currentDateTimeUtc()).toString(),
       Qt::ISODate);
-  m_NexusCategory = metaFile.value("nexusCategory", 0).toInt();
   m_Color         = metaFile.value("color", QColor()).value<QColor>();
   m_TrackedState  = metaFile.value("tracked", false).toBool()
                         ? TrackedState::TRACKED_TRUE
@@ -260,28 +259,9 @@ void ModInfoRegular::readMeta()
     }
   }
 
-  QString categoriesString = metaFile.value("category", "").toString();
+  readCategories(metaFile.value("category"));
 
-  QStringList categories = categoriesString.split(',', Qt::SkipEmptyParts);
-  for (QStringList::iterator iter = categories.begin(); iter != categories.end();
-       ++iter) {
-    bool ok        = false;
-    int categoryID = iter->toInt(&ok);
-    if (categoryID < 0) {
-      // ignore invalid id
-      continue;
-    }
-    if (ok && (categoryID != 0) &&
-        (CategoryFactory::instance().categoryExists(categoryID))) {
-      m_Categories.insert(categoryID);
-      // A deleted or invalid first ID must not leave the mod without a
-      // primary. Respect the order in meta.ini, not the sorted set.
-      if (m_PrimaryCategory == -1) {
-        m_PrimaryCategory = categoryID;
-      }
-    }
-  }
-
+  m_InstalledFileIDs.clear();
   int numFiles = metaFile.beginReadArray("installedFiles");
   for (int i = 0; i < numFiles; ++i) {
     metaFile.setArrayIndex(i);
@@ -346,6 +326,33 @@ void ModInfoRegular::readMeta()
     }
     m_MetaInfoChanged = true;
   }
+  if (m_Index >= 0) {
+    updateNexusIndex(previousGame, previousID);
+  }
+}
+
+void ModInfoRegular::readCategories(const QVariant& saved)
+{
+  m_CategoriesLoaded = CategoryFactory::instance().categoriesReadable();
+  m_CategoriesChanged = false;
+  m_Categories.clear();
+  m_PrimaryCategory = -1;
+  // QSettings returns an unquoted, comma-separated INI value as a
+  // QStringList. MO2's own quoted value is a single string.
+  const auto categories = saved.metaType().id() == QMetaType::QStringList
+                              ? saved.toStringList()
+                              : saved.toString().split(',', Qt::SkipEmptyParts);
+  for (const auto& text : categories) {
+    bool ok              = false;
+    const int categoryID = text.toInt(&ok);
+    if (ok && categoryID > 0 && CategoryFactory::instance().categoryExists(categoryID)) {
+      m_Categories.insert(categoryID);
+      // Respect the first surviving ID, not the smallest one in the set.
+      if (m_PrimaryCategory == -1) {
+        m_PrimaryCategory = categoryID;
+      }
+    }
+  }
 }
 
 void ModInfoRegular::saveMeta()
@@ -354,10 +361,16 @@ void ModInfoRegular::saveMeta()
   if (m_MetaInfoChanged && QFile::exists(absolutePath())) {
     QSettings metaFile(absolutePath().append("/meta.ini"), QSettings::IniFormat);
     if (metaFile.status() == QSettings::NoError) {
-      std::set<int> temp = m_Categories;
-      temp.erase(m_PrimaryCategory);
-      metaFile.setValue("category", QString("%1").arg(m_PrimaryCategory) + "," +
-                                        SetJoin(temp, ","));
+      // Saving a note or a Nexus reply must not convert an unmapped install
+      // ("0") into a manual clear ("-1,") or persist a fallback catalog.
+      const bool writeCategories =
+          m_CategoriesChanged && CategoryFactory::instance().categoriesReadable();
+      if (writeCategories) {
+        std::set<int> temp = m_Categories;
+        temp.erase(m_PrimaryCategory);
+        metaFile.setValue("category", QString("%1").arg(m_PrimaryCategory) + "," +
+                                          SetJoin(temp, ","));
+      }
       metaFile.setValue("newestVersion", m_NewestVersion.canonicalString());
       metaFile.setValue("ignoredVersion", m_IgnoredVersion.canonicalString());
       metaFile.setValue("version", m_Version.canonicalString());
@@ -414,7 +427,10 @@ void ModInfoRegular::saveMeta()
       metaFile.sync();  // sync needs to be called to ensure the file is created
 
       if (metaFile.status() == QSettings::NoError) {
-        m_MetaInfoChanged = false;
+        if (writeCategories) {
+          m_CategoriesChanged = false;
+        }
+        m_MetaInfoChanged = m_CategoriesChanged;
       } else {
         log::error("failed to write {}/meta.ini: error {}", absolutePath(),
                    metaFile.status());
@@ -461,7 +477,7 @@ void ModInfoRegular::nxmDescriptionAvailable(QString, int modID, QVariant userDa
   // changed is about another mod (the question carries the game as the mod names it;
   // the answer names it as Nexus does)
   const QString askedFor = userData.toString();
-  if (modID != m_NexusID ||
+  if (!usesNexusRepository() || modID != m_NexusID ||
       (!askedFor.isEmpty() && askedFor.compare(m_GameName, Qt::CaseInsensitive) != 0)) {
     log::debug("description for {} {} left out: the mod is now {} {}", askedFor, modID,
                m_GameName, m_NexusID);
@@ -548,7 +564,7 @@ bool ModInfoRegular::updateNXMInfo()
 
 bool ModInfoRegular::needsDescriptionUpdate() const
 {
-  if (m_NexusID > 0) {
+  if (m_NexusID > 0 && usesNexusRepository()) {
     QDateTime time   = QDateTime::currentDateTimeUtc();
     QDateTime target = m_LastNexusQuery.addDays(1);
 
@@ -562,17 +578,25 @@ bool ModInfoRegular::needsDescriptionUpdate() const
 
 void ModInfoRegular::setCategory(int categoryID, bool active)
 {
-  m_MetaInfoChanged = true;
-
+  if (!CategoryFactory::instance().categoriesReadable()) {
+    return;
+  }
+  if (!m_CategoriesLoaded) {
+    // The catalog became readable again since this mod was opened.
+    QSettings metaFile(m_Path + "/meta.ini", QSettings::IniFormat);
+    readCategories(metaFile.value("category"));
+  }
   if (active) {
-    m_Categories.insert(categoryID);
+    if (categoryID <= 0 || !CategoryFactory::instance().categoryExists(categoryID) ||
+        !m_Categories.insert(categoryID).second) {
+      return;
+    }
     if (m_PrimaryCategory == -1) {
       m_PrimaryCategory = categoryID;
     }
   } else {
-    std::set<int>::iterator iter = m_Categories.find(categoryID);
-    if (iter != m_Categories.end()) {
-      m_Categories.erase(iter);
+    if (m_Categories.erase(categoryID) == 0) {
+      return;
     }
     if (categoryID == m_PrimaryCategory) {
       if (m_Categories.size() == 0) {
@@ -581,6 +605,23 @@ void ModInfoRegular::setCategory(int categoryID, bool active)
         m_PrimaryCategory = *(m_Categories.begin());
       }
     }
+  }
+  m_CategoriesChanged = true;
+  m_MetaInfoChanged   = true;
+}
+
+void ModInfoRegular::setPrimaryCategory(int categoryID)
+{
+  if (!CategoryFactory::instance().categoriesReadable()) {
+    return;
+  }
+  // Saving writes the primary as the first member. Keep the same set in
+  // memory, even when a caller selects the primary before assigning it.
+  setCategory(categoryID, true);
+  if (m_Categories.contains(categoryID) && m_PrimaryCategory != categoryID) {
+    m_PrimaryCategory   = categoryID;
+    m_CategoriesChanged = true;
+    m_MetaInfoChanged   = true;
   }
 }
 
@@ -653,15 +694,20 @@ void ModInfoRegular::setNotes(const QString& notes)
 
 void ModInfoRegular::setGameName(const QString& gameName)
 {
+  const QString previousGame = m_GameName;
   if (m_GameName.compare(gameName, Qt::CaseInsensitive) != 0) {
-    m_NexusCategory = 0;
+    m_NexusCategory   = 0;
+    m_LastNexusQuery  = QDateTime();
+    m_LastNexusUpdate = QDateTime();
   }
   m_GameName        = gameName;
   m_MetaInfoChanged = true;
+  updateNexusIndex(previousGame, m_NexusID);
 }
 
 void ModInfoRegular::setNexusID(int modID)
 {
+  const int previousID = m_NexusID;
   // what the old page said doesn't describe the new one
   if (modID != m_NexusID) {
     for (auto file = m_InstalledFileIDs.begin(); file != m_InstalledFileIDs.end();) {
@@ -680,6 +726,7 @@ void ModInfoRegular::setNexusID(int modID)
 
   m_NexusID         = modID;
   m_MetaInfoChanged = true;
+  updateNexusIndex(m_GameName, previousID);
 }
 
 void ModInfoRegular::setVersion(const VersionInfo& version)
@@ -817,7 +864,7 @@ bool ModInfoRegular::canBeUpdated() const
   QDateTime now    = QDateTime::currentDateTimeUtc();
   QDateTime target = getExpires();
   if (now >= target)
-    return m_NexusID > 0;
+    return m_NexusID > 0 && usesNexusRepository();
   return false;
 }
 
@@ -886,26 +933,16 @@ QString ModInfoRegular::getDescription() const
               "...) directory")
         .arg(name());
   } else {
-    const std::set<int>& categories = getCategories();
-    if (categories.empty()) {
+    const auto names = categories();
+    if (names.isEmpty()) {
       return {};
     }
-    std::wostringstream categoryString;
-    categoryString << ToWString(tr("Categories: <br>"));
-    CategoryFactory& categoryFactory = CategoryFactory::instance();
-    for (std::set<int>::const_iterator catIter = categories.begin();
-         catIter != categories.end(); ++catIter) {
-      if (catIter != categories.begin()) {
-        categoryString << " , ";
-      }
-      // MO2 Revamped: <i> was closed with </font>
-      categoryString << "<span style=\"white-space: nowrap;\"><i>"
-                     << ToWString(categoryFactory.getCategoryName(
-                            categoryFactory.getCategoryIndex(*catIter)))
-                     << "</i></span>";
+    QStringList items;
+    for (const auto& name : names) {
+      items.append(QStringLiteral("<span style=\"white-space: nowrap;\"><i>%1</i></span>")
+                       .arg(name.toHtmlEscaped()));
     }
-
-    return ToQString(categoryString.str());
+    return tr("Categories: <br>") + items.join(QStringLiteral(" , "));
   }
 }
 

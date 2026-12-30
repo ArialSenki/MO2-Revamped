@@ -704,6 +704,8 @@ void nexusUpdatedFiles()
   installed("Chain", 35, "chain1.7z");
   installed("Dead end", 36, "dead1.7z");
   installed("Archived", 37, "arch.7z");
+  nexusMod(w, "Other source", "Fallout4", 32,
+           "repository=Other\nversion=1.0\ninstallationFile=opt.7z\n");
   readMods(w);
   MainWindow& win = w.open();
   const auto info = [](int id) { return QString("nexus mod info Fallout4 %1").arg(id); };
@@ -743,6 +745,9 @@ void nexusUpdatedFiles()
   modInfoAnswer(win, "fallout4", 32, {{"category_id", 42}, {"version", "9.0"}}, metadata);
   CHECK(mod("Optional")->getNexusCategory() == 42);
   CHECK(version("Optional") == VersionInfo("1.1").canonicalString());
+  CHECK(mod("Other source")->getNexusCategory() <= 0);
+  CHECK(version("Other source") != VersionInfo("1.1").canonicalString());
+  CHECK(status("Other source") != Nexus::OPTIONAL_FILE);
   mw::calls.clear();
   updatesAnswer(win, "fallout4", 32, {file("opt.7z", 3, Nexus::OPTIONAL_FILE, "1.1")},
                 {}, manual);
@@ -798,6 +803,7 @@ void nexusModInfo()
   nexusMod(w, "Optional", "Fallout4", 40, "version=1.0\nnexusFileStatus=3\n");
   nexusMod(w, "Misc", "Fallout4", 40, "version=1.0\nnexusFileStatus=5\n");
   nexusMod(w, "Never", "Fallout4", 40, "version=1.0\n");
+  nexusMod(w, "Elsewhere", "Fallout4", 40, "version=1.0\nrepository=Other\n");
   readMods(w);
   mod("Never")->setNeverEndorse();
   MainWindow& win = w.open();
@@ -831,6 +837,15 @@ void nexusModInfo()
   CHECK(mod("Never")->endorsedState() == EndorsedState::ENDORSED_NEVER);
   CHECK(mw::count("modlist change") == 4);
   CHECK(mw::called("modlist invalidate"));
+  CHECK(mod("Elsewhere")->getNexusCategory() <= 0);
+  CHECK(mod("Elsewhere")->getNexusDescription() != "About it");
+  // Returned IDs and category numbers must belong to this response.
+  modInfoAnswer(win, "fallout4", 40, {{"mod_id", 41}, {"category_id", 42}});
+  CHECK(mod("Main")->getNexusCategory() == 7);
+  modInfoAnswer(win, "fallout4", 40, {{"category_id", 42.8}});
+  CHECK(mod("Main")->getNexusCategory() == 7);
+  modInfoAnswer(win, "fallout4", 40, {{"category_id", true}});
+  CHECK(mod("Main")->getNexusCategory() == 7);
   answer("", "Undecided");
   CHECK(mod("Main")->endorsedState() == EndorsedState::ENDORSED_FALSE);
   CHECK(!mw::called("modlist invalidate"));
@@ -910,12 +925,18 @@ void nexusCategoryImport()
   auto& nexus        = NexusInterface::instance();
   auto& factory      = CategoryFactory::instance();
   const QString data = qApp->property("dataPath").toString();
-  kit::write(data + "/categories.dat", "5|Mine||0\n");
+  kit::write(data + "/categories.dat", "5|Mine|0\n17|UI|0\n29|Nested|5\n");
+  kit::write(data + "/nexuscatmap.dat", "29|Manual|77\n5|Earlier|78\n");
   factory.loadCategories();
+  nexusMod(w, "Existing", "SkyrimSE", 64532, "category=\"29,5,\"\n");
+  readMods(w);
   MainWindow& win = w.open();
+  CHECK(mod("Existing")->primaryCategory() == 29);
   const QVariantList answer = {category("Skyrim Special Edition", 1),
                                category("Root", 0), category("Armour", 54),
-                               category("Weapons", 55)};
+                               category("Weapons", 55), category(" Weapons ", 55),
+                               category("User Interface", 42), category("Custom", 77),
+                               category("Different", 811), category("Conflict", 811)};
   const auto names = [&] {
     QStringList list;
     for (unsigned int i = 0; i < factory.numCategories(); ++i) {
@@ -925,6 +946,7 @@ void nexusCategoryImport()
     return list;
   };
   const QStringList mine = names();
+  QSignalSpy saved(&factory, &CategoryFactory::categoriesSaved);
   // nothing was asked: an answer is someone else's
   gameInfoAnswer(win, "skyrimspecialedition", answer, -1);
   CHECK(names() == mine);
@@ -932,12 +954,39 @@ void nexusCategoryImport()
   const int request = nexus.nextRequest - 1;
   gameInfoAnswer(win, "skyrimspecialedition", answer, request + 100);
   CHECK(names() == mine);
+  CHECK(saved.count() == 0);
   gameInfoAnswer(win, "skyrimspecialedition", answer, request);
-  CHECK(names() == QStringList({"Armour", "None", "Weapons"}));
-  CHECK(factory.resolveNexusID(54) == factory.getCategoryID("Armour"));
+  const QStringList imported{"Armour", "Mine", "Nested", "None", "UI", "Weapons"};
+  CHECK(saved.count() == 1);
+  CHECK(names() == imported);
+  const auto linked = [&](int id) {
+    return factory.getCategoryID(factory.resolveNexusID(id));
+  };
+  CHECK(linked(54) == factory.getCategoryID("Armour"));
+  CHECK(linked(55) == factory.getCategoryID("Weapons"));
+  CHECK(linked(42) == 17);
+  CHECK(linked(77) == 29);
+  CHECK(linked(78) == 5);
+  CHECK(factory.resolveNexusID(811) == 0);
+  CHECK(factory.isDescendantOf(29, 5));
+  CHECK(mod("Existing")->getCategories() == std::set<int>({5, 29}));
+  CHECK(mod("Existing")->primaryCategory() == 29);
   // answered once
   gameInfoAnswer(win, "skyrimspecialedition", {category("Later", 60)}, request);
-  CHECK(names() == QStringList({"Armour", "None", "Weapons"}));
+  CHECK(saved.count() == 1);
+  factory.loadCategories();
+  CHECK(names() == imported);
+  CHECK(linked(42) == 17 && linked(77) == 29 && linked(78) == 5);
+  // A late reply to a failed request cannot change the instance.
+  importFromNexus(win);
+  const int failed = nexus.nextRequest - 1;
+  failure(win, failed, 429, "Too Many Requests", "skyrimspecialedition");
+  gameInfoAnswer(win, "skyrimspecialedition", {category("Later", 60)}, failed);
+  CHECK(names() == imported && saved.count() == 1);
+  // Neither can a reply for a different game.
+  importFromNexus(win);
+  gameInfoAnswer(win, "fallout4", {category("Other", 60)}, nexus.nextRequest - 1);
+  CHECK(names() == imported && saved.count() == 1);
   QFile::remove(data + "/categories.dat");
   QFile::remove(data + "/nexuscatmap.dat");
   factory.loadCategories();
@@ -1161,6 +1210,7 @@ void removedFromNexus()
   w.game.m_nexus     = "fallout4";
   nexusMod(w, "Removed", "Fallout4", 70, "lastNexusUpdate=" + daysAgo(10) + "\n");
   nexusMod(w, "Hidden", "Fallout4", 71);
+  nexusMod(w, "Other", "Fallout4", 71, "repository=Other\n");
   readMods(w);
   MainWindow& win   = w.open();
   const auto recent = [](const QDateTime& when) {
@@ -1179,6 +1229,8 @@ void removedFromNexus()
     CHECK(recent(mod(name)->getLastNexusUpdate()));
     CHECK(recent(mod(name)->getLastNexusQuery()));
   }
+  CHECK(!recent(mod("Other")->getLastNexusUpdate()));
+  CHECK(!recent(mod("Other")->getLastNexusQuery()));
   // refused for a file (a download link), or about no mod at all: shown
   MessageDialog::shown.clear();
   failure(win, 800, 403, "Forbidden", "fallout4", 70, 5);
@@ -1199,7 +1251,11 @@ void emptyCategoryImport()
   factory.loadCategories();
   MainWindow& win = w.open();
   for (const QVariantList& answer :
-       {QVariantList{}, QVariantList{category("Skyrim Special Edition", 1)}}) {
+       {QVariantList{}, QVariantList{category("Skyrim Special Edition", 1)},
+        QVariantList{category("A", 42), category("B", 42)},
+        QVariantList{QVariantMap{{"name", true}, {"category_id", 54}},
+                     QVariantMap{{"name", "Broken"}, {"category_id", 17.8}},
+                     QVariantMap{{"name", "Invalid"}, {"category_id", true}}}}) {
     importFromNexus(win);
     MessageDialog::shown.clear();
     gameInfoAnswer(win, "skyrimspecialedition", answer, nexus.nextRequest - 1);

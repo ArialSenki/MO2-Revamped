@@ -93,8 +93,7 @@ public:
    *
    * @param categoryID id of the category to set
    * @param active determines wheter the category is assigned or unassigned
-   * @note this function does not test whether categoryID actually identifies a valid
-   *category
+   * @note A missing category can be removed but cannot be newly assigned.
    **/
   void setCategory(int categoryID, bool active) override;
 
@@ -179,11 +178,7 @@ public:
    * @brief sets the new primary category of the mod
    * @param categoryID the category to set
    */
-  virtual void setPrimaryCategory(int categoryID) override
-  {
-    m_PrimaryCategory = categoryID;
-    m_MetaInfoChanged = true;
-  }
+  void setPrimaryCategory(int categoryID) override;
 
   /**
    * @brief sets the download repository
@@ -447,6 +442,7 @@ public:  // Plugin operations:
 
 private:
   void setEndorsedState(MOBase::EndorsedState endorsedState);
+  void readCategories(const QVariant& saved);
 private slots:
 
   void nxmDescriptionAvailable(QString, int modID, QVariant userData,
@@ -477,6 +473,8 @@ private:
   QString m_Repository;
   QString m_CustomURL;
   bool m_HasCustomURL;
+  bool m_CategoriesLoaded = false;
+  bool m_CategoriesChanged = false;
 
   // Game name for the mod, can be different from the actual game running in MO2
   // e.g., for Skyrim / Skyrim SE.
@@ -492,7 +490,7 @@ private:
 
   QColor m_Color;
 
-  int m_NexusID;
+  int m_NexusID = -1;
   std::set<std::pair<int, int>> m_InstalledFileIDs;
 
   // List of plugin settings:
