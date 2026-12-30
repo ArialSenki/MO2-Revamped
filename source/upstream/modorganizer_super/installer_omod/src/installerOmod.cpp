@@ -7,6 +7,7 @@
 #include <log.h>
 
 #include "OMODFrameworkWrapper.h"
+#include "shaderpackage.h"
 
 InstallerOMOD::InstallerOMOD() : mMoInfo(nullptr), mOmodFrameworkWrapper(nullptr)
 {
@@ -135,30 +136,13 @@ void InstallerOMOD::buildSDPs()
     if (packagePath.isEmpty())
       continue;
 
-    QMap<QByteArray, QByteArray> shaders;
+    OMOD::ShaderPackage shaders;
     {
       QFile packageFile(packagePath);
-      packageFile.open(QIODevice::ReadOnly);
-      QDataStream basePackageStream(&packageFile);
-      basePackageStream.setByteOrder(QDataStream::LittleEndian);
-      quint32 magic;
-      basePackageStream >> magic;
-      if (magic != 100)
+      if (!packageFile.open(QIODevice::ReadOnly) || !shaders.read(packageFile))
       {
-        MOBase::log::debug("SDP magic number mismatch in {}, got {}, but expected 100", packagePath, magic);
+        MOBase::log::warn("Skipping unreadable, invalid or oversized shader package {}", packagePath);
         continue;
-      }
-      quint32 shaderCount, totalSize;
-      basePackageStream >> shaderCount >> totalSize;
-      for (quint32 i = 0; i < shaderCount && !basePackageStream.atEnd(); ++i)
-      {
-        QByteArray shaderName(256, '\0');
-        basePackageStream.readRawData(shaderName.data(), 256);
-        quint32 shaderSize;
-        basePackageStream >> shaderSize;
-        QByteArray shaderBytecode(shaderSize, '\0');
-        basePackageStream.readRawData(shaderBytecode.data(), shaderSize);
-        shaders[shaderName] = shaderBytecode;
       }
     }
 
@@ -168,28 +152,20 @@ void InstallerOMOD::buildSDPs()
       QFileInfo info(shaderFile);
       QByteArray shaderName = (info.baseName().toUpper() + "." + info.suffix().toLower()).toLatin1();
       QFile file(shaderFile);
-      file.open(QIODevice::ReadOnly);
-      shaderName = shaderName.leftJustified(256, '\0', true);
-      shaders[shaderName] = file.readAll();
-      MOBase::log::debug("Replacement for {} was {} bytes long", shaderFile, shaders[shaderName].size());
+      shaderName = shaderName.leftJustified(OMOD::ShaderPackage::NameBytes, '\0', true);
+      if (!file.open(QIODevice::ReadOnly) || !shaders.replace(shaderName, file))
+      {
+        MOBase::log::warn("Skipping unreadable or oversized shader replacement {}", shaderFile);
+        continue;
+      }
+      MOBase::log::debug("Replacement for {} was {} bytes long", shaderFile, file.size());
     }
 
     std::unique_ptr<QTemporaryFile> outputFile = std::make_unique<QTemporaryFile>();
-    outputFile->open();
-    QDataStream packageStream(outputFile.get());
-    packageStream.setByteOrder(QDataStream::LittleEndian);
-    packageStream << quint32(100) << quint32(shaders.count());
-
-    quint32 totalSize = 0;
-    for (const auto& shader : shaders)
-      totalSize += 256 + 4 + shader.size();
-    packageStream << totalSize;
-
-    for (auto itr = shaders.cbegin(); itr != shaders.cend(); ++itr)
+    if (!outputFile->open() || !shaders.write(*outputFile) || !outputFile->flush())
     {
-      packageStream.writeRawData(itr.key().constData(), 256);
-      packageStream << quint32(itr.value().size());
-      packageStream.writeRawData(itr.value().constData(), itr.value().size());
+      MOBase::log::warn("Could not write temporary shader package for {}", packagePath);
+      continue;
     }
 
     outputFile->close();

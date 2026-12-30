@@ -21,6 +21,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
 #include "archive.h"
 #include <Unknwn.h>
 
+#include "archiveitembudget.h"
 #include "extractcallback.h"
 #include "inputstream.h"
 #include "library.h"
@@ -43,7 +44,7 @@ class FileDataImpl : public FileData
   friend class Archive;
 
 public:
-  FileDataImpl(std::wstring const& fileName, UInt64 size, UInt64 crc, bool isDirectory)
+  FileDataImpl(std::wstring_view fileName, UInt64 size, UInt64 crc, bool isDirectory)
       : m_FileName(fileName), m_Size(size), m_CRC(crc), m_IsDirectory(isDirectory)
   {}
 
@@ -106,8 +107,7 @@ public:
   virtual void cancel() override;
 
 private:
-  void clearFileList();
-  void resetFileList();
+  Error readFileList();
 
   HRESULT loadFormats();
 
@@ -146,6 +146,9 @@ private:
   LogCallback m_LogCallback;
   PasswordCallback m_PasswordCallback;
 
+  // FileData has no virtual destructor. Keep ownership of the concrete entries
+  // here and publish the non-owning interface only after the vector stops growing.
+  std::vector<FileDataImpl> m_Entries;
   std::vector<FileData*> m_FileList;
 
   std::wstring m_Password;
@@ -322,6 +325,7 @@ ArchiveImpl::~ArchiveImpl()
 bool ArchiveImpl::open(std::wstring const& archiveName,
                        PasswordCallback passwordCallback)
 {
+  close();
   m_ArchiveName = archiveName;  // Just for debugging, not actually used...
 
   Formats formatList = m_Formats;
@@ -526,9 +530,17 @@ bool ArchiveImpl::open(std::wstring const& archiveName,
       }
     }*/
 
-  m_LastError = Error::ERROR_NONE;
-
-  resetFileList();
+  try {
+    m_LastError = readFileList();
+  } catch (const std::bad_alloc&) {
+    m_LastError = Error::ERROR_OUT_OF_MEMORY;
+  } catch (const std::runtime_error&) {
+    m_LastError = Error::ERROR_LIBRARY_ERROR;
+  }
+  if (m_LastError != Error::ERROR_NONE) {
+    close();
+    return false;
+  }
   return true;
 }
 
@@ -537,32 +549,47 @@ void ArchiveImpl::close()
   if (m_ArchivePtr != nullptr) {
     m_ArchivePtr->Close();
   }
-  clearFileList();
+  m_FileList.clear();
+  std::vector<FileDataImpl>().swap(m_Entries);
   m_ArchivePtr.Release();
   m_PasswordCallback = {};
 }
 
-void ArchiveImpl::clearFileList()
-{
-  for (std::vector<FileData*>::iterator iter = m_FileList.begin();
-       iter != m_FileList.end(); ++iter) {
-    delete *iter;
-  }
-  m_FileList.clear();
-}
-
-void ArchiveImpl::resetFileList()
+Archive::Error ArchiveImpl::readFileList()
 {
   UInt32 numItems = 0;
-  clearFileList();
-
-  m_ArchivePtr->GetNumberOfItems(&numItems);
-
-  for (UInt32 i = 0; i < numItems; ++i) {
-    m_FileList.push_back(new FileDataImpl(
-        readProperty<std::wstring>(i, kpidPath), readProperty<UInt64>(i, kpidSize),
-        readProperty<UInt64>(i, kpidCRC), readProperty<bool>(i, kpidIsDir)));
+  if (m_ArchivePtr->GetNumberOfItems(&numItems) != S_OK) {
+    return Error::ERROR_LIBRARY_ERROR;
   }
+  // A metadata budget refusal is a resource limit, not a format failure.
+  // Do not invite a second extraction attempt via a different archive handler.
+  if (!ArchiveItemBudget::acceptsCount(numItems)) {
+    m_LogCallback(LogLevel::Error, L"Archive entry count exceeds the metadata limit.");
+    return Error::ERROR_OUT_OF_MEMORY;
+  }
+
+  ArchiveItemBudget budget;
+  for (UInt32 i = 0; i < numItems; ++i) {
+    PropertyVariant path;
+    if (m_ArchivePtr->GetProperty(i, kpidPath, &path) != S_OK ||
+        path.vt != VT_BSTR || !path.bstrVal) {
+      return Error::ERROR_ARCHIVE_INVALID;
+    }
+    const std::wstring_view name(path.bstrVal, ::SysStringLen(path.bstrVal));
+    const bool directory = readProperty<bool>(i, kpidIsDir);
+    if (!budget.admit(name, directory)) {
+      m_LogCallback(LogLevel::Error, L"Invalid archive path or metadata limit exceeded.");
+      return Error::ERROR_OUT_OF_MEMORY;
+    }
+    m_Entries.emplace_back(name, readProperty<UInt64>(i, kpidSize),
+                           readProperty<UInt64>(i, kpidCRC), directory);
+  }
+
+  m_FileList.reserve(m_Entries.size());
+  for (auto& entry : m_Entries) {
+    m_FileList.push_back(&entry);
+  }
+  return Error::ERROR_NONE;
 }
 
 bool ArchiveImpl::extract(std::wstring const& outputDirectory,
@@ -584,7 +611,7 @@ bool ArchiveImpl::extract(std::wstring const& outputDirectory,
 
   CComPtr<CArchiveExtractCallback> callback = new CArchiveExtractCallback(
       progressCallback, fileChangeCallback, errorCallback, m_PasswordCallback,
-      m_LogCallback, m_ArchivePtr, outputDirectory, &m_FileList[0], m_FileList.size(),
+      m_LogCallback, m_ArchivePtr, outputDirectory, m_FileList.data(), m_FileList.size(),
       totalSize, &m_Password);
   {
     std::lock_guard lock(m_CancelMutex);
