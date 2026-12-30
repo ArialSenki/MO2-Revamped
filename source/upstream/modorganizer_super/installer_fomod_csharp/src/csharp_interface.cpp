@@ -116,11 +116,15 @@ namespace CSharp {
     using namespace System::IO;
     using namespace System::Text::RegularExpressions;
 
-    // Note: Using C# stuff here to mimicate NMM since there are some encoding issues, and
-    // some regex do not work in C++:
-    array<Byte>^ scriptBytes = File::ReadAllBytes(from_string(scriptPath.toStdWString()));
+    array<Byte>^ scriptBytes;
+    try {
+      scriptBytes = readInput(scriptPath, FomodLimits::scriptBytes);
+    } catch (IOException^ ex) {
+      log::error("C# installer: {}", to_string(ex->Message));
+      return IPluginInstaller::EInstallResult::RESULT_FAILED;
+    }
 
-    // Read the script (using C# to "auto-detect" encoding in a C# way):
+    // Keep .NET's BOM detection on the bounded, in-memory snapshot.
     String^ script;
     {
       auto memoryStream = gcnew MemoryStream(scriptBytes);

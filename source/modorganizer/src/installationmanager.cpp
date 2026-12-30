@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "../../revamped/safeinput.h"
+#include "../../upstream/modorganizer_super/installer_fomod_csharp/src/fomodlimits.h"
 #include <tuple>
 
 #include "installationmanager.h"
@@ -516,7 +517,25 @@ QStringList InstallationManager::extractFiles(
     if (path.isEmpty() || !Revamped::archivePath(path)) return {};
     result.append(QDir(root).filePath(path));
   }
+  // The archive normally clears its output paths during extraction. A rejected
+  // preview never reaches that point. Do not carry its selection into a later
+  // request or into the final installation.
+  const auto clearSelection = qScopeGuard([this] {
+    for (auto* entry : m_ArchiveHandler->getFileList()) {
+      if (!entry->getOutputFilePaths().empty())
+        entry->clearOutputFilePaths();
+    }
+  });
   ArchiveFileTree::mapToArchive(*m_ArchiveHandler, files, m_LoggerRoot);
+  // Apply the wizard limits to the actual selected outputs. Normal mod assets
+  // installed by the full extraction pass retain their own storage budget.
+  FomodLimits::Batch inputs;
+  for (const auto* entry : m_ArchiveHandler->getFileList()) {
+    for (const auto& output : entry->getOutputFilePaths()) {
+      if (!inputs.admit(QString::fromStdWString(output), entry->getSize()))
+        throw MyException(tr("The installer metadata or preview exceeds the allowed size."));
+    }
+  }
   if (!extractFiles(root, tr("Extracting files"), false, silent)) return {};
 
   return result;

@@ -19,13 +19,13 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "fomodscreenshotdialog.h"
 
+#include "fomodimages.h"
 #include "scalelabel.h"
 
 #include <QFont>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QImageReader>
-#include <utility.h>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
@@ -88,13 +88,12 @@ QPushButton* glyphButton(char16_t glyph, const QString& name, QWidget* parent)
 QIcon thumbnail(const QString& path)
 {
   QImageReader reader(path);
-  // MO2 Revamped: as its extension says, never SVG (see restrictImageReader)
-  MOBase::restrictImageReader(reader);
-  reader.setAutoTransform(true);
-  const QSize size = reader.size();
-  if (size.isValid()) {
-    reader.setScaledSize(size.scaled(200, 150, Qt::KeepAspectRatio));
+  const QSize size = FomodImages::prepareReader(reader);
+  if (size.isEmpty()) {
+    return {};
   }
+  reader.setAutoTransform(true);
+  reader.setScaledSize(size.scaled(200, 150, Qt::KeepAspectRatio));
   return QIcon(QPixmap::fromImage(reader.read()));
 }
 

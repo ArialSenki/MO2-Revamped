@@ -1,7 +1,7 @@
 #include "scalelabel.h"
+#include "fomodimages.h"
 #include <QFileInfo>
 #include <QImageReader>
-#include <utility.h>
 #include <QResizeEvent>
 
 static bool isResourceMovie(const QString& path)
@@ -43,7 +43,11 @@ void ScaleLabel::setScalableResource(const QString& path)
 
 void ScaleLabel::setScalableMovie(const QString& path)
 {
-  QMovie* m = new QMovie(path);
+  QImageReader reader(path);
+  if (FomodImages::prepareReader(reader).isEmpty()) {
+    return;
+  }
+  QMovie* m = new QMovie(path, reader.format());
   if (!m->isValid()) {
     qWarning(">%s< is an invalid movie. Reason: %s", qUtf8Printable(path),
              m->lastErrorString().toStdString().c_str());
@@ -76,11 +80,12 @@ void ScaleLabel::setScalableImage(const QString& path)
     image = *cached;
   } else {
     QImageReader reader(path);
-    // MO2 Revamped: as its extension says, never SVG (see restrictImageReader)
-    MOBase::restrictImageReader(reader);
+    const QSize size = FomodImages::prepareReader(reader);
+    if (size.isEmpty()) {
+      return;
+    }
     reader.setAutoTransform(true);
-    const QSize size = reader.size();
-    if (size.isValid() && qMax(size.width(), size.height()) > 2048) {
+    if (qMax(size.width(), size.height()) > 2048) {
       reader.setScaledSize(size.scaled(2048, 2048, Qt::KeepAspectRatio));
     }
     image = reader.read();

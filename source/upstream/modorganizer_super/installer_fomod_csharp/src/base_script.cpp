@@ -23,8 +23,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <filesystem>
 #include <map>
 
+#include <QBuffer>
 #include <QButtonGroup>
 #include <QCoreApplication>
+#include <QImageReader>
 #include <QListWidget>
 #include <QMetaObject>
 #include <QMouseEvent>
@@ -50,6 +52,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "iinstallationmanager.h"
 #include "log.h"
 #include "scriptextender.h"
+#include "utility.h"
 
 #include "psettings.h"
 #include "installer_fomod_postdialog.h"
@@ -320,7 +323,14 @@ namespace CSharp {
       qPath = it->second;
     }
     else {
-      qPath = g.InstallManager->extractFile(entry, true);
+      try {
+        qPath = g.InstallManager->extractFile(entry, true);
+      } catch (const std::exception& e) {
+        // A rejected wizard input must not propagate a native exception
+        // through a managed script callback.
+        log::warn("Could not extract FOMOD input {}: {}", entry->name(), e.what());
+        return {};
+      }
 
       if (qPath.isEmpty()) {
         return QString();
@@ -344,8 +354,7 @@ namespace CSharp {
       return gcnew array<Byte>(0);
     }
 
-    String^ path = from_string(qPath.toStdWString());
-    return File::ReadAllBytes(path);
+    return readInput(qPath, FomodLimits::limitFor(entry->name()));
   }
 
   QStringList getDataFiles(QString folder, QString pattern, bool allFolders) {
@@ -451,7 +460,7 @@ namespace CSharp {
     }
 
     // Read the first file (should be only one):
-    return File::ReadAllBytes(datapath);
+    return readInput(to_qstring(datapath), FomodLimits::limitFor(to_qstring(p_strPath)));
   }
 
   bool BaseScriptImpl::GenerateDataFile(String^ p_strPath, array<Byte>^ p_bteData) {
@@ -584,6 +593,19 @@ namespace CSharp {
   }
 
 
+  static QPixmap readPreview(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    auto data = FomodLimits::readBounded(file, FomodLimits::imageBytes);
+    if (!data) return {};
+    QBuffer buffer(&*data);
+    if (!buffer.open(QIODevice::ReadOnly)) return {};
+    QImageReader reader(&buffer);
+    if (!MOBase::restrictImageReader(reader, true) ||
+        !FomodLimits::validImageSize(reader.size())) return {};
+    return QPixmap::fromImage(reader.read());
+  }
+
   array<int>^ BaseScriptImpl::Select(array<SelectOption^>^ p_sopOptions, String^ p_strTitle, bool p_booSelectMany) {
     using namespace System::Collections::Generic;
 
@@ -625,7 +647,7 @@ namespace CSharp {
         if (auto entry = g.SourceTree->find(to_qstring(opt->Preview)); entry != nullptr) {
           const QString path = extractFile(entry);
           if (!path.isEmpty()) {
-            picture.load(path);
+            picture = readPreview(path);
           }
         }
         if (!picture.isNull()) {

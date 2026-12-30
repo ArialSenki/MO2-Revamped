@@ -629,6 +629,44 @@ void testCollectionLayout()
 }
 
 // ---------------------------------------------------------------------------------------------
+// A rejected metadata request is side-effect free. The next selection still
+// works and an ordinary file is not limited by the wizard preview policy.
+void testWizardInputLimits()
+{
+  Env e("im-wizard-limits");
+  const QByteArray large(4 * 1024 * 1024 + 1, 'x');
+  const auto zip = e.zip("Wizard.zip", {{"Outer/fomod/INFO.xml", large},
+                                         {"Outer/fomod/ModuleConfig.xml", "<config/>"},
+                                         {"Outer/data/asset.bin", large}});
+  bool checked = false;
+  e.simple.m_Do = [&](GuessedValue<QString>&, std::shared_ptr<MOBase::IFileTree>& tree) {
+    const auto info = tree->find("Outer/fomod/INFO.xml");
+    const auto xml = tree->find("Outer/fomod/ModuleConfig.xml");
+    const auto asset = tree->find("Outer/data/asset.bin");
+    CHECK(info && xml && asset);
+    if (!info || !xml || !asset)
+      return;
+    const auto before = e.host.script.extracts;
+    bool rejected = false;
+    try {
+      e.mgr->extractFiles({xml, info}, true);
+    } catch (const MOBase::MyException& ex) {
+      rejected = QString::fromUtf8(ex.what()).contains("metadata or preview");
+    }
+    CHECK(rejected && e.host.script.extracts == before);
+    const QString valid = e.mgr->extractFile(xml, true);
+    CHECK(!valid.isEmpty() && e.read(valid) == "<config/>");
+    CHECK(!exists(QFileInfo(valid).dir().filePath("INFO.xml")));
+    auto selection = tree->createOrphanTree();
+    CHECK(selection->copy(asset, "asset.bin") != nullptr);
+    tree = std::move(selection);
+    checked = true;
+  };
+  CHECK(ok(e.install(zip, "Wizard")));
+  CHECK(checked && QFileInfo(e.mod("Wizard/asset.bin")).size() == large.size());
+  CHECK(!exists(e.mod("Wizard/Outer/fomod/INFO.xml")));
+}
+
 // A FOMOD inside a single wrapper must still have one wrapper when the ZIP
 // spells the same folder differently in the XML and variant paths.
 void testMixedCaseFomodArchive()
@@ -2053,6 +2091,7 @@ int main(int argc, char** argv)
   run("testCollectionScriptConsent", testCollectionScriptConsent);
   run("testCollectionLayout", testCollectionLayout);
   run("testMixedCaseFomodArchive", testMixedCaseFomodArchive);
+  run("testWizardInputLimits", testWizardInputLimits);
   run("testInstallerExtracts", testInstallerExtracts);
   run("testExtraction", testExtraction);
   run("testOverwrite", testOverwrite);

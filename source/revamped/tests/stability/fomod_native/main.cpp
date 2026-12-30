@@ -14,6 +14,7 @@
 #include <QMovie>
 #include <QPluginLoader>
 #include <QRegularExpression>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <Windows.h>
 #include <winternl.h>
@@ -263,6 +264,58 @@ static void failedExtractions(IPluginInstallerSimple& plugin, Organizer& org) {
   }
 }
 
+// The manager serves valid XML padded with whitespace. Crossing a byte limit
+// must not silently parse a prefix or trigger the encoding retries on disk.
+static void xmlLimits(IPluginInstallerSimple& plugin, Organizer& org) {
+  constexpr qsizetype moduleLimit = 16 * 1024 * 1024;
+  constexpr qsizetype infoLimit = 4 * 1024 * 1024;
+  const QByteArray config = "<config><requiredInstallFiles>"
+      "<file source=\"base.txt\" destination=\"data/base.txt\"/>"
+      "</requiredInstallFiles></config>";
+  const QByteArray info = "<fomod><Version>3.7.11</Version></fomod>";
+  auto probe = [&](const QString& name, const QByteArray& module, const QByteArray& details,
+                   bool accepted, const QString& expectedVersion) {
+    QTemporaryDir tmp(org.root + "/xml-XXXXXX");
+    check(tmp.isValid(), "temporary XML fixture");
+    Manager manager(tmp.filePath("input"), tmp.filePath("extracted"));
+    writeFile(safePath(manager.source, "fomod/ModuleConfig.xml"), module);
+    writeFile(safePath(manager.source, "fomod/info.xml"), details);
+    std::shared_ptr<IFileTree> tree = std::make_shared<Tree>();
+    for (auto file : {"fomod/ModuleConfig.xml", "fomod/info.xml", "base.txt"})
+      check(tree->addFile(file) != nullptr, file);
+    auto original = tree;
+    plugin.setInstallationManager(&manager);
+    plugin.onInstallationStart(tmp.filePath("probe.zip"), false, nullptr);
+    GuessedValue<QString> guessed(name, GUESS_USER);
+    QString version;
+    int id = -1;
+    DriveDialog watchdog{{}, {}, false, false};
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, [&]{ watchdog.tick(); });
+    qApp->setProperty("mo2r.fomodPreset", QStringLiteral("{\"options\":[]}"));
+    timer.start(50);
+    const auto result = plugin.install(guessed, tree, version, id);
+    timer.stop();
+    const auto expected = accepted ? IPluginInstaller::RESULT_SUCCESS
+                                   : IPluginInstaller::RESULT_FAILED;
+    check(watchdog.failure.isEmpty() && result == expected && manager.calls == 1 &&
+          (tree != original) == accepted && version == expectedVersion && id == -1,
+          "XML probe: " + name);
+    if (accepted)
+      check(tree->exists("data/base.txt", FileTreeEntry::FILE), "XML selection: " + name);
+    Mod mod;
+    plugin.onInstallationEnd(result, accepted ? &mod : nullptr);
+    plugin.setInstallationManager(nullptr);
+    logLine("XML OK: " + name);
+  };
+  probe("oversized module", config.leftJustified(moduleLimit + 1), info, false, {});
+  probe("module at limit, oversized optional info", config.leftJustified(moduleLimit),
+        info.leftJustified(infoLimit + 1), true, {});
+  probe("encoding retry on one line, info at limit",
+        "<?xml version=\"1.0\" encoding=\"invalid-test\"?>" + config,
+        info.leftJustified(infoLimit), true, "3.7.11");
+}
+
 static void exercise(IPluginInstallerSimple& plugin, Organizer& org, QString archive,
                      QString name, QStringList actions, bool cancel = false) {
   logLine("begin " + name);
@@ -354,6 +407,7 @@ int main(int argc, char** argv) {
     recognition(*plugin);
     if (suite == "smoke") {
       failedExtractions(*plugin, organizer);
+      xmlLimits(*plugin, organizer);
       exercise(*plugin, organizer, "FomodRoot", "FomodRoot", {"Install"});
       exercise(*plugin, organizer, "FomodNested", "FomodNested", {"Install"});
       exercise(*plugin, organizer, "AnimatedLower", "AnimatedLower", {"Cancel"}, true);

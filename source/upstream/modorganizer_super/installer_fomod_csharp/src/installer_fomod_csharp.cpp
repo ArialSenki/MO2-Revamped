@@ -115,10 +115,6 @@ InstallerFomodCSharp::install(MOBase::GuessedValue<QString>& modName,
                               std::shared_ptr<MOBase::IFileTree>& tree,
                               QString& version, int& modID)
 {
-  static std::set<QString, FileNameComparator> imageSuffixes{"png", "jpg", "jpeg",
-                                                             "gif", "bmp"};
-
-  // Extract the script file:
   auto scriptFile = findScriptFile(tree);
   if (scriptFile == nullptr) {
     return EInstallResult::RESULT_NOTATTEMPTED;
@@ -131,35 +127,14 @@ InstallerFomodCSharp::install(MOBase::GuessedValue<QString>& modName,
     qApp->setProperty("mo2r.fomodPreset", QVariant());
   }
 
-  // Check if there is a info.xml:
+  // Only metadata and source belong in the initial extraction. The script
+  // accesses other resources through the existing per-install extraction
+  // cache, on demand, after the user accepts.
   auto infoFile = findInfoFile(tree);
-
-  // Set containing everything to extract except the script and the info file:
-  std::set<std::shared_ptr<const FileTreeEntry>> toExtractSet{scriptFile};
-
+  std::vector<std::shared_ptr<const FileTreeEntry>> toExtract{scriptFile};
   if (infoFile != nullptr) {
-    toExtractSet.insert(infoFile);
+    toExtract.push_back(infoFile);
   }
-
-  // Extract all the images:
-  tree->walk([&](const QString&, auto entry) {
-    if (entry->isFile() && imageSuffixes.count(entry->suffix()) > 0) {
-      toExtractSet.insert(entry);
-    }
-    return IFileTree::WalkReturn::CONTINUE;
-  });
-
-  // Extract everything from the fomod/ folder:
-  auto fomodFolder = findFomodDirectory(tree);
-  fomodFolder->walk([&](const QString&, auto entry) {
-    if (entry->isFile()) {
-      toExtractSet.insert(entry);
-    }
-    return IFileTree::WalkReturn::CONTINUE;
-  });
-
-  // Convert to vector:
-  std::vector toExtract(std::begin(toExtractSet), std::end(toExtractSet));
   QStringList paths(manager()->extractFiles(toExtract));
 
   // If user cancelled:

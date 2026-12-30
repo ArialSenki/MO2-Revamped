@@ -39,6 +39,10 @@ on the interactive desktop if isolation cannot be guaranteed.
 
 The first instance tests recognition, priority changes, incomplete extraction,
 rejection of a relative path, two successive installs and the nested preview.
+Three extra fixtures exercise the 16 MiB ModuleConfig.xml and 4 MiB info.xml
+limits at the boundary and one byte over. They also check recovery when a
+wrong encoding declaration shares its line with the root element. These
+fixtures use the plugin's collection preset to run without a wizard.
 The second cancels after choosing Blue and Gold. It reopens the wizard, goes
 back, switches to Red and Silver and checks the conditional bonus. The Python
 verifiers check the installed files and compare SHA-256 snapshots of the other

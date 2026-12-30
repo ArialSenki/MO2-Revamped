@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "fomodinstallerdialog.h"
 
 #include "fluentcontentdialog.h"
+#include "fomodimages.h"
 #include "fomodscreenshotdialog.h"
 #include "scalelabel.h"
 #include "igamefeatures.h"
@@ -32,6 +33,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "utility.h"
 #include "xmlreader.h"
 
+#include <QBuffer>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -88,7 +90,24 @@ protected:
   QVariant loadResource(int type, const QUrl& name) override
   {
     if (name.scheme().compare(QLatin1String("data"), Qt::CaseInsensitive) == 0) {
-      return QTextBrowser::loadResource(type, name);
+      // The URL itself comes from the bounded XML. Check the decoded image
+      // before returning it to the document, which otherwise decodes it again.
+      const auto resource = QTextBrowser::loadResource(type, name);
+      if (type != QTextDocument::ImageResource) {
+        return resource;
+      }
+      QBuffer buffer;
+      buffer.setData(resource.toByteArray());
+      if (buffer.size() <= 0 || quint64(buffer.size()) > FomodLimits::imageBytes ||
+          !buffer.open(QIODevice::ReadOnly)) {
+        return QByteArray();
+      }
+      QImageReader reader(&buffer);
+      if (!MOBase::restrictImageReader(reader, true) ||
+          !FomodLimits::validImageSize(reader.size())) {
+        return QByteArray();
+      }
+      return reader.read();
     }
     const QString root = property("mo2r.root").toString();
     if (root.isEmpty() || !name.host().isEmpty() ||
@@ -107,11 +126,18 @@ protected:
         !file.startsWith(rootPath + QLatin1Char('/'), Qt::CaseInsensitive)) {
       return QByteArray();
     }
+    if (type == QTextDocument::ImageResource) {
+      QImageReader reader(file);
+      if (FomodImages::prepareReader(reader).isEmpty()) {
+        return QByteArray();
+      }
+      return reader.read();
+    }
     QFile f(file);
-    if (!f.open(QIODevice::ReadOnly) || f.size() > 64 * 1024 * 1024) {
+    if (!f.open(QIODevice::ReadOnly)) {
       return QByteArray();
     }
-    return f.readAll();
+    return FomodLimits::readBounded(f, FomodLimits::imageBytes).value_or(QByteArray());
   }
 };
 
@@ -437,50 +463,23 @@ void FomodInstallerDialog::updateNameEdit()
   }
 }
 
-QByteArray skipXmlHeader(QIODevice& file)
-{
-  static const unsigned char UTF16LE_BOM[] = {0xFF, 0xFE};
-  static const unsigned char UTF16BE_BOM[] = {0xFE, 0xFF};
-  static const unsigned char UTF8_BOM[]    = {0xEF, 0xBB, 0xBF};
-  static const unsigned char UTF16LE[]     = {0x3C, 0x00, 0x3F, 0x00};
-  static const unsigned char UTF16BE[]     = {0x00, 0x3C, 0x00, 0x3F};
-  static const unsigned char UTF8[]        = {0x3C, 0x3F, 0x78, 0x6D};
-
-  file.seek(0);
-  QByteArray rawBytes = file.read(4);
-  QTextStream stream(&file);
-  int bom = 0;
-  if (rawBytes.startsWith((const char*)UTF16LE_BOM)) {
-    stream.setEncoding(QStringConverter::Encoding::Utf16LE);
-    bom = 2;
-  } else if (rawBytes.startsWith((const char*)UTF16BE_BOM)) {
-    stream.setEncoding(QStringConverter::Encoding::Utf16BE);
-    bom = 2;
-  } else if (rawBytes.startsWith((const char*)UTF8_BOM)) {
-    stream.setEncoding(QStringConverter::Encoding::Utf8);
-    bom = 3;
-  } else if (rawBytes.startsWith(QByteArray((const char*)UTF16LE, 4))) {
-    stream.setEncoding(QStringConverter::Encoding::Utf16LE);
-  } else if (rawBytes.startsWith(QByteArray((const char*)UTF16BE, 4))) {
-    stream.setEncoding(QStringConverter::Encoding::Utf16BE);
-  } else if (rawBytes.startsWith(QByteArray((const char*)UTF8, 4))) {
-    stream.setEncoding(QStringConverter::Encoding::Utf8);
-  }  // otherwise maybe the textstream knows the encoding?
-
-  stream.seek(bom);
-  QString header = stream.readLine();
-  if (!header.startsWith("<?")) {
-    // it was all for nothing, there is no header here...
-    stream.seek(bom);
-  }
-  // this seems to be necessary due to buffering in QTextStream
-  file.seek(stream.pos());
-  return file.readAll();
-}
-
 void FomodInstallerDialog::readXml(QFile& file,
                                    void (FomodInstallerDialog::*callback)(XmlReader&))
 {
+  const bool required = callback == &FomodInstallerDialog::parseModuleConfig;
+  const auto limit = required ? FomodLimits::moduleBytes : FomodLimits::infoBytes;
+  const auto data = FomodLimits::readBounded(file, limit);
+  if (!data) {
+    const auto reason = tr("The file could not be read within the %1 MiB limit.")
+                            .arg(limit >> 20);
+    if (required) {
+      throw Exception(tr("Its ModuleConfig.xml can't be read: %1").arg(reason));
+    }
+    log::warn("{} can't be read, the mod's details are left out: {}", file.fileName(),
+              reason);
+    return;
+  }
+
   // List of encodings to try:
   static const std::vector<QStringConverter::Encoding> encodings{
       QStringConverter::Encoding::Utf16, QStringConverter::Encoding::Utf8,
@@ -489,7 +488,7 @@ void FomodInstallerDialog::readXml(QFile& file,
   bool success = false;
   QString errorMessage;
   try {
-    XmlReader reader(&file);
+    XmlReader reader(*data);
     (this->*callback)(reader);
     success = true;
   } catch (const XmlParseError& e) {
@@ -502,7 +501,7 @@ void FomodInstallerDialog::readXml(QFile& file,
     // nmm's xml parser is less strict than the one from qt and allows files with
     // wrong encoding in the header. Being strict here would be bad user experience
     // this works around bad headers.
-    QByteArray headerlessData = skipXmlHeader(file);
+    const QByteArray headerlessData = FomodLimits::withoutXmlDeclaration(*data);
 
     // try parsing the file with several encodings to support broken files
     for (auto encoding : encodings) {
@@ -510,7 +509,7 @@ void FomodInstallerDialog::readXml(QFile& file,
       try {
         // MO2 Revamped: what the failed reading built goes first, or the
         // steps would show twice
-        if (callback == &FomodInstallerDialog::parseModuleConfig) {
+        if (required) {
           clearModuleConfig();
         }
         QStringEncoder encoder(encoding);
@@ -530,15 +529,13 @@ void FomodInstallerDialog::readXml(QFile& file,
       // MO2 Revamped: info.xml only names the mod; without a readable
       // ModuleConfig.xml there is nothing to install (2.5.2 showed an empty
       // installer after "See console for details")
-      if (callback == &FomodInstallerDialog::parseModuleConfig) {
+      if (required) {
         clearModuleConfig();
         throw Exception(tr("Its ModuleConfig.xml can't be read: %1").arg(errorMessage));
       }
       log::warn("{} can't be read, the mod's details are left out: {}", file.fileName(),
                 errorMessage);
     }
-
-    file.close();
   }
 }
 
@@ -592,11 +589,11 @@ void FomodInstallerDialog::initData(IOrganizer* moInfo)
   readInfoXml();
   updateInfo();
 
-  QString screenshotPath =
+  const QString screenshotPath =
       QFileInfo(m_ModuleConfig).dir().filePath("screenshot.png");
-  if (!QImage(screenshotPath).isNull()) {
+  if (QFileInfo::exists(screenshotPath)) {
     ui->screenshotLabel->setScalableResource(screenshotPath);
-    ui->screenshotLabel->setVisible(true);
+    ui->screenshotLabel->setVisible(!ui->screenshotLabel->pixmap().isNull());
     ui->screenshotExpand->setVisible(false);
   }
 
