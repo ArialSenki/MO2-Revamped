@@ -489,7 +489,7 @@ class LaunchChecksMixin:
         into the co-op save it uses without Convergence."""
         if self._runs_outside_vfs(app_path):
             return True
-        if not bool(self._organizer.pluginSetting(self.name(), self.NativeDllSetting)):
+        if not self._native_loading_enabled():
             # MO2 loads no mod DLL then, Seamless's neither
             return True
         self._seamless_load_dll()
@@ -510,8 +510,8 @@ class LaunchChecksMixin:
     def _seamless_password_ready(self, app_path: str) -> bool:
         """Seamless Co-op quits the game at start without a session password
         in its settings file: MO2 says so before the launch instead."""
-        if self._runs_outside_vfs(app_path):
-            # started outside the VFS, no mod's DLL joins it
+        if self._runs_outside_vfs(app_path) or not self._native_loading_enabled():
+            # Seamless won't join this launch.
             return True
         seamless = self._active_seamless_dll()
         if seamless is None:

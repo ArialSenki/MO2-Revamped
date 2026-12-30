@@ -289,7 +289,8 @@ class CheckedLaunch(LaunchBase):
                   "[RevampedNativeProfile]\nnative_01 = DLLs/a.dll\nmod_01 = A\n")
         result, shown = self.launch()
         self.assertFalse(result)
-        self.assertIn("disabled", shown[0][1])
+        self.assertEqual(shown, [])
+        self.assertIsNone(self.game._active_save_quarantine)
         self.assertTrue(self.launch(str(self.organizer.game_dir / "Game" / "start_protected_game.exe"))[0])
 
     def test_an_error_puts_everything_back(self):

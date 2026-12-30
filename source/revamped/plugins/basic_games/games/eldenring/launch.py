@@ -115,6 +115,10 @@ class LaunchMixin:
         self._last_forced_load_notes = None
         if not self._reforged_online_mod_ready(app_path):
             return False
+        # The forced loads for this attempt are already fixed. A new approval
+        # applies to the next start, before any saves are backed up or hidden.
+        if not self._runs_outside_vfs(app_path) and not self._review_native_dlls():
+            return False
         if not self._seamless_password_ready(app_path):
             return False
         if not self._convergence_seamless_ready(app_path):
@@ -431,17 +435,21 @@ class LaunchMixin:
             f"previous bridge sessions={bridge_log_history}."
         )
 
-        initializer_entries = (
-            [
-                entry
-                for entry in revamped_native_profile.get("entries", [])
-                if entry.get("initializer")
-            ]
-            if revamped_native_profile is not None
-            else []
-        )
         if swap_launch:
             return self._run_swap_launch(app_path, _working_directory, _args or "")
+        entries = [
+            entry
+            for entry in (revamped_native_profile or {}).get("entries", [])
+            if entry.get("initializer")
+        ]
+        approved = set(
+            self._approved_native_dlls(
+                [(entry["mod_name"], entry["library"]) for entry in entries]
+            )
+        )
+        initializer_entries = [
+            entry for entry in entries if (entry["mod_name"], entry["library"]) in approved
+        ]
         if direct_game:
             # Seamless Co-op with the game run from MO2
             initializer_entries = initializer_entries + self._seamless_initializer()
@@ -505,8 +513,7 @@ class LaunchMixin:
         """Resolves the Revamped native profile for a game launch.
 
         Returns (launch allowed, profile data). A problem blocks a direct
-        launch; a launcher launch goes ahead without the profile's
-        initializers (forced loads then fall back to every active DLL)."""
+        launch; a launcher can go ahead without mod DLLs or initializers."""
         revamped_native_profile = self._resolve_revamped_native_profile(profile)
         if revamped_native_profile is not None and revamped_native_profile.get("error"):
             message = str(revamped_native_profile["error"])
@@ -514,8 +521,7 @@ class LaunchMixin:
                 qWarning(
                     "Elden Ring MO2: the Revamped native profile could not be "
                     f"prepared for this launcher run: {message}. The launcher "
-                    "was started anyway; switched-off entries and initializers "
-                    "are not applied."
+                    "was started anyway without mod DLLs or initializers."
                 )
                 return True, None
             QMessageBox.warning(
@@ -528,8 +534,10 @@ class LaunchMixin:
                 f"profile: {message}"
             )
             return False, None
-        if revamped_native_profile is not None and revamped_native_profile.get("entries") and not bool(
-            self._organizer.pluginSetting(self.name(), self.NativeDllSetting)
+        if (
+            revamped_native_profile is not None
+            and revamped_native_profile.get("entries")
+            and not self._native_loading_enabled()
         ):
             if not direct_game:
                 qWarning(
@@ -539,13 +547,9 @@ class LaunchMixin:
                     "anyway; no native DLLs or initializers are passed."
                 )
                 return True, None
-            QMessageBox.warning(
-                self._message_parent(),
-                _tr("Native DLL loading is disabled"),
-                self._game_text(_tr("This MO2 profile declares native DLLs in its Revamped native "
-                "profile, but "
-                "Elden Ring native DLL loading is disabled in plugin settings. "
-                "The game was not started.")),
+            qWarning(
+                "Elden Ring MO2: this profile declares native DLLs, but loading "
+                "them is disabled in plugin settings. The game was not started."
             )
             return False, None
         return True, revamped_native_profile

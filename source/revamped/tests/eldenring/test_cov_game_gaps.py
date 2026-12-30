@@ -76,10 +76,12 @@ class PersistenceFails(unittest.TestCase):
         self.assertIn("Steam Cloud choice", warn.call_args[0][0])
 
     def test_save_extension_choice_and_game_version(self):
-        self.organizer.add_mod("Reforged", ["DLLs/reforged.dll"])
         game = self.game()
         app = self.exe(make_pe([(DATA, b"\0" * 32)], b"Gr v1.99.0#1\0dantelion"))
-        with quiet_ui(checks, answer=0, check=True) as box, mock.patch.object(checks, "qWarning") as warn:
+        # This test breaks persistence, so supply the resolved extension
+        # directly rather than requiring a previously saved DLL approval.
+        with mock.patch.object(game, "_mod_save_extension", return_value=("err", "ELDEN RING Reforged")), \
+                quiet_ui(checks, answer=0, check=True) as box, mock.patch.object(checks, "qWarning") as warn:
             self.assertTrue(game._save_extension_ready(app))
         self.assertIn("1.99", box.shown[0][2])
         self.assertIn("save extension choice", warn.call_args[0][0])

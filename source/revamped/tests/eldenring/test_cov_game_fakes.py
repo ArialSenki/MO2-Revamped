@@ -163,6 +163,16 @@ def quiet_ui(*modules, answer: int | None = 0, check: bool = False):
         yield FakeBox
 
 
+def approve_native_dlls(game):
+    """Simulate approving this fixture's current DLLs ahead of a later run."""
+    from basic_games.games.eldenring import native_consent
+
+    game._organizer.setPluginSetting(game.name(), game.NativeDllSetting, True)
+    with quiet_ui(native_consent), mock.patch.object(game, "_confirm_native_dll", return_value=True):
+        game._review_native_dlls()
+    return game
+
+
 @contextlib.contextmanager
 def no_game_running(game, launcher: str | None = None):
     """The game closed (and an optional launcher open) whatever runs on this PC."""

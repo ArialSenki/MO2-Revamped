@@ -19,6 +19,7 @@ from basic_games.games import game_eldenring_mo2 as er
 
 from fake_organizer import FakeOrganizer, appdata_folder, game_for
 from harness import make_tree
+from test_cov_game_fakes import approve_native_dlls
 
 
 def tree_paths(tree) -> list[str]:
@@ -259,7 +260,7 @@ class NativeDlls(unittest.TestCase):
         self.organizer = FakeOrganizer()
         self.organizer.add_mod("Seamless", ["SeamlessCoop/ersc.dll", "SeamlessCoop/ersc_settings.ini"])
         self.organizer.add_mod("A", ["DLLs/a.dll", "DLLs/b.dll", "parts/x.dcx"])
-        self.game = game_for(self.organizer)
+        self.game = approve_native_dlls(game_for(self.organizer))
 
     def loads(self):
         return [Path(load.library()).name for load in self.game.executableForcedLoads()
@@ -288,7 +289,7 @@ class NativeDlls(unittest.TestCase):
             "native_01 = SeamlessCoop/ersc.dll\nmod_01 = Seamless\nenabled_01 = true\n"
             "native_02 = DLLs/b.dll\nmod_02 = A\nenabled_02 = true\n"
         )
-        game = game_for(self.organizer)
+        game = approve_native_dlls(game_for(self.organizer))
         loads = [Path(load.library()) for load in game.executableForcedLoads()]
         seamless = [load for load in loads if load.name == "ersc.dll"]
         self.assertEqual(len(seamless), 1)
@@ -343,6 +344,7 @@ class ConvergenceWithSeamless(unittest.TestCase):
                 f"[PASSWORD]\ncooppassword =\n[SAVE]\nsave_file_extension = {extension}\n", encoding="utf-8")
 
     def seamless_load(self, game) -> Path:
+        approve_native_dlls(game)
         loads = [Path(l.library()) for l in game.executableForcedLoads() if Path(l.library()).name == "ersc.dll"]
         self.assertEqual(len(loads), 1)
         return loads[0]
@@ -438,6 +440,7 @@ class ConvergenceWithSeamless(unittest.TestCase):
         # with the copy impossible, the mod's own DLL would save Convergence's
         # characters into ER0000.co2: no Seamless DLL, and the launch says why
         self.add_convergence()
+        self.organizer.settings["load_native_dlls"] = True
         game = game_for(self.organizer)
         blocker = Path(self.organizer.base) / game.ConvergenceSeamlessFolder
         blocker.parent.mkdir(parents=True, exist_ok=True)
@@ -563,7 +566,7 @@ class LinkedModsFolder(unittest.TestCase):
             organizer.write_profile_ini(
                 "[RevampedNativeProfile]\nversion = 2\n"
                 "native_01 = SeamlessCoop/ersc.dll\nmod_01 = Seamless\nenabled_01 = true\n")
-            game = game_for(organizer)
+            game = approve_native_dlls(game_for(organizer))
             loads = [l.library() for l in game.executableForcedLoads() if "ersc" in l.library()]
             self.assertEqual(len(loads), 1)
             self.assertIn(str(link).casefold(), loads[0].casefold())
@@ -602,7 +605,7 @@ class Environment(unittest.TestCase):
             "[General]\ngameName=ELDEN RING\nmodid=3419\nversion=3.0.4\n", encoding="utf-8")
 
     def save_extension(self, organizer: FakeOrganizer, nightreign: bool = False) -> str | None:
-        game = game_for(organizer, nightreign)
+        game = approve_native_dlls(game_for(organizer, nightreign))
         ini = organizer.write_profile_ini("[Startup]\n")
         game._activate_profile_config_environment(ini, [])
         try:

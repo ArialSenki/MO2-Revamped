@@ -20,7 +20,7 @@ from basic_games.games import game_eldenring_mo2 as er
 from basic_games.games.eldenring import common, environment
 
 from fake_organizer import FakeOrganizer, appdata_folder, game_for
-from test_cov_game_fakes import private_temp
+from test_cov_game_fakes import approve_native_dlls, private_temp
 
 
 class TrueCase(unittest.TestCase):
@@ -284,7 +284,7 @@ class LaunchEnvironment(unittest.TestCase):
         import json
 
         self.organizer.add_mod("Reforged", ["DLLs/reforged.dll", "DLLs/other.dll"])
-        game = game_for(self.organizer)
+        game = approve_native_dlls(game_for(self.organizer))
         natives = game._reforged_natives()
         self.assertEqual([p.name for p in natives], ["other.dll", "reforged.dll"])
         config = json.loads(game._reforged_attach_config(natives, "err"))

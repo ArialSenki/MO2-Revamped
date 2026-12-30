@@ -14,6 +14,7 @@ from unittest import mock
 from basic_games.games.eldenring import forced_loads
 
 from fake_organizer import FakeModList, FakeOrganizer, appdata_folder, game_for
+from test_cov_game_fakes import approve_native_dlls
 from test_cov_game_native import HEADER, names
 
 
@@ -50,6 +51,7 @@ class BridgeAndCompat(Base):
         self.organizer.write_profile_ini("[Startup]\nstart_minimized = true\n")
         self.assertIn("eldenring_mo2_bridge.dll", self.library_names(game))
         self.organizer.add_mod("A", ["DLLs/a.dll"])
+        approve_native_dlls(game)
         loads = self.library_names(game)
         self.assertEqual(loads[0], "eldenring_mo2_me3_compat.dll")
         self.assertIn("eldenring_mo2_bridge.dll", loads)
@@ -62,7 +64,7 @@ class RootDllsInTheProfile(Base):
         self.organizer.write_profile_ini(
             HEADER + "native_1 = helper.dll\nmod_1 = Proxy\n"
             "native_2 = other.dll\nmod_2 = Proxy\nenabled_2 = false\n")
-        game = game_for(self.organizer)
+        game = approve_native_dlls(game_for(self.organizer))
         loads = names(game.executableForcedLoads())
         self.assertEqual(loads.count("helper.dll"), 1)
         self.assertNotIn("other.dll", loads)

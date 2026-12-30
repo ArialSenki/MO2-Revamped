@@ -17,6 +17,7 @@ takes as mixins:
 - environment: the environment a game run gets (the bridge's settings)
 - programs: ELDEN RING Reforged's online launcher as an MO2 program
 - forced_loads: the libraries MO2 loads into the game
+- native_consent: approval of the exact mod DLLs that may run
 - checks: the game version and the mods checked before a launch
 - common: the log functions, translation and the process list
 - recovery_probe: whether hidden saves wait, for the plugin's stub in other
@@ -318,6 +319,7 @@ class EldenRingMo2Game(
         # The game plugin is discovered for every MO2 install, but its UI work
         # must only run in the instance that actually manages Elden Ring.
         organizer.onUserInterfaceInitialized(self._initialize_elden_ring_ui)
+        organizer.onPluginSettingChanged(self._native_setting_changed)
         if not organizer.onAboutToRun(self._prepare_profile_launch):
             qCritical("Elden Ring MO2: could not register the profile launch hook.")
             return False
@@ -337,11 +339,12 @@ class EldenRingMo2Game(
         settings.append(
             mobase.PluginSetting(
                 self.NativeDllSetting,
-                (
-                    _tr("Load enabled mod DLLs through MO2. Some mods require an "
-                    "extension API that this plugin does not provide.")
+                _tr(
+                    "Load mod DLLs only after you approve each file. Turn this off "
+                    "to revoke all approvals. Some mods need an extension API "
+                    "that this plugin does not provide."
                 ),
-                True,
+                False,
             )
         )
         settings.append(

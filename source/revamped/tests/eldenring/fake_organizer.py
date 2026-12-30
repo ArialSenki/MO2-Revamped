@@ -143,10 +143,14 @@ class FakeOrganizer:
         return FakeModList(self)
 
     def pluginSetting(self, plugin: str, key: str):
-        return self.settings.get(key, {"load_native_dlls": True, "save_backups_kept": 5}.get(key))
+        return self.settings.get(key, {"load_native_dlls": False, "save_backups_kept": 5}.get(key))
 
     def setPluginSetting(self, plugin: str, key: str, value) -> None:
+        old = self.pluginSetting(plugin, key)
         self.settings[key] = value
+        if old != value:
+            for callback in self.callbacks.get("setting", []):
+                callback(plugin, key, old, value)
 
     def persistent(self, plugin: str, key: str, default=None):
         return self.persist.get(key, default)
@@ -198,6 +202,9 @@ class FakeOrganizer:
 
     def onProfileChanged(self, callback) -> bool:
         return self._register("profile", callback)
+
+    def onPluginSettingChanged(self, callback) -> bool:
+        return self._register("setting", callback)
 
 
 def game_for(organizer: FakeOrganizer, nightreign: bool = False):

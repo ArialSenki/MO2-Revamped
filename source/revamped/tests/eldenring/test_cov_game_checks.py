@@ -17,7 +17,7 @@ from basic_games.games import game_eldenring_mo2 as er
 from basic_games.games.eldenring import checks
 
 from fake_organizer import FakeOrganizer, appdata_folder, game_for
-from test_cov_game_fakes import quiet_ui
+from test_cov_game_fakes import approve_native_dlls, quiet_ui
 
 CODE = 0x60000020  # code, executable, readable
 DATA = 0x40000040  # initialized data, readable
@@ -250,7 +250,7 @@ class LaunchQuestions(unittest.TestCase):
 
     def test_save_extension(self):
         self.organizer.add_mod("Reforged", ["DLLs/reforged.dll"])
-        game = self.game()
+        game = approve_native_dlls(self.game())
         app = str(self.organizer.game_dir / "Game" / "eldenring.exe")
         self.assertTrue(game._save_extension_ready(app))  # no executable
         self.exe(make_pe([(DATA, b"\0" * 32)]))
@@ -268,7 +268,7 @@ class LaunchQuestions(unittest.TestCase):
 
     def test_save_extension_found(self):
         self.organizer.add_mod("Reforged", ["DLLs/reforged.dll"])
-        game = self.game()
+        game = approve_native_dlls(self.game())
         app = self.exe(make_pe([(DATA, b"\0" * 8 + ".sl2".encode("utf-16-le"))]))
         with quiet_ui(checks, answer=1) as box:
             self.assertTrue(game._save_extension_ready(app))
@@ -284,7 +284,7 @@ class SeamlessPassword(unittest.TestCase):
         self.organizer = FakeOrganizer()
         self.root = self.organizer.add_mod("Seamless", ["SeamlessCoop/ersc.dll"])
         self.settings = self.root / "SeamlessCoop" / "ersc_settings.ini"
-        self.game = game_for(self.organizer)
+        self.game = approve_native_dlls(game_for(self.organizer))
 
     def ready(self, answer=1):
         with quiet_ui(checks, answer=answer) as box, \

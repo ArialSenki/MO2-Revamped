@@ -244,7 +244,9 @@ class EnvironmentMixin:
         mod's name: without it the mod plays ER0000.sl2, the save of the game
         without mods or of other mods. Seamless Co-op names the saves itself
         (its save_file_extension), so then there is none."""
-        if self.GameShortName != "eldenring" or self._active_seamless_dll() is not None:
+        if self.GameShortName != "eldenring" or (
+            self._native_loading_enabled() and self._active_seamless_dll() is not None
+        ):
             return None
         if self._reforged_natives() is not None:
             return self.ReforgedSaveExtension, "ELDEN RING Reforged"

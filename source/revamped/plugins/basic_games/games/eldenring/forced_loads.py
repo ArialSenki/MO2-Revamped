@@ -27,6 +27,7 @@ from .common import (
     GAMES_DIR,
 )
 from .checker import EldenRingModDataChecker
+from .native_consent import NativeConsentMixin, _dll_sha256
 
 
 def _game_class():
@@ -42,7 +43,15 @@ def _game_class():
 _LINK_REPARSE_TAGS = frozenset({0xA000000C, 0xA0000003})
 
 
-class ForcedLoadsMixin:
+class ForcedLoadsMixin(NativeConsentMixin):
+    def _active_mod_names(self) -> list[str]:
+        mod_list = self._organizer.modList()
+        return [
+            name
+            for name in mod_list.allModsByProfilePriority()
+            if mod_list.state(name) & mobase.ModState.ACTIVE
+        ]
+
     def executableForcedLoads(self) -> list[mobase.ExecutableForcedLoadSetting]:
         if not self.isActive():
             return []
@@ -50,19 +59,8 @@ class ForcedLoadsMixin:
         # logged only when it changes
         notes: list[str] = []
 
-        mod_list = self._organizer.modList()
-        profile_order = list(mod_list.allModsByProfilePriority())
-        active_mods = [
-            name
-            for name in profile_order
-            if mod_list.state(name) & mobase.ModState.ACTIVE
-        ]
+        active_mods = self._active_mod_names()
         profile = self._organizer.profile()
-        revamped_native_profile = (
-            self._resolve_revamped_native_profile(profile)
-            if profile is not None
-            else None
-        )
         bridge_startup_options = False
         if profile is not None:
             profile_config = Path(profile.absolutePath()) / self.ProfileLaunchConfig
@@ -102,107 +100,6 @@ class ForcedLoadsMixin:
                 "because bridge-dependent profile options are enabled."
             )
 
-        native_loading = bool(
-            self._organizer.pluginSetting(self.name(), self.NativeDllSetting)
-        )
-        libraries = self._active_native_dlls() if native_loading else []
-        if native_loading and revamped_native_profile is not None and revamped_native_profile.get("error"):
-            # a direct eldenring.exe launch is then blocked in onAboutToRun;
-            # a launcher run keeps every active DLL, as before the native profile
-            qWarning(
-                "Elden Ring MO2: the Revamped native profile could not be "
-                f"read ({revamped_native_profile['error']}); its load order and "
-                "switched-off entries are not applied to these forced loads."
-            )
-        if (
-            native_loading
-            and revamped_native_profile is not None
-            and not revamped_native_profile.get("error")
-        ):
-            libraries = self._apply_revamped_native_load_order(
-                libraries, revamped_native_profile, notes
-            )
-        root_layout_libraries = (
-            self._active_root_layout_dlls(active_mods) if native_loading else []
-        )
-        if (
-            root_layout_libraries
-            and revamped_native_profile is not None
-            and not revamped_native_profile.get("error")
-        ):
-            # a root DLL listed in the native profile loads once, in its order
-            declared = revamped_native_profile.get("declared_libraries", set())
-            disabled = revamped_native_profile.get("disabled_libraries", set())
-
-            def queued_elsewhere(mod_name: str, library: Path) -> bool:
-                return (
-                    os.path.normcase(str(library)) in declared
-                    or (mod_name.casefold(), library.name.casefold()) in disabled
-                )
-
-            root_layout_libraries = [
-                item
-                for item in root_layout_libraries
-                if not queued_elsewhere(item[0], Path(item[2]))
-            ]
-        # the other game's Seamless Co-op, wherever a mod put it, never loads
-        for library in [item for item in libraries if self._is_other_game_seamless(Path(item).name)]:
-            notes.append(
-                f"Elden Ring MO2: not loading '{library}': it is the other game's "
-                f"Seamless Co-op, not {self.SeamlessDll}."
-            )
-            libraries.remove(library)
-        for item in [item for item in root_layout_libraries if self._is_other_game_seamless(Path(item[2]).name)]:
-            notes.append(
-                f"Elden Ring MO2: not loading '{item[1]}' from '{item[0]}': it is the "
-                f"other game's Seamless Co-op, not {self.SeamlessDll}."
-            )
-            root_layout_libraries.remove(item)
-        if not native_loading:
-            notes.append("Elden Ring MO2: native DLL loading is disabled in plugin settings.")
-        if not libraries and not root_layout_libraries and active_mods:
-            notes.append(
-                "Elden Ring MO2: no active winning DLLs found under "
-                "Game/DLLs/, legacy managed folders, or preserved root layouts."
-            )
-
-        if libraries:
-            notes.append(
-                "Elden Ring MO2: requesting MO2 forced loads for "
-                f"{len(libraries)} active mod DLL(s)."
-            )
-            for library in libraries:
-                notes.append(f"Elden Ring MO2: queued native DLL {library.name}.")
-        mod_forced_loads = [
-            mobase.ExecutableForcedLoadSetting(
-                self.GameProcess, str(library)
-            ).withEnabled(True).withForced(True)
-            for library in libraries
-        ]
-        if root_layout_libraries:
-            notes.append(
-                "Elden Ring MO2: requesting MO2 forced loads for "
-                f"{len(root_layout_libraries)} active root-layout DLL(s)."
-            )
-            for mod_name, virtual_name, library, preserved in root_layout_libraries:
-                if preserved:
-                    kind = "preserved root DLL"
-                elif Path(virtual_name).name.casefold() in (
-                    EldenRingModDataChecker._root_loader_dlls
-                ):
-                    kind = "root loader DLL"
-                else:
-                    kind = "standard root DLL"
-                notes.append(
-                    f"Elden Ring MO2: queued {kind} {virtual_name} "
-                    f"from active mod {mod_name}."
-                )
-        root_forced_loads = [
-            mobase.ExecutableForcedLoadSetting(
-                self.GameProcess, str(library)
-            ).withEnabled(True).withForced(True)
-            for _, _, library, _ in root_layout_libraries
-        ]
         bridge = (GAMES_DIR / "eldenring_mo2_bridge.dll")
         bridge_load = None
         if bridge.is_file():
@@ -236,30 +133,17 @@ class ForcedLoadsMixin:
         # This avoids relying on the Windows loader finding the virtual root
         # file before MO2's VFS hooks are ready. Managed DLLs follow the proxy
         # so proxy loaders can discover their root-level companion files.
-        forced_loads.extend(root_forced_loads)
-        forced_loads.extend(mod_forced_loads)
-        # Seamless Co-op from its active mod: loaded with the others, and
-        # started by the bridge through its Mod Engine 2 entry point once
-        # the game runs (see _seamless_initializer); launchers such as Mod
-        # Engine 2 get no initializer, so there it stays inactive
-        seamless = self._seamless_load_dll() if native_loading else None
-        own_seamless = self._active_seamless_dll() if seamless is not None else None
-        if own_seamless is not None and os.path.normcase(str(own_seamless)) != os.path.normcase(str(seamless)):
-            # its copy for The Convergence loads in the mod DLL's place (the
-            # native profile lists that one): never both
-            for index, load in enumerate(forced_loads):
-                if os.path.normcase(str(Path(load.library()))) == os.path.normcase(str(own_seamless)):
-                    forced_loads[index] = mobase.ExecutableForcedLoadSetting(
-                        self.GameProcess, str(seamless)
-                    ).withEnabled(True).withForced(True)
-        if seamless is not None and all(
-            os.path.normcase(str(Path(load.library()))) != os.path.normcase(str(seamless))
-            for load in forced_loads
-        ):
-            notes.append(f"Elden Ring MO2: queued Seamless Co-op ({seamless.name}) from its MO2 mod.")
+        candidates = self._native_load_candidates(active_mods, notes)
+        approved = self._approved_native_dlls(candidates)
+        for mod_name, library in approved:
+            notes.append(f"Elden Ring MO2: queued native DLL {library.name} from {mod_name}.")
             forced_loads.append(
-                mobase.ExecutableForcedLoadSetting(self.GameProcess, str(seamless)).withEnabled(True).withForced(True)
+                mobase.ExecutableForcedLoadSetting(
+                    self.GameProcess, str(library)
+                ).withEnabled(True).withForced(True)
             )
+        if len(approved) < len(candidates):
+            notes.append("Elden Ring MO2: skipped mod DLLs without a matching approval.")
         arxan = self._me3_compat_load(forced_loads)
         if arxan is not None:
             # first: it hooks the entry point before anything else runs
@@ -272,6 +156,85 @@ class ForcedLoadsMixin:
         # the game plugin's own, so Configure libraries can switch them off
         # but not edit or remove them.
         return forced_loads
+
+    def _native_load_candidates(
+        self, active_mods: list[str], notes: list[str]
+    ) -> list[tuple[str, Path]]:
+        """Active winners in load order, before checking their approvals."""
+        if not active_mods or not self._native_loading_enabled():
+            return []
+        profile = self._organizer.profile()
+        revamped_native_profile = (
+            self._resolve_revamped_native_profile(profile)
+            if profile is not None
+            else None
+        )
+        if revamped_native_profile and revamped_native_profile.get("error"):
+            # A launcher may still start, but the disabled entries are unknown.
+            qWarning(
+                "Elden Ring MO2: skipped mod DLLs because the Revamped native "
+                f"profile could not be read ({revamped_native_profile['error']})."
+            )
+            return []
+        owners: dict[Path, str] = {}
+        libraries = self._active_native_dlls(owners)
+        if revamped_native_profile is not None:
+            libraries = self._apply_revamped_native_load_order(
+                libraries, revamped_native_profile, notes
+            )
+            for entry in revamped_native_profile.get("entries", []):
+                owners[Path(entry["library"])] = entry["mod_name"]
+        root_layout_libraries = self._active_root_layout_dlls(active_mods)
+        if root_layout_libraries and revamped_native_profile is not None:
+            # a root DLL listed in the native profile loads once, in its order
+            declared = revamped_native_profile.get("declared_libraries", set())
+            disabled = revamped_native_profile.get("disabled_libraries", set())
+
+            def queued_elsewhere(mod_name: str, library: Path) -> bool:
+                return (
+                    os.path.normcase(str(library)) in declared
+                    or (mod_name.casefold(), library.name.casefold()) in disabled
+                )
+
+            root_layout_libraries = [
+                item
+                for item in root_layout_libraries
+                if not queued_elsewhere(item[0], Path(item[2]))
+            ]
+        # the other game's Seamless Co-op, wherever a mod put it, never loads
+        for library in [item for item in libraries if self._is_other_game_seamless(Path(item).name)]:
+            notes.append(
+                f"Elden Ring MO2: not loading '{library}': it is the other game's "
+                f"Seamless Co-op, not {self.SeamlessDll}."
+            )
+            libraries.remove(library)
+        for item in [item for item in root_layout_libraries if self._is_other_game_seamless(Path(item[2]).name)]:
+            notes.append(
+                f"Elden Ring MO2: not loading '{item[1]}' from '{item[0]}': it is the "
+                f"other game's Seamless Co-op, not {self.SeamlessDll}."
+            )
+            root_layout_libraries.remove(item)
+        candidates = [
+            (mod_name, library) for mod_name, _, library, _ in root_layout_libraries
+        ]
+        candidates.extend((owners[library], library) for library in libraries)
+
+        # The Convergence runs a separate copy of Seamless. Approve the actual
+        # copy going into the game, keeping the winning mod as its source.
+        active = self._active_seamless_mod()
+        if active is not None:
+            mod_name, source = active
+            seamless = self._seamless_load_dll(source)
+            if seamless is None:
+                return [(mod, path) for mod, path in candidates if path != source]
+            if seamless != source:
+                candidates = [
+                    (mod_name, seamless) if path == source else (mod, path)
+                    for mod, path in candidates
+                ]
+            if all(path != seamless for _, path in candidates):
+                candidates.append((mod_name, seamless))
+        return candidates
 
     def _log_forced_load_notes(self, notes: list[str]) -> None:
         if notes == getattr(self, "_last_forced_load_notes", None):
@@ -301,6 +264,10 @@ class ForcedLoadsMixin:
         return root
 
     def _active_seamless_dll(self) -> Path | None:
+        active = self._active_seamless_mod()
+        return active[1] if active is not None else None
+
+    def _active_seamless_mod(self) -> tuple[str, Path] | None:
         """Seamless Co-op's DLL from the highest-priority active mod, unless
         the native profile switches it off (as it can any other DLL)."""
         found = self.seamless_dll_in_mods([mod for mod in self._mod_folders() if mod[2]])
@@ -309,9 +276,10 @@ class ForcedLoadsMixin:
         mod_name, dll = found
         profile = self._organizer.profile()
         native_profile = self._resolve_revamped_native_profile(profile) if profile is not None else None
+        if native_profile and native_profile.get("error"):
+            return None
         if (
             native_profile is not None
-            and not native_profile.get("error")
             and (mod_name.casefold(), dll.name.casefold()) in native_profile.get("disabled_libraries", set())
         ):
             # asked several times per launch and on every refresh
@@ -322,16 +290,20 @@ class ForcedLoadsMixin:
             )])
             return None
         self._log_when_changed("seamless", [])
-        return dll
+        return mod_name, dll
 
     def _seamless_initializer(self) -> list[dict]:
         """The bridge entry that starts Seamless Co-op's DLL: it exports Mod
         Engine 2's modengine_ext_init, which the bridge calls once the game
         runs its own code, as Mod Engine 2 and me3 do."""
-        if not bool(self._organizer.pluginSetting(self.name(), self.NativeDllSetting)):
+        if not self._native_loading_enabled():
             return []
-        seamless = self._seamless_load_dll()
-        if seamless is None:
+        active = self._active_seamless_mod()
+        if active is None:
+            return []
+        mod_name, source = active
+        seamless = self._seamless_load_dll(source)
+        if seamless is None or not self._approved_native_dlls([(mod_name, seamless)]):
             return []
         return [{"library": seamless, "initializer": "modengine_ext_init"}]
 
@@ -356,7 +328,7 @@ class ForcedLoadsMixin:
             and folded not in cls._ReservedSaveExtensions
         )
 
-    def _seamless_load_dll(self) -> Path | None:
+    def _seamless_load_dll(self, seamless: Path | None = None) -> Path | None:
         """The Seamless Co-op DLL this run loads. With The Convergence it is a
         copy of Seamless's folder in the instance whose settings save to
         Convergence's extension (cnvco2, from the ersc_settings.ini it ships
@@ -366,7 +338,8 @@ class ForcedLoadsMixin:
         keeps everything else of the user's settings (the password). Without
         Convergence, or when the copy can't be made, the mod's own DLL."""
         self._convergence_seamless_error = None
-        seamless = self._active_seamless_dll()
+        if seamless is None:
+            seamless = self._active_seamless_dll()
         if seamless is None or self.GameShortName != "eldenring":
             return seamless
         extension = self._convergence_coop_extension()
@@ -449,7 +422,10 @@ class ForcedLoadsMixin:
             try:
                 current = target.stat()
                 if current.st_size == info.st_size and int(current.st_mtime) == int(info.st_mtime):
-                    continue
+                    # The DLL copy has to match the current mod even if an
+                    # update preserved both its timestamp and file size.
+                    if source != seamless or _dll_sha256(source) == _dll_sha256(target):
+                        continue
             except OSError:
                 pass
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -761,7 +737,7 @@ class ForcedLoadsMixin:
             for _, _, _, mod_name, virtual_name, library, preserve_layout in selected
         ]
 
-    def _active_native_dlls(self) -> list[Path]:
+    def _active_native_dlls(self, owners: dict[Path, str] | None = None) -> list[Path]:
         """Return winning DLLs in managed directories from active profile mods.
 
         MO2's virtual file list decides which mod wins a file conflict. The
@@ -902,6 +878,8 @@ class ForcedLoadsMixin:
             if physical_key in seen_physical:
                 continue
             seen_physical.add(physical_key)
+            if owners is not None:
+                owners[library] = winner
             selected.append(
                 (active_priority[winner], virtual_key, library)
             )

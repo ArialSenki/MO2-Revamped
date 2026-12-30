@@ -14,7 +14,7 @@ from unittest import mock
 from basic_games.games.eldenring import forced_loads
 
 from fake_organizer import FakeOrganizer, appdata_folder, game_for
-from test_cov_game_fakes import use_mod_settings
+from test_cov_game_fakes import approve_native_dlls, use_mod_settings
 
 HEADER = "[RevampedNativeProfile]\nversion = 2\n"
 
@@ -218,10 +218,12 @@ class LoadOrder(ProfileBase):
         self.organizer.add_mod("B", ["DLLs/b.dll"])
         self.resolve("native_1 = DLLs/b.dll\nmod_1 = B\nenabled_1 = false\n"
                      "native_2 = DLLs/a.dll\nmod_2 = A\n")
+        approve_native_dlls(self.game)
         self.assertEqual(names(self.game.executableForcedLoads()), ["deep.dll", "a.dll"])
 
     def test_legacy_scope_replaces_the_mods_dlls(self):
         self.resolve("mod = A\nnative_1 = DLLs/sub/deep.dll\n")
+        approve_native_dlls(self.game)
         self.assertEqual(names(self.game.executableForcedLoads()), ["deep.dll"])
 
 
@@ -257,7 +259,8 @@ class ForcedLoads(unittest.TestCase):
         self.organizer.add_mod("Pres", ["preserved.dll"])
         settings = {"Pres": {"preserve_archive_layout": "true"}}
         with use_mod_settings(self.organizer, settings):
-            loads = names(game_for(self.organizer).executableForcedLoads())
+            game = approve_native_dlls(game_for(self.organizer))
+            loads = names(game.executableForcedLoads())
         # root loaders first, then the other root DLLs, then managed ones
         self.assertEqual(loads[:3], ["dinput8.dll", "helper.dll", "preserved.dll"])
         self.assertEqual(sorted(loads[3:]), ["old.dll", "older.dll"])
@@ -265,25 +268,29 @@ class ForcedLoads(unittest.TestCase):
     def test_root_dll_won_by_a_higher_mod(self):
         self.organizer.add_mod("Low", ["proxy.dll"])
         high = self.organizer.add_mod("High", ["proxy.dll"])
-        loads = [Path(load.library()) for load in game_for(self.organizer).executableForcedLoads()
+        game = approve_native_dlls(game_for(self.organizer))
+        loads = [Path(load.library()) for load in game.executableForcedLoads()
                  if Path(load.library()).name == "proxy.dll"]
         self.assertEqual([load.parent for load in loads], [high.resolve()])
 
     def test_mod_that_cannot_be_inspected(self):
         self.organizer.add_mod("Broken", ["proxy.dll"])
+        self.organizer.settings["load_native_dlls"] = True
         with use_mod_settings(self.organizer, {}, {"Broken": RuntimeError("no tree")}):
             self.assertEqual(names(game_for(self.organizer).executableForcedLoads()), [])
 
     def test_other_games_seamless_is_never_loaded(self):
         self.organizer.add_mod("Wrong", ["DLLs/nrsc.dll", "nrsc.dll"])
-        self.assertEqual(names(game_for(self.organizer).executableForcedLoads()), [])
+        game = approve_native_dlls(game_for(self.organizer))
+        self.assertEqual(names(game.executableForcedLoads()), [])
         night = FakeOrganizer()
         night.add_mod("Wrong", ["DLLs/ersc.dll"])
-        self.assertEqual(names(game_for(night, nightreign=True).executableForcedLoads()), [])
+        game = approve_native_dlls(game_for(night, nightreign=True))
+        self.assertEqual(names(game.executableForcedLoads()), [])
 
     def test_file_list_errors(self):
         self.organizer.add_mod("A", ["DLLs/a.dll", "proxy.dll"])
-        game = game_for(self.organizer)
+        game = approve_native_dlls(game_for(self.organizer))
         with mock.patch.object(self.organizer, "findFiles", side_effect=RuntimeError("busy")), \
                 mock.patch.object(self.organizer, "getFileOrigins", side_effect=RuntimeError("busy")):
             self.assertEqual(names(game.executableForcedLoads()), [])
@@ -291,7 +298,7 @@ class ForcedLoads(unittest.TestCase):
     def test_physical_paths_from_mo2(self):
         # MO2 can answer findFiles with the files' real paths
         root = self.organizer.add_mod("A", ["DLLs/a.dll", "mods/b.dll"])
-        game = game_for(self.organizer)
+        game = approve_native_dlls(game_for(self.organizer))
         real = [str(root / "DLLs" / "a.dll"), str(root / "mods" / "b.dll"), "Z:/elsewhere/c.dll",
                 "DLLs/readme.txt", "tool.dll"]
         with mock.patch.object(self.organizer, "findFiles",
@@ -301,7 +308,7 @@ class ForcedLoads(unittest.TestCase):
 
     def test_missing_bridge_and_me3_compat(self):
         self.organizer.add_mod("A", ["DLLs/reforged.dll"])
-        game = game_for(self.organizer)
+        game = approve_native_dlls(game_for(self.organizer))
         with mock.patch.object(forced_loads, "GAMES_DIR", Path(self.organizer.base) / "no-games"), \
                 mock.patch("basic_games.games.eldenring.environment.GAMES_DIR",
                            Path(self.organizer.base) / "no-games"):
@@ -313,7 +320,7 @@ class ForcedLoads(unittest.TestCase):
         self.organizer.add_mod("A", ["DLLs/a.dll"])
         self.organizer.write_profile_ini(HEADER + "native_1 = SeamlessCoop/ersc.dll\nmod_1 = Seamless\n"
                                          "enabled_1 = false\nnative_2 = DLLs/a.dll\nmod_2 = A\n")
-        game = game_for(self.organizer)
+        game = approve_native_dlls(game_for(self.organizer))
         self.assertEqual(names(game.executableForcedLoads()), ["a.dll"])
         self.assertEqual(game._seamless_initializer(), [])
         self.organizer.settings["load_native_dlls"] = False
