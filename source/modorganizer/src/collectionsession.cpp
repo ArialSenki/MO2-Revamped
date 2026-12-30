@@ -1,4 +1,5 @@
 #include "collectionsession.h"
+#include "archivebudget.h"
 #include "testerevents.h"
 #include "collectionnames.h"
 
@@ -310,6 +311,11 @@ void CollectionSession::onExtractionProgress(int percent)
 void CollectionSession::setScaleForTest(int divisor)
 {
   g_scale = std::max(1, divisor);
+}
+
+void CollectionSession::setExtractionSpaceLimitForTest(std::function<qint64()> limit)
+{
+  m_extractionSpaceLimit = std::move(limit);
 }
 
 void CollectionSession::setSwitchProfile(std::function<bool(const QString&)> f)
@@ -3220,6 +3226,75 @@ void runOnWorker(int& waiting, std::function<void()> job)
 }
 }  // namespace
 
+// confirmSpace() is an estimate based on downloads. The two paths that bypass
+// InstallationManager must also check the actual selection on the target volume.
+bool CollectionSession::extractModFiles(Archive& archive, const QString& target,
+                                        QString& error)
+{
+  bool ok = false;
+  runOnWorker(m_waiting, [&, limit = m_extractionSpaceLimit] {
+    try {
+      using Budget = Revamped::ExtractionBudget;
+      const auto spaceError = tr("Not enough free space or extraction limit exceeded "
+                                 "(128 GiB, with 512 MiB left free).");
+      QStorageInfo volume(target);
+      auto available = [&]() -> qint64 {
+        const qint64 bytes = volume.isValid() && volume.isReady()
+                                 ? volume.bytesAvailable() : -1;
+        return limit ? qMin(bytes, limit()) : bytes;
+      };
+      Budget budget(available());
+      const quint64 initial = budget.remaining;
+      for (const auto* file : archive.getFileList()) {
+        if (!budget.admit(file->getSize(), file->getOutputFilePaths().size())) {
+          error = spaceError;
+          return;
+        }
+      }
+
+      // Check the running byte count on every write. Refresh the volume on
+      // the first write, then at most 8 MiB apart, more often near the reserve.
+      const quint64 ceiling = initial - budget.remaining;
+      constexpr qint64 reserve = qint64(Budget::reserve);
+      quint64 nextCheck = 0;
+      bool stopped = false;
+      auto progress = [&](Archive::ProgressType type, quint64 current, quint64) {
+        if (stopped || type != Archive::ProgressType::EXTRACTION) {
+          return;
+        }
+        if (current <= ceiling) {
+          if (current < nextCheck) {
+            return;
+          }
+          volume.refresh();
+          const qint64 free = available();
+          if (free >= reserve) {
+            nextCheck = current + qMin<quint64>(8ULL << 20, quint64(free - reserve));
+            return;
+          }
+        }
+        stopped = true;
+        archive.cancel();
+      };
+      const bool extracted = archive.extract(
+          target.toStdWString(), progress, {}, [&error](const std::wstring& message) {
+            error = QString::fromStdWString(message);
+          });
+      // A late cancellation may still return success. Check the last partial
+      // interval too, including archives for which no progress was reported.
+      volume.refresh();
+      if (stopped || available() < reserve) {
+        error = spaceError;
+        return;
+      }
+      ok = extracted && error.isEmpty();
+    } catch (const std::exception& ex) {
+      error = QString::fromUtf8(ex.what());
+    }
+  });
+  return ok;
+}
+
 bool CollectionSession::installBundle(int row)
 {
   Entry& e        = m_entries[row];
@@ -3290,18 +3365,7 @@ bool CollectionSession::installBundle(int row)
   }
 
   if (ok) {
-    // on a worker: the window keeps painting through a large archive
-    runOnWorker(m_waiting, [&] {
-      try {
-        ok = archive->extract(target.toStdWString(), {}, {},
-                              [&error](const std::wstring& message) {
-                                error = QString::fromStdWString(message);
-                              });
-      } catch (const std::exception& ex) {  // cov-exclude: the archive library reports its errors through the callback, not by throwing
-        ok    = false;  // cov-exclude: as above
-        error = QString::fromUtf8(ex.what());  // cov-exclude: as above
-      }  // cov-exclude: as above
-    });
+    ok = extractModFiles(*archive, target, error);
   }
 
   // what was written stays in the folder
@@ -3444,18 +3508,7 @@ bool CollectionSession::installRootMod(int row, bool* handled)
     f->addOutputFilePath(QDir::toNativeSeparators(relative).toStdWString());
   }
   if (ok) {
-    // on a worker: the window keeps painting through a large archive
-    runOnWorker(m_waiting, [&] {
-      try {
-        ok = archive->extract(target.toStdWString(), {}, {},
-                              [&error](const std::wstring& message) {
-                                error = QString::fromStdWString(message);
-                              });
-      } catch (const std::exception& ex) {  // cov-exclude: the archive library reports its errors through the callback, not by throwing
-        ok    = false;  // cov-exclude: as above
-        error = QString::fromUtf8(ex.what());  // cov-exclude: as above
-      }  // cov-exclude: as above
-    });
+    ok = extractModFiles(*archive, target, error);
   }
   // what was written stays in the folder
   // cov-exclude-begin: the paths written are the ones checked above, and the archive library gives none back

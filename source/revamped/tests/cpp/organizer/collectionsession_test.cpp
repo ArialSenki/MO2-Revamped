@@ -7,6 +7,7 @@
 // temp folder, real zip archives (the archive library reads them) and replies the test drives.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests collectionsession_test
 #include "collectionsession.h"
+#include "archivebudget.h"
 
 #include "../fault_seam.h"
 #include "collectionfiles.h"
@@ -2959,6 +2960,49 @@ void testBundles()
     const auto& u = entry(r, "Unsafe");
     CHECK(u.status == Status::Failed || u.status == Status::Installed);
   }
+  // Only the two selected outputs count, each with a minimum allocation of
+  // 4 KiB. Simulate reduced space without filling the machine's disk.
+  const QByteArray budgetArchive = archiveOf(
+      manifestOf(QJsonArray{bundle("Budget", "good")}),
+      {{"bundled/good/a.bin", "a"}, {"bundled/good/b.bin", "b"},
+       {"bundled/other/large.bin", QByteArray(16384, 'x')}});
+  constexpr qint64 reserve = qint64(Revamped::ExtractionBudget::reserve);
+  const auto checkSpace = [&](const QString& name, qint64 before, int dropAt,
+                              bool succeeds) {
+    int probes = 0;
+    Rig r(name);
+    r.host.refreshNow = true;
+    readyWith(r, budgetArchive, {});
+    r.s->setExtractionSpaceLimitForTest([&] {
+      // Drop below the reserve on just one check, even on the last write.
+      ++probes;
+      return probes == dropAt ? reserve - 1 : before;
+    });
+    startCurrent(r);
+    CHECK(runUntilHandled(r));
+    const auto& mod = entry(r, "Budget");
+    CHECK(mod.status == (succeeds ? Status::Installed : Status::Failed));
+    CHECK(r.host.finished.size() == 1 && r.host.finished.front() == succeeds);
+    CHECK(QFile::exists(r.root + "/mods/Budget/a.bin") == succeeds);
+    CHECK(QFile::exists(r.root + "/mods/Budget/b.bin") == succeeds);
+    CHECK(!QFile::exists(r.root + "/mods/Budget/large.bin"));
+    if (!succeeds) {
+      CHECK(mod.reason.contains("Not enough free space"));
+      CHECK(!QFileInfo::exists(r.root + "/mods/Budget"));
+      CHECK(r.host.refreshedMods.empty());
+    }
+    if (before < reserve + 8192) {
+      CHECK(probes == 1);  // preflight stopped before extraction
+    } else {
+      CHECK(probes >= (dropAt == 2 ? 2 : 3));
+    }
+  };
+  checkSpace("bundle-space-exact", reserve + 8192, 0, true);
+  checkSpace("bundle-space-short", reserve + 8191, 0, false);
+  checkSpace("bundle-space-drops", reserve + 8192, 2, false);
+  checkSpace("bundle-space-final", reserve + 8192, 3, false);
+  checkSpace("bundle-space-unknown", -1, 0, false);
+
   // the archive is gone when its mods are installed
   {
     Rig r("bundle-gone");
@@ -3057,6 +3101,30 @@ void testRootMods()
   // a mod with installer choices is the installer's
   CHECK(entry(r, "Choices").status == Status::Installed && !entry(r, "Choices").rootLayout);
   CloseHandle(locked);
+
+  // A root-layout archive is handled here even on a budget failure. Its
+  // download size cannot authorize extraction or a fallback to an installer.
+  {
+    Rig limited("root-space");
+    limited.host.refreshNow = true;
+    readyWith(limited, archiveOf(manifestOf(QJsonArray{rootMod("Loader", 1)})),
+              {nexusFile(1001, 1, "Loader", false, "x.zip", 10)});
+    const auto file = limited.host.outputDir + "/file1001.zip";
+    write(file, insttest::zipOf({{"skse64_loader.exe", "exe"},
+                                 {"Data/a.bin", QByteArray(8193, 'a')}}));
+    limited.host.downloads.push_back(dl(1001, 1, READY, "file1001.zip", 10, file));
+    limited.s->setExtractionSpaceLimitForTest([] {
+      return qint64(Revamped::ExtractionBudget::reserve) + 4096 + 8192;
+    });
+    startCurrent(limited);
+    CHECK(runUntilHandled(limited));
+    const auto& loader = entry(limited, "Loader");
+    CHECK(loader.status == Status::Failed && !loader.rootLayout);
+    CHECK(loader.reason.contains("Not enough free space"));
+    CHECK(limited.host.finished.size() == 1 && !limited.host.finished.front());
+    CHECK(limited.host.installs.empty());
+    CHECK(!QFileInfo::exists(limited.root + "/mods/Loader"));
+  }
 
   // where the data folder isn't in the game's: no layout of the game's folder
   {

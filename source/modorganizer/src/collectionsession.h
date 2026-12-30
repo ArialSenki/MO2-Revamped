@@ -27,6 +27,7 @@ class QThread;
 #include <map>
 #include <vector>
 
+class Archive;
 class OrganizerCore;
 class QNetworkReply;
 
@@ -121,6 +122,8 @@ public:
 
   // for the tests only: the waits and the size limits divided by this
   static void setScaleForTest(int divisor);
+  // Only reduces the free space seen by an extraction. Called on its worker.
+  void setExtractionSpaceLimitForTest(std::function<qint64()> limit);
 
   // the main window switches profiles and runs LOOT
   void setSwitchProfile(std::function<bool(const QString&)> f);
@@ -377,6 +380,7 @@ private:
   QTimer m_scanTimer;
   QTimer m_watchdog;
   std::function<bool(const QString&)> m_switchProfile;
+  std::function<qint64()> m_extractionSpaceLimit;
 
   void setStage(Stage s);
   void fail(const QString& message);
@@ -421,6 +425,7 @@ private:
   void pumpInstall();
   bool installEntry(int row);
   bool installBundle(int row);
+  bool extractModFiles(Archive& archive, const QString& target, QString& error);
   // a mod Vortex puts in the game's folder (script extender, ENB): its files
   // into Root/, its data folder's into the mod's own folder
   bool installRootMod(int row, bool* handled);
