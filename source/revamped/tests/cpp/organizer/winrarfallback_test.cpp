@@ -6,6 +6,8 @@
 // through (FolderArchive: listing, links left out, extraction to the output paths the installers chose,
 // progress, cancel, a path leaving the folder, files that can't be written).
 // Build and run: coverage.ps1 -Only organizer -OnlyTests winrarfallback_test
+// Pass --fixtures-only after --out <file> <fixtures> to restrict the run to
+// the stand-ins and omit the deliberate crash, registry and folder tests.
 #include "winrarfallback.h"
 #include "winrarbudget.h"
 
@@ -18,6 +20,7 @@
 #include <QProcess>
 #include <QProgressDialog>
 #include <QSettings>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QWidget>
@@ -131,7 +134,77 @@ void versions()
 
 // ---- extracting with WinRAR
 
-void extracting(QWidget& parent)
+void isolation(QWidget& parent)
+{
+  const QString base = g_root + "/isolated extraction";
+  const QString archive = base + "/input/isolated input.rar";
+  const QString dest = base + "/output folder";
+  kit::write(archive, "sample");
+  CHECK(kit::read(archive) == "sample" && !QFileInfo::exists(archive + ".marker"));
+  const QString cwd = QDir::currentPath();
+  const QByteArray temp = qgetenv("TEMP");
+  const QByteArray tmp = qgetenv("TMP");
+  wchar_t desktop[256]{};
+  DWORD bytes = 0;
+  const bool haveDesktop = GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()),
+                                                     UOI_NAME, desktop, sizeof(desktop), &bytes);
+  CHECK(haveDesktop);
+
+  QString error;
+  bool incomplete = true;
+  const bool extracted = extract(&parent, exe("new"), archive, dest, error, incomplete);
+  if (!extracted) {
+    std::printf("isolated extraction failed: %s\n", qPrintable(error));
+    for (const auto& line : kit::logLines()) {
+      std::printf("%s\n", line.c_str());
+    }
+  }
+  CHECK(extracted && error.isEmpty() && !incomplete);
+  CHECK(kit::read(dest + "/inside.txt") == "sample");
+  CHECK(!QFileInfo::exists(archive + ".marker") && kit::read(archive) == "sample");
+  // The headless worker has its own short-lived desktop. The progress
+  // dialog must stay on the original desktop before and after the call.
+  const QByteArray id = kit::read(dest + "/desktop.txt");
+  const auto name = QString::fromUtf16(
+      reinterpret_cast<const char16_t*>(id.constData()), id.size() / 2);
+  CHECK(id.size() == (12 + 32 + 1) * 2 && name.endsWith(QChar::Null));
+  CHECK(name.chopped(1).contains(QRegularExpression("^MO2_Pruebas_[0-9a-f]{32}$")));
+  CHECK(haveDesktop && id != QByteArray(reinterpret_cast<const char*>(desktop), bytes));
+  wchar_t after[256]{};
+  DWORD afterBytes = 0;
+  CHECK(GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME,
+                                  after, sizeof(after), &afterBytes) &&
+        afterBytes == bytes && QString::fromWCharArray(after) == QString::fromWCharArray(desktop));
+  CHECK(QDir::currentPath() == cwd && qgetenv("TEMP") == temp && qgetenv("TMP") == tmp);
+
+  // An unsigned sibling cannot replace the extractor the user approved.
+  const QString bin = base + "/test binaries";
+  const QString gui = bin + "/WinRAR.exe";
+  const QString rar = base + "/input/select.rar";
+  const QString selected = base + "/selected";
+  CHECK(QDir().mkpath(bin));
+  CHECK(QFile::copy(exe("new"), gui));
+  CHECK(QFile::copy(exe("new"), bin + "/UnRAR.exe"));
+  kit::write(rar, QByteArray::fromHex("526172211a070100"));
+  CHECK(extract(&parent, gui, rar, selected, error, incomplete));
+  CHECK(QFileInfo::exists(selected + "/a.txt") && !incomplete && error.isEmpty());
+
+  // Never reuse a directory supplied by the caller, even with ample space.
+  const QString existing = base + "/caller";
+  const QString regular = base + "/input/mod.rar";
+  kit::write(regular, "sample");
+  CHECK(QDir().mkpath(existing));
+  CHECK(!extract(&parent, exe("new"), regular, existing, error, incomplete));
+  CHECK(QFileInfo(existing).isDir() && QDir(existing).isEmpty());
+  kit::write(existing + "/a.txt", "original");
+  incomplete = true;
+  CHECK(!extract(&parent, exe("new"), regular, existing, error, incomplete));
+  CHECK(error.contains("ZIP") && !incomplete);
+  CHECK(kit::read(existing + "/a.txt") == "original");
+  CHECK(!QFileInfo::exists(existing + "/dir"));
+}
+
+void extracting(QWidget& parent, bool fixturesOnly)
 {
   QString error;
   bool incomplete = true;
@@ -221,15 +294,19 @@ void extracting(QWidget& parent)
   QDir(dest).removeRecursively();
   CHECK(!extract(&parent, exe("new"), g_root + "/archives/fail.rar", dest, error, incomplete));
   CHECK(error.contains("stopped with code 2"));
-  kit::write(g_root + "/archives/crash.rar", "x");
-  CHECK(!extract(&parent, exe("new"), g_root + "/archives/crash.rar", dest, error, incomplete));
-  CHECK(error.contains("stopped with code"));
+  CHECK(!QFileInfo::exists(dest));
+  if (!fixturesOnly) {
+    kit::write(g_root + "/archives/crash.rar", "x");
+    CHECK(!extract(&parent, exe("new"), g_root + "/archives/crash.rar", dest, error, incomplete));
+    CHECK(error.contains("stopped with code"));
+  }
 
   // it says it's done and extracted nothing
   kit::write(g_root + "/archives/nothing.rar", "x");
   QDir(dest).removeRecursively();
   CHECK(!extract(&parent, exe("new"), g_root + "/archives/nothing.rar", dest, error, incomplete));
   CHECK(error.contains("extracted nothing"));
+  CHECK(!QFileInfo::exists(dest));
 
   // a missing executable also has no version that can pass the security gate
   CHECK(!extract(&parent, g_root + "/missing/WinRAR.exe", archive, dest, error, incomplete));
@@ -248,7 +325,7 @@ void extracting(QWidget& parent)
   });
   QDir(dest).removeRecursively();
   CHECK(!extract(&parent, exe("new"), g_root + "/archives/slow.rar", dest, error, incomplete));
-  CHECK(error.isEmpty());
+  CHECK(error.isEmpty() && !incomplete && !QFileInfo::exists(dest));
   // a run with no parent window
   CHECK(extract(nullptr, exe("new"), archive, dest + "2", error, incomplete));
 }
@@ -463,15 +540,22 @@ int main(int argc, char** argv)
   qputenv("TEMP", QDir::toNativeSeparators(g_root + "/tmp").toLocal8Bit());
 
   QWidget parent;
-  std::printf("-- finding\n");
-  finding();
+  const bool fixturesOnly = app.arguments().contains("--fixtures-only");
+  if (!fixturesOnly) {
+    std::printf("-- finding\n");
+    finding();
+  }
   std::printf("-- versions\n");
   versions();
+  std::printf("-- isolation\n");
+  isolation(parent);
   std::printf("-- extracting\n");
-  extracting(parent);
-  std::printf("-- leftovers\n");
-  leftovers();
-  std::printf("-- folderArchive\n");
-  folderArchive();
+  extracting(parent, fixturesOnly);
+  if (!fixturesOnly) {
+    std::printf("-- leftovers\n");
+    leftovers();
+    std::printf("-- folderArchive\n");
+    folderArchive();
+  }
   return kit::finish("winrarfallback_test");
 }

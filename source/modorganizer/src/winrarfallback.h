@@ -36,11 +36,11 @@ bool canHandle(const QString& archivePath);
 QString version(const QString& winrar);
 bool isPatched(const QString& winrar);
 
-// extracts the whole archive into destination (created if missing), showing a
-// window the user can cancel from; refuses WinRAR older than 7.13 or with an
-// unknown version. error is set when it returns false (empty when the user
-// cancelled). incomplete is set when WinRAR finished with non-fatal errors:
-// some files may be missing
+// Extract into a fresh destination with a write-restricted Windows token and
+// a one-process job. Never reuse an existing folder or run without isolation.
+// Only verified WinRAR versions >= 7.13 are allowed. On failure the extractor
+// removes its own partial tree and sets error (empty for user cancellation).
+// On success the caller owns the folder. incomplete indicates non-fatal errors.
 bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
              const QString& destination, QString& error, bool& incomplete);
 

@@ -1685,7 +1685,9 @@ void testWinRAR()
 
   // the folder WinRAR extracted to can't be removed after the install: a file of it is in use
   HANDLE kept = INVALID_HANDLE_VALUE;
+  QString heldFolder;
   e.host.winrarRun = [&](const QString&, const QString& dest, QString&, bool&) {
+    heldFolder = dest;
     write(dest + "/readme.txt", "from winrar");
     kept = CreateFileW((dest + "/readme.txt").toStdWString().c_str(), GENERIC_READ,
                        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
@@ -1697,8 +1699,8 @@ void testWinRAR()
   CHECK(ok(e.install(a, "Rar7")));
   release(kept);
   CHECK(logged("could not remove the WinRAR folder"));
-  for (const QFileInfo& left : QDir::temp().entryInfoList({"MO2 WinRAR *"}, QDir::Dirs | QDir::NoDotAndDotDot)) {
-    QDir(left.absoluteFilePath()).removeRecursively();
+  if (!heldFolder.isEmpty()) {
+    CHECK(QDir(heldFolder).removeRecursively());
   }
 
   // WinRAR fails, or the user cancels it
@@ -1707,13 +1709,29 @@ void testWinRAR()
   write(f.downloads + "/rar.zip", "not a zip at all");
   f.host.winrar = "C:/WinRAR/WinRAR.exe";
   f.host.winrarRun = [](const QString&, const QString& dest, QString& error, bool&) {
+    // A failing extractor cleans up the temporary directory it created.
     write(dest + "/partial.txt", "x");
+    CHECK(QDir(dest).removeRecursively());
     error = "disk on fire";
     return false;
   };
   g_closer->answers.push_back(QMessageBox::Yes);
   CHECK(f.install(f.downloads + "/rar.zip", "Rar").result() == R::RESULT_CANCELED);
   CHECK(logged("disk on fire"));
+  // A directory already present when extraction starts was never ours.
+  QString occupied;
+  f.host.winrarRun = [&](const QString&, const QString& dest, QString& error, bool&) {
+    occupied = dest;
+    write(dest + "/existing.txt", "original");
+    error = "already in use";
+    return false;
+  };
+  g_closer->answers.push_back(QMessageBox::Yes);
+  CHECK(f.install(f.downloads + "/rar.zip", "Rar").result() == R::RESULT_CANCELED);
+  CHECK(!occupied.isEmpty() && f.read(occupied + "/existing.txt") == "original");
+  if (!occupied.isEmpty()) {
+    CHECK(QDir(occupied).removeRecursively());
+  }
   f.host.winrarRun = [](const QString&, const QString&, QString&, bool&) { return false; };
   g_closer->answers.push_back(QMessageBox::Yes);
   CHECK(f.install(f.downloads + "/rar.zip", "Rar").result() == R::RESULT_CANCELED);

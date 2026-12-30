@@ -1274,7 +1274,8 @@ InstallationManager::tryWinRARFallback(const QString& fileName)
   QString error;
   bool incomplete = false;
   if (!m_Host->winrarExtract(parent, winrar, fileName, folder, error, incomplete)) {
-    QDir(folder).removeRecursively();
+    // The extractor removes its own partial output. If folder already existed
+    // it refused to start, and that directory does not belong to this install.
     if (!error.isEmpty()) {
       log::error("WinRAR could not extract {}: {}", fileName, error);
       reportError(tr("WinRAR could not extract the archive: %1").arg(error));
