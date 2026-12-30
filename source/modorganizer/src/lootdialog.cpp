@@ -2,12 +2,13 @@
 #include "fluentdialogs.h"
 #include "fluenticons.h"
 #include "loot.h"
+#include "lootreporttext.h"
 #include "organizercore.h"
 #include "revampedtheme.h"
 #include "mainwindow.h"
 #include "ui_lootdialog.h"
 #include <QBoxLayout>
-#include <QWebChannel>
+#include <QTextBrowser>
 #include <utility.h>
 
 using namespace MOBase;
@@ -47,8 +48,9 @@ public:
 
 void LootDialog::showReport(const QString& text)
 {
-  ui->report->document()->setMarkdown(text, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) |
-                                                QTextDocument::MarkdownNoHTML);
+  ui->report->document()->setMarkdown(
+      text, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectCommonMark) |
+                QTextDocument::MarkdownNoHTML);
 }
 
 LootDialog::LootDialog(QWidget* parent, OrganizerCore& core, Loot& loot)
@@ -187,9 +189,9 @@ void LootDialog::createUI()
   ui->report->setOpenLinks(false);
   ui->report->setOpenExternalLinks(false);
   connect(ui->report, &QTextBrowser::anchorClicked, this, [](const QUrl& url) {
-    if (url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty() &&
-        (url.scheme() == "https" || url.scheme() == "http"))
+    if (LootReportText::isWebLink(url)) {
       shell::Open(url);
+    }
   });
 
   m_expander.set(ui->details, ui->detailsPanel);

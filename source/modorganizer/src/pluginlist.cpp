@@ -1837,15 +1837,15 @@ QString PluginList::makeLootTooltip(const Loot::Plugin& loot) const
 {
   QString s;
 
+  // This view uses Qt rich text and the original LOOT fields, independently
+  // of the Markdown report in the sorting dialog.
   for (auto&& f : loot.incompatibilities) {
-    s += "<li>" +
-         tr("Incompatible with %1")
-             .arg(f.displayName.isEmpty() ? f.name : f.displayName) +
-         "</li>";
+    const auto& name = f.displayName.isEmpty() ? f.name : f.displayName;
+    s += "<li>" + tr("Incompatible with %1").arg(name.toHtmlEscaped()) + "</li>";
   }
 
   for (auto&& m : loot.missingMasters) {
-    s += "<li>" + tr("Depends on missing %1").arg(m) + "</li>";
+    s += "<li>" + tr("Depends on missing %1").arg(m.toHtmlEscaped()) + "</li>";
   }
 
   for (auto&& m : loot.messages) {
@@ -1867,15 +1867,15 @@ QString PluginList::makeLootTooltip(const Loot::Plugin& loot) const
       break;
     }
 
-    s += m.text + "</li>";
+    s += m.text.toHtmlEscaped() + "</li>";
   }
 
   for (auto&& d : loot.dirty) {
-    s += "<li>" + d.toString(false) + "</li>";
+    s += "<li>" + d.toString(false).toHtmlEscaped() + "</li>";
   }
 
   for (auto&& c : loot.clean) {
-    s += "<li>" + c.toString(true) + "</li>";
+    s += "<li>" + c.toString(true).toHtmlEscaped() + "</li>";
   }
 
   if (!s.isEmpty()) {

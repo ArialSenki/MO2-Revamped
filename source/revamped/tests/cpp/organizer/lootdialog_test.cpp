@@ -2,6 +2,7 @@
 #include <QTextBrowser>
 // Build and run: coverage.ps1 -Only organizer -OnlyTests lootdialog_test
 #include "lootdialog.h"
+#include "lootreporttext_checks.h"
 
 #include "testkit.h"
 #include "testlog.h"
@@ -110,6 +111,22 @@ void testDocumentAndLinks()
   CHECK(g_opened.isEmpty());
   emit p.view->anchorClicked(QUrl("https://loot.github.io/"));
   CHECK(g_opened == QStringList{"https://loot.github.io/"});
+  g_opened.clear();
+
+  // Rendering a report alone must not open anything. Only a visible web
+  // address in the message is a link. The filename remains plain text.
+  const QString plugin = "Patch [AE] **optional** https://example.org/mod";
+  const QString link = "http://example.org/guide";
+  loot.lootReport.markdown = "#### " + LootReportText::escape(plugin) +
+                             "\n\n" + LootReportText::message("See " + link);
+  emit loot.finished();
+  QCoreApplication::processEvents();
+  CHECK(p.report().contains(plugin));
+  CHECK(p.report().contains("See " + link));
+  CHECK(loot_test::anchors(*p.view->document()) == QStringList{link});
+  CHECK(g_opened.isEmpty());
+  emit p.view->anchorClicked(QUrl(link));
+  CHECK(g_opened == QStringList{link});
   g_opened.clear();
 }
 
@@ -304,6 +321,7 @@ int main(int argc, char** argv)
   kit::captureLog("lootdialog_test");
 
   testProgressNames();
+  loot_test::checkReportText();
   testDocumentAndLinks();
 
   testOutput();

@@ -1,5 +1,6 @@
 #include "loot.h"
 #include "json.h"
+#include "lootreporttext.h"
 #include "spawn.h"
 #include <log.h>
 #include <report.h>
@@ -320,7 +321,7 @@ QString Loot::Report::errorsMarkdown() const
     s += "### " + tr("Errors") + ":\n";
 
     for (auto&& e : errors) {
-      s += " - " + e + "\n";
+      s += " - " + LootReportText::escape(e) + "\n";
     }
   }
 
@@ -332,7 +333,7 @@ QString Loot::Report::errorsMarkdown() const
     s += "### " + tr("Warnings") + ":\n";
 
     for (auto&& w : warnings) {
-      s += " - " + w + "\n";
+      s += " - " + LootReportText::escape(w) + "\n";
     }
   }
 
@@ -341,10 +342,9 @@ QString Loot::Report::errorsMarkdown() const
 
 QString Loot::Stats::toMarkdown() const
 {
-  return QString("`stats: %1s, lootcli %2, loot %3`")
-      .arg(QString::number(time / 1000.0, 'f', 2))
-      .arg(lootcliVersion)
-      .arg(lootVersion);
+  return LootReportText::code(
+      QString("stats: %1s, lootcli %2, loot %3")
+          .arg(QString::number(time / 1000.0, 'f', 2), lootcliVersion, lootVersion));
 }
 
 QString Loot::Plugin::toMarkdown() const
@@ -360,7 +360,7 @@ QString Loot::Plugin::toMarkdown() const
         fs += ", ";
       }
 
-      fs += f.displayName.isEmpty() ? f.name : f.displayName;
+      fs += LootReportText::escape(f.displayName.isEmpty() ? f.name : f.displayName);
     }
 
     s += fs + "**\n";
@@ -375,7 +375,7 @@ QString Loot::Plugin::toMarkdown() const
         ms += ", ";
       }
 
-      ms += m;
+      ms += LootReportText::escape(m);
     }
 
     s += ms + "**\n";
@@ -390,7 +390,7 @@ QString Loot::Plugin::toMarkdown() const
   }
 
   if (!s.isEmpty()) {
-    s = "#### " + name + "\n" + s;
+    s = "#### " + LootReportText::escape(name) + "\n" + s;
   }
 
   return s;
@@ -416,7 +416,7 @@ QString Loot::Message::toMarkdown() const
   }
   }
 
-  s += text;
+  s += LootReportText::message(text);
 
   return s;
 }

@@ -334,6 +334,34 @@ void markdown()
   CHECK(!ok.toMarkdown().contains("General messages"));
   ok.plugins = {Loot::Plugin{"Quiet.esp"}};
   CHECK(ok.toMarkdown().contains("### Plugins\n"));
+
+  // Keep the template's emphasis and list structure without reinterpreting
+  // punctuation or placeholders in the report's fields.
+  Loot::Plugin patch;
+  patch.name              = "Patch [AE].esp";
+  patch.incompatibilities = {{"One.esp", "**Optional**"}, {"Two_[SE].esm", ""}};
+  patch.missingMasters    = {"Core_1.esm"};
+  patch.messages          = {{log::Info, "Check [details](https://example.org/faq)"}};
+  Loot::Dirty record;
+  record.cleaningUtility = "Tool_2 %2";
+  record.info            = "Read https://example.org/guide";
+  record.itm             = 4;
+  patch.dirty            = {record};
+  const QString patchMd = patch.toMarkdown();
+  CHECK(patchMd.startsWith("#### Patch \\[AE\\].esp\n"));
+  CHECK(patchMd.contains("**Incompatibilities: \\*\\*Optional\\*\\*, Two\\_\\[SE\\].esm**"));
+  CHECK(patchMd.contains("**Missing masters: Core\\_1.esm**"));
+  CHECK(patchMd.contains("Check \\[details\\](<https://example.org/faq>)"));
+  CHECK(patchMd.contains("Tool\\_2 %2 found 4 ITM"));
+  CHECK(patchMd.contains("Read <https://example.org/guide>"));
+  CHECK(record.toString(false).contains("Tool_2 %2 found 4 ITM"));
+  CHECK(record.toMarkdown(true) == "Verified clean by Tool\\_2 %2");
+  r.errors   = {"Patch [AE].esp"};
+  r.warnings = {"A_B_C"};
+  CHECK(r.toMarkdown().contains("### Errors:\n - Patch \\[AE\\].esp\n"));
+  CHECK(r.toMarkdown().contains("### Warnings:\n - A\\_B\\_C\n"));
+  st.lootcliVersion = "1.8 %3";
+  CHECK(st.toMarkdown() == "`stats: 1.23s, lootcli 1.8 %3, loot 0.2`");
 }
 
 // ---- runs

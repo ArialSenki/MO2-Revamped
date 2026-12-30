@@ -1699,7 +1699,7 @@ void testLoot()
   r.list->addLootReport("A.esp", p);
   const QString t = tip(r, "A.esp");
   CHECK(has(t, "<li>Incompatible with X.esp</li>"));
-  CHECK(has(t, "<li>Incompatible with Why <not></li>"));
+  CHECK(has(t, "<li>Incompatible with Why &lt;not&gt;</li>"));
   CHECK(has(t, "<li>Depends on missing M.esm</li>"));
   CHECK(has(t, "<li>Warning: warn</li>") && has(t, "<li>Error: err</li>") && has(t, "<li>info</li>") && has(t, "<li>dbg</li>"));
   CHECK(has(t, "TES5Edit found 3 ITM record(s)") && has(t, " more</li>"));
@@ -1708,6 +1708,22 @@ void testLoot()
   CHECK(icons(r, "A.esp").contains(":/MO/gui/mainwindow/status/warning.svg"));
   CHECK(icons(r, "A.esp").contains(":/MO/gui/mainwindow/status/info.svg"));
   CHECK(icons(r, "A.esp").contains(":/MO/gui/mainwindow/status/cleanup.svg"));
+  // The tooltip is rich text but the values in it are literal LOOT data.
+  Loot::Plugin annotated;
+  annotated.incompatibilities = {{"Forest & Lake.esp", ""}};
+  annotated.missingMasters    = {"Core & Extras.esm"};
+  annotated.messages          = {{log::Info, "Part <2> & notes"}};
+  dirty.info                  = "Edition <AE>";
+  clean.cleaningUtility       = "Edit & Check";
+  annotated.dirty             = {dirty};
+  annotated.clean             = {clean};
+  r.list->addLootReport("A.esp", annotated);
+  const QString annotatedTip = tip(r, "A.esp");
+  CHECK(has(annotatedTip, "<li>Incompatible with Forest &amp; Lake.esp</li>"));
+  CHECK(has(annotatedTip, "<li>Depends on missing Core &amp; Extras.esm</li>"));
+  CHECK(has(annotatedTip, "<li>Part &lt;2&gt; &amp; notes</li>"));
+  CHECK(has(annotatedTip, "Edition &lt;AE&gt;</li>"));
+  CHECK(has(annotatedTip, "Verified clean by Edit &amp; Check"));
   // an empty report adds nothing to the tool tip
   Loot::Plugin none;
   r.list->addLootReport("B.esp", none);
