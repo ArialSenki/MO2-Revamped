@@ -278,19 +278,21 @@ class Game : public IPluginGame
 public:
   Game(QString name, QString shortName) : m_name(name), m_short(shortName) {}
   QString m_name, m_short;
+  QString m_domain;
+  QStringList m_sources, m_valid;
   QString m_directory;
   QMap<QString, QDir> m_secondary;
 
   QString gameName() const override { return m_name; }
   QString gameShortName() const override { return m_short; }
-  QString gameNexusName() const override { return {}; }
-  QStringList primarySources() const override { return {}; }
+  QString gameNexusName() const override { return m_domain; }
+  QStringList primarySources() const override { return m_sources; }
   QDir dataDirectory() const override { return {}; }
   QMap<QString, QDir> secondaryDataDirectories() const override { return m_secondary; }
   QStringList DLCPlugins() const override { return {}; }
   QStringList CCPlugins() const override { return {}; }
   QString displayGameName() const override { return m_name; }
-  QStringList validShortNames() const override { return {}; }
+  QStringList validShortNames() const override { return m_valid; }
   bool init(IOrganizer*) override { return true; }
   QString name() const override { return m_name; }
   QString author() const override { return {}; }
@@ -792,17 +794,48 @@ void testInstall(OrganizerCore& core)
   host.setKeepBackupOnInstall(true);
   CHECK(host.keepBackupOnInstall());
 
-  // Nexus' category, mapped; none when the mappings say to skip it
-  CHECK(host.categoryFor(101) == 11);
+  // Only the active game's catalogue owns these IDs, including offline.
+  Game page("Skyrim Special Edition", "SkyrimSE");
+  page.m_domain = "skyrimspecialedition";
+  page.m_valid = {"Skyrim"};
+  core.game = &page;
   Settings::instance().m_nexus.mappings = true;
-  CHECK(host.categoryFor(0).has_value() ==
-        !InstallDecisions::skipsCategory(0, 0, true));
+  const bool offline = Settings::instance().m_network.offline;
+  Settings::instance().m_network.offline = true;
+  CHECK(host.categoryFor(101, "skyrimse") == 11);
+  CHECK(host.categoryFor(101, "Skyrim Special Edition") == 11);
+  CHECK(host.categoryFor(101, "SkyrimSpecialEdition") == 11);
+  CHECK(host.categoryFor(101, {}) == 11);  // older downloads
+  CHECK(!host.categoryFor(101, "Skyrim"));
+  CHECK(!host.categoryFor(101, "Fallout4"));
+  CHECK(!host.categoryFor(0, "SkyrimSE"));
+  CHECK(!host.categoryFor(5, "SkyrimSE"));
+  CHECK(!host.categoryFor(900, "SkyrimSE"));  // stale index
   Settings::instance().m_nexus.mappings = false;
-  CHECK(host.categoryFor(0).has_value() ==
-        !InstallDecisions::skipsCategory(0, 0, false));
-  CHECK(host.categoryFor(5) == 0);  // not mapped, mappings off: the "none" category
+  CHECK(!host.categoryFor(101, "SkyrimSE"));
   Settings::instance().m_nexus.mappings = true;
-  CHECK(!host.categoryFor(5).has_value());
+  CategoryFactory::instance().readable = false;
+  CHECK(!host.categoryFor(101, "SkyrimSE"));
+  CategoryFactory::instance().readable = true;
+  Settings::instance().m_network.offline = offline;
+
+  Game vr("Skyrim VR", "SkyrimVR");
+  vr.m_sources = {"SkyrimSE"};
+  vr.m_valid = {"Skyrim", "SkyrimSE"};
+  core.game = &vr;
+  CHECK(host.categoryFor(101, "skyrimse") == 11);
+  CHECK(!host.categoryFor(101, "Skyrim"));
+  Game ttw("Tale of Two Wastelands", "TTW");
+  ttw.m_sources = {"FalloutNV"};
+  ttw.m_valid = {"FalloutNV", "Fallout3"};
+  core.game = &ttw;
+  CHECK(host.categoryFor(101, "FalloutNV") == 11);
+  CHECK(!host.categoryFor(101, "Fallout3"));
+  Game fo4vr("Fallout 4 VR", "Fallout4VR");
+  fo4vr.m_valid = {"Fallout4"};
+  core.game = &fo4vr;
+  CHECK(host.categoryFor(101, "Fallout4") == 11);
+  core.game = nullptr;
 
   QString name, version;
   int id = 0;

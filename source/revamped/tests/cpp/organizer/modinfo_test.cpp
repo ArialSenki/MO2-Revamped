@@ -901,6 +901,89 @@ void categoryPersistence()
   CHECK(mod->getDescription().isEmpty());
 }
 
+void applyUnsetNexusCategory()
+{
+  const QVariantMap source{{"modid", 64532}, {"nexusCategory", 100}};
+  auto mod = regular(only("Unassigned", source));
+  CHECK(mod->getCategories().empty());
+  mod->setNotes("pending");
+  {
+    // Applying a cached mapping needs neither a fresh read nor an immediate
+    // write. Save the pending note and the category together afterwards.
+    Hold locked(modDir("Unassigned") + "/meta.ini");
+    CHECK(locked.ok());
+    CHECK(mod->applyNexusCategoryIfUnset());
+  }
+  CHECK(mod->primaryCategory() == 10 && mod->getCategories() == std::set<int>{10});
+  CHECK(!mod->applyNexusCategoryIfUnset());
+  mod->saveMeta();
+  CHECK(metaValue("Unassigned", "category").toString() == "10,");
+  CHECK(metaValue("Unassigned", "notes").toString() == "pending");
+  mod->readMeta();
+  CHECK(mod->primaryCategory() == 10 && !mod->applyNexusCategoryIfUnset());
+
+  auto from = [&](const QString& name, const QVariant& category) {
+    auto meta = source;
+    meta["category"] = category;
+    return regular(only(name, meta));
+  };
+  CHECK(from("EmptyCategory", "")->applyNexusCategoryIfUnset());
+  CHECK(from("ZeroCategory", 0)->applyNexusCategoryIfUnset());
+  mod = from("ClearedInMemory", "0");
+  mod->setCategory(30, true);
+  CHECK(!mod->applyNexusCategoryIfUnset() && mod->primaryCategory() == 30);
+  mod->setCategory(30, false);
+  CHECK(!mod->applyNexusCategoryIfUnset() && mod->getCategories().empty());
+  mod->saveMeta();
+  CHECK(!mod->applyNexusCategoryIfUnset());
+  CHECK(metaValue("ClearedInMemory", "category").toString() == "-1,");
+  mod->readMeta();
+  CHECK(!mod->applyNexusCategoryIfUnset());
+
+  int n = 0;
+  for (const auto& saved : QStringList{"-1", "-1,", "0,", "999", "0,999", "invalid",
+                                       "30,20"}) {
+    const auto name = QString("KeepCategory%1").arg(++n);
+    mod = from(name, saved);
+    const auto before = mod->getCategories();
+    CHECK(!mod->applyNexusCategoryIfUnset() && mod->getCategories() == before);
+    mod->setComments("keep");
+    mod->saveMeta();
+    CHECK(metaValue(name, "category").toString() == saved);
+  }
+  kit::write(makeFolder("ListCategory") + "/meta.ini",
+             "[General]\ncategory=0,0\nmodid=64532\nnexusCategory=100\n");
+  CHECK(!regular(only("ListCategory"))->applyNexusCategoryIfUnset());
+  CHECK(!regular(only("Skip_backup", source))->applyNexusCategoryIfUnset());
+  CHECK(!regular(only("Skip_separator", source))->applyNexusCategoryIfUnset());
+
+  mod = from("PendingNexus", "0");
+  mod->setRepository("Other");
+  CHECK(!mod->applyNexusCategoryIfUnset());
+  mod->setRepository(" nEXus ");
+  mod->setNexusID(0);
+  mod->setNexusCategory(100);
+  CHECK(!mod->applyNexusCategoryIfUnset());
+  mod->setNexusID(80455);
+  CHECK(!mod->applyNexusCategoryIfUnset());
+  mod->setNexusCategory(555);  // unmapped
+  CHECK(!mod->applyNexusCategoryIfUnset());
+  mod->setNexusCategory(100);
+  CHECK(metaValue("PendingNexus", "category").toString() == "0");
+
+  auto& factory = CategoryFactory::instance();
+  {
+    Hold locked(qApp->property("dataPath").toString() + "/categories.dat");
+    CHECK(locked.ok());
+    factory.loadCategories();
+    CHECK(!factory.categoriesReadable() && !mod->applyNexusCategoryIfUnset());
+  }
+  factory.loadCategories();
+  CHECK(mod->applyNexusCategoryIfUnset() && mod->primaryCategory() == 10);
+  mod->saveMeta();
+  CHECK(metaValue("PendingNexus", "category").toString() == "10,");
+}
+
 void categorySourceChanges()
 {
   // Two entries from the same page. Reassigning one must leave the other
@@ -1998,6 +2081,7 @@ int main(int argc, char** argv)
       {"categories", categories},
       {"pluginCategories", pluginCategories},
       {"categoryPersistence", categoryPersistence},
+      {"applyUnsetNexusCategory", applyUnsetNexusCategory},
       {"categorySourceChanges", categorySourceChanges},
       {"descriptionsAndContents", descriptionsAndContents},
       {"nexus", nexus},

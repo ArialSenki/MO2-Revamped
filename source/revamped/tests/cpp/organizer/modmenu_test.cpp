@@ -356,8 +356,19 @@ void nexus()
   // Include the row clicked outside the current selection exactly once.
   r.open("A2", {"A1"});
   CHECK(r.run("Nexus/Use the Nexus category") == N{"remapCategory A2"});
-  a2->m_nexusId = 0;
   a2->m_installationFile.clear();
+  a2->ids = {{42161, 80001}, {80455, 0}};
+  r.open("A2");
+  CHECK(!r.has("Nexus"));
+  a2->ids.insert({80455, 80001});
+  Settings::instance().nexus().mappings = false;
+  r.open("A2");
+  CHECK(!r.has("Nexus"));
+  Settings::instance().nexus().mappings = true;
+  r.open("A2");
+  CHECK(r.run("Nexus/Use the Nexus category") == N{"remapCategory A2"});
+  a2->m_nexusId = 0;
+  a2->ids.clear();
 
   // a mod from another site, with no Nexus id: its page opens for the new version
   a1->m_nexusId = 0;

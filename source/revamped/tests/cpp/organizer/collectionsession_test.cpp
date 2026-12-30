@@ -1106,6 +1106,7 @@ void testEntries()
   CHECK(s.entries()[2].modName == "Elsewhere");
   CHECK(s.entries()[2].byHand);  // a file of another game: by hand
   CHECK(s.entries()[3].modName == "Mod One (2)");  // Nexus' name for that file
+  CHECK(s.entries()[3].categoryId == 0 && s.entries()[3].category.isEmpty());
   // the names of the place, from the collection's
   CHECK(s.profileName() == "My Collection");
   CHECK(s.instanceName() == "My Collection");
@@ -3530,6 +3531,79 @@ void testCategoryMapping()
     const auto* mod = r.host.find(name);
     CHECK(mod && mod->category == id && mod->primaryCategory == id);
   };
+  const auto mixedPages = [&](Rig& r) {
+    r.host.refreshNow = true;
+    QJsonObject a = modJson("A", "nexus", 1, 1001);
+    QJsonObject b = with(modJson("B", "nexus", 2, 1002), "domainName", "fallout4");
+    QJsonObject c = with(modJson("C", "nexus", 3, 1003), "domainName", "Fallout4");
+    c["details"] = QJsonObject{{"category", "Weather"}};
+    readyWith(r, archiveOf(manifestOf(QJsonArray{a, b, c})),
+              {file(0, 42, "User Interface"), file(1, 42, "UI"),
+               file(2, 99, "Weather")});
+    CHECK(entry(r, "A").categoryId == 42);
+    CHECK(!entry(r, "B").byHand && entry(r, "B").categoryId == 0);
+    CHECK(entry(r, "B").category.isEmpty() && entry(r, "C").category.isEmpty());
+    autoArrive(r);
+    startCurrent(r);
+    CHECK(runToEnd(r, 15000));
+    CHECK(r.s->count(Status::Installed) == 3);
+    assigned(r, "B", 0);
+    assigned(r, "C", 100);  // the curator's label, with no foreign mapping
+    CHECK(r.host.categoryByName("Weather") == 100 && r.host.categoryOfNexus(99) == 0);
+  };
+  {
+    // Both pages accept downloads, but only the managed page owns category 42.
+    Rig r("category-secondary");
+    r.skyrim.m_valid = {"fallout4"};
+    r.host.categories = {{17, "UI", 0}, {18, "HUD", 42}};
+    mixedPages(r);
+    assigned(r, "A", 18);
+    CHECK(r.host.categories.size() == 3 && r.host.categoryOfNexus(42) == 18);
+  }
+  {
+    // A game without a page inherits its primary source by domain, even if a
+    // different compatible source is listed first. Its UI alias remains usable.
+    Game vr("SkyrimVR", "", "Skyrim VR", {"Fallout4", "SkyrimSE"});
+    vr.sources = {"SkyrimSE"};
+    Rig r("category-inherited");
+    r.host.managed = &vr;
+    r.host.addGame(&vr);
+    r.host.categories = {{17, "UI", 0}};
+    mixedPages(r);
+    assigned(r, "A", 17);
+    CHECK(r.host.categories.size() == 2 && r.host.categoryOfNexus(42) == 0);
+  }
+  {
+    // Disabling mappings suppresses the remote ID and name, including aliases.
+    // A curator may still set a literal category identical to the remote label.
+    Rig r("category-disabled");
+    store().instance["Settings/category_mappings"] = false;
+    r.host.categories = {{17, "UI", 0}, {18, "HUD", 42}};
+    install(r, {file(0, 42, "User Interface"), file(1, 77, "Weather"),
+                file(2, 99, "User Interface")}, {"", "Weather", ""});
+    assigned(r, "A", 0);
+    assigned(r, "B", 100);
+    assigned(r, "C", 0);
+    CHECK(r.host.categoryOfNexus(77) == 0 && r.host.categoryOfNexus(99) == 0);
+    CHECK(r.host.categories.size() == 3 && r.host.categoryOfNexus(42) == 18);
+  }
+  {
+    // Recheck the preference when the preview is already showing.
+    Rig r("category-disabled-after-preview");
+    r.host.refreshNow = true;
+    r.host.categories = {{18, "HUD", 42}};
+    readyWith(r, sharedCollection({"", "", ""}, {}),
+              {file(0, 42, "User Interface"), file(1, 77, "Weather"), file(2, 0, "")});
+    CHECK(entry(r, "A").categoryId == 42);
+    store().instance["Settings/category_mappings"] = false;
+    autoArrive(r);
+    startCurrent(r);
+    CHECK(runToEnd(r, 15000));
+    CHECK(r.s->count(Status::Installed) == 3);
+    assigned(r, "A", 0);
+    assigned(r, "B", 0);
+    CHECK(entry(r, "A").categoryId == 0 && r.host.categories.size() == 1);
+  }
   {
     // Repeated reports from Nexus and files without a category ID can use UI.
     Rig r("category-ui");

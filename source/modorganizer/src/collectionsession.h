@@ -404,6 +404,7 @@ private:
   void archiveDownloaded();
   void readManifest();
   void buildEntries();
+  void refreshEntryCategories();
   // the rows installed before whose folder is gone: followed to its new name, or to
   // be asked about. claimed: lowercase names of the folders other rows installed
   void followInstalled(const std::vector<int>& rows, QSet<QString> claimed);

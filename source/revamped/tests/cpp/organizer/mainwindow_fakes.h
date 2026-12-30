@@ -424,7 +424,14 @@ class NXMAccessManager : public QObject
 
 public:
   bool isValidated = false;
-  bool validated() const { return isValidated; }
+  bool waiting = false;
+  mutable int validationChecks = 0;
+  bool validateWaiting() const { return waiting; }
+  bool validated() const
+  {
+    ++validationChecks;
+    return isValidated;
+  }
 
 signals:
   void credentialsReceived(const APIUserAccount& user);

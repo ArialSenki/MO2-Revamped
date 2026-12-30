@@ -2,6 +2,7 @@
 #include "archivebudget.h"
 #include "testerevents.h"
 #include "collectionnames.h"
+#include "nexuscategorygame.h"
 
 #include "shared/appconfig.h"
 #include "shared/util.h"
@@ -1389,6 +1390,43 @@ void CollectionSession::followInstalled(const std::vector<int>& rows,
   }
 }
 
+void CollectionSession::refreshEntryCategories()
+{
+  // A collection can download from compatible games. Category IDs and aliases
+  // only belong to the catalogue of the instance's actual Nexus page.
+  const QVariant setting =
+      store().instanceValue(QStringLiteral("Settings/category_mappings"), {});
+  const auto* game = m_host.managedGame();
+  const bool enabled = game && (!setting.isValid() || setting.toBool());
+  QString inheritedDomain;
+  if (enabled && game->gameNexusName().isEmpty()) {
+    const auto sources = game->primarySources() + game->validShortNames();
+    if (!sources.isEmpty()) {
+      if (const auto* primary = m_host.game(sources.front())) {
+        inheritedDomain = primary->gameNexusName();
+      }
+    }
+  }
+  for (Entry& e : m_entries) {
+    e.categoryId = 0;
+    e.category.clear();
+    const auto& mod = modOf(e);
+    if (!enabled || mod.type != SourceType::Nexus) {
+      continue;
+    }
+    const auto domain = domainOf(e).trimmed();
+    if (domain.isEmpty() || (!NexusCategoryGame::matches(game, domain) &&
+                             !sameName(domain, inheritedDomain))) {
+      continue;
+    }
+    const auto it = m_files.find(mod.fileId);
+    if (it != m_files.end() && it->second.modId == mod.modId) {
+      e.categoryId = it->second.categoryId;
+      e.category   = it->second.category;
+    }
+  }
+}
+
 void CollectionSession::buildEntries()
 {
   m_entries.clear();
@@ -1413,12 +1451,11 @@ void CollectionSession::buildEntries()
         if (e.fileVersion.isEmpty()) {
           e.fileVersion = it->second.version;
         }
-        e.categoryId = it->second.categoryId;
-        e.category   = it->second.category;
       }
     }
     m_entries.push_back(e);
   }
+  refreshEntryCategories();
 
   // what was done before
   const QJsonArray saved = m_saved.value("entries").toArray();
@@ -4668,6 +4705,9 @@ void CollectionSession::applyModOrder()
                                                      m_entries[rowOfMod[b]].modName));
   }
 
+  // Settings may have changed since the preview. Keep curator labels on
+  // the manifest independent of the current Nexus mapping preference.
+  refreshEntryCategories();
   // Repeated files in one category are common. Ignore conflicting ID/name
   // pairs for name-based guesses, without losing explicit local mappings.
   QHash<QString, int> nexusNames;

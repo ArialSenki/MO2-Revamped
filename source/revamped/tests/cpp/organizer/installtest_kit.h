@@ -561,7 +561,8 @@ public:
   // runs when the setting is saved: between the user's answer and the copy of the backup
   std::function<void()> onKeepBackupSet;
   std::map<int, int> categories;
-  std::vector<int> categoryAsks;
+  mutable std::vector<int> categoryAsks;
+  mutable QStringList categoryGames;
   std::map<QString, QString> installFiles;  // installed mod -> its archive
   std::vector<std::pair<QString, QString>> repositories;
   // runs when installationFileOf() is asked for: the manager's step between setting a
@@ -618,9 +619,10 @@ public:
       onKeepBackupSet();
     }
   }
-  std::optional<int> categoryFor(int nexusCategory) const override
+  std::optional<int> categoryFor(int nexusCategory, const QString& gameName) const override
   {
-    const_cast<FakeHost*>(this)->categoryAsks.push_back(nexusCategory);
+    categoryAsks.push_back(nexusCategory);
+    categoryGames.push_back(gameName);
     const auto it = categories.find(nexusCategory);
     if (it == categories.end()) {
       return std::nullopt;

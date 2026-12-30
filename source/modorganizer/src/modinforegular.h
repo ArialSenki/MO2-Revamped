@@ -174,6 +174,10 @@ public:
    */
   virtual void addNexusCategory(int categoryID) override;
 
+  // Fill an unassigned install from the cached Nexus category. As with
+  // setCategory, the caller can batch changes before calling saveMeta().
+  bool applyNexusCategoryIfUnset();
+
   /**
    * @brief sets the new primary category of the mod
    * @param categoryID the category to set
@@ -475,6 +479,7 @@ private:
   bool m_HasCustomURL;
   bool m_CategoriesLoaded = false;
   bool m_CategoriesChanged = false;
+  bool m_CategoryUnset = false;
 
   // Game name for the mod, can be different from the actual game running in MO2
   // e.g., for Skyrim / Skyrim SE.

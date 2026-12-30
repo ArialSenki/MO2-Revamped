@@ -1073,7 +1073,16 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
             m_instance->gamePlugin()->steamAPPId(),
             m_instance->gamePlugin()->gameDirectory().absolutePath());
 
-  CategoryFactory::instance().loadCategories();
+  // Use the same catalogue as MainWindow before reading any mod's local IDs.
+  const auto* categoryGame = m_instance->gamePlugin();
+  QString catalogue;
+  if (categoryGame) {
+    catalogue = categoryGame->gameNexusName();
+    if (catalogue.isEmpty()) {
+      catalogue = categoryGame->gameShortName();
+    }
+  }
+  CategoryFactory::instance().loadCategories(catalogue);
   setStartupDiagnosticPhase("application.setup.populate_ui_data");
   m_core->updateExecutablesList();
   m_core->updateModInfoFromDisc();

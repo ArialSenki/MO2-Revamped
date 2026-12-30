@@ -1090,15 +1090,18 @@ void interfaceMappings()
   kit::write(datPath(), "17|UI|0\n18|HUD|0\n");
   kit::write(mapPath(), "-1|User Interface|42\n");
   r.factory.loadCategories();
+  ModInfo::getByIndex(ModInfo::getIndex("A"))->setCategory(17, true);
   r.open();
   CHECK(r.mappingsOf("UI").isEmpty());
   refresh(r);
-  CHECK(r.mappingsOf("UI") == QStringList({"42"}));
+  CHECK(!r.item("UI") && r.mappingsOf("User Interface") == QStringList({"42"}));
   r.driver.imports = {"merge"};
   r.press("Import…");
-  CHECK(!r.item("User Interface") && r.mappingsOf("UI") == QStringList({"42"}));
+  CHECK(r.shape() == "HUD User Interface");
   r.ok();
+  CHECK(lines(datPath()) == QStringList({"17|User Interface|0", "18|HUD|0"}));
   CHECK(lines(mapPath()) == QStringList({"17|User Interface|42"}));
+  CHECK(r.categoriesOf("A") == std::set<int>({17}));
 
   // Import from an older saved list, even without a fresh Nexus reply.
   Rig old;
@@ -1136,6 +1139,185 @@ void interfaceMappings()
   CHECK(ambiguous.shape() == "UI UI");
   ambiguous.ok();
   CHECK(lines(mapPath()) == QStringList({"-1|User Interface|42"}));
+}
+
+void bugfixMappings()
+{
+  Rig both;
+  kit::write(datPath(), "17|UI|0\n24|Bugfixes|0\n14|Patches|24\n");
+  kit::write(mapPath(), "");
+  both.factory.loadCategories();
+  both.open();
+  both.dialog->setNexusRequest(3);
+  both.dialog->nxmGameInfoAvailable(
+      "skyrimse", {}, answer({{"User Interface", 42}, {"Bug Fixes", 815}}), 3);
+  both.settle();
+  CHECK(both.mappingsOf("Bug Fixes") == QStringList({"815"}));
+  CHECK(both.mappingsOf("User Interface") == QStringList({"42"}));
+  bool exactNames = false;
+  for (const auto* label : both.dialog->findChildren<QLabel*>()) {
+    if (label->text().contains("added 2 exact-name mappings.") &&
+        !label->text().contains("→")) {
+      exactNames = true;
+      break;
+    }
+  }
+  CHECK(exactNames);
+  both.driver.imports = {"merge"};
+  both.press("Import…");
+  CHECK(both.shape() == "Bug Fixes(Patches) User Interface");
+  both.ok();
+  CHECK(lines(datPath()) ==
+        QStringList({"17|User Interface|0", "24|Bug Fixes|0", "14|Patches|24"}));
+  CHECK(lines(mapPath()).contains("24|Bug Fixes|815"));
+  CHECK(both.factory.isDescendantOf(14, 24));
+
+  // Import directly from the saved list with a custom local ID.
+  Rig old;
+  kit::write(datPath(), "92|Bugfixes|0\n");
+  kit::write(mapPath(), "-1|Bug Fixes|803\n");
+  old.factory.loadCategories();
+  old.open();
+  old.driver.imports = {"merge"};
+  old.press("Import…");
+  CHECK(!old.item("Bug Fixes") && old.mappingsOf("Bugfixes") == QStringList({"803"}));
+  old.ok();
+  CHECK(lines(mapPath()) == QStringList({"92|Bug Fixes|803"}));
+
+  Rig custom;
+  kit::write(datPath(), "24|Bugfixes|0\n65|Bug Fixes|0\n86|Custom|0\n");
+  kit::write(mapPath(), "86|Bug Fixes|815\n");
+  custom.factory.loadCategories();
+  custom.open();
+  custom.dialog->setNexusRequest(4);
+  custom.dialog->nxmGameInfoAvailable("skyrimse", {}, answer({{"Bug Fixes", 815}}), 4);
+  custom.settle();
+  custom.driver.imports = {"merge"};
+  custom.press("Import…");
+  CHECK(custom.mappingsOf("Custom") == QStringList({"815"}));
+  custom.ok();
+  CHECK(lines(mapPath()) == QStringList({"86|Bug Fixes|815"}));
+
+  Rig ambiguous;
+  kit::write(datPath(), "24|Bugfixes|0\n25|Bugfixes|0\n");
+  kit::write(mapPath(), "-1|Bug Fixes|815\n");
+  ambiguous.factory.loadCategories();
+  ambiguous.open();
+  ambiguous.driver.imports = {"merge"};
+  ambiguous.press("Import…");
+  CHECK(ambiguous.shape() == "Bugfixes Bugfixes");
+  ambiguous.ok();
+  CHECK(lines(mapPath()) == QStringList({"-1|Bug Fixes|815"}));
+}
+
+void nexusNames()
+{
+  const auto refresh = [](Rig& r) {
+    r.dialog->setNexusRequest(3);
+    r.dialog->nxmGameInfoAvailable(
+        "skyrimse", {}, answer({{"User Interface", 42}, {"Bug Fixes", 815}}), 3);
+    r.settle();
+  };
+  const auto merge = [](Rig& r) {
+    r.driver.imports = {"merge"};
+    r.press("Import…");
+  };
+
+  // Upgrading already linked defaults is reversible on both paths. A repeat
+  // import must use the same local IDs instead of creating duplicate rows.
+  Rig linked;
+  kit::write(datPath(), "17|UI|0\n24|Bugfixes|0\n14|Patches|24\n");
+  kit::write(mapPath(), "17|User Interface|42\n24|Bug Fixes|815\n");
+  linked.savedCategories = kit::read(datPath());
+  linked.savedMap        = kit::read(mapPath());
+  linked.factory.loadCategories();
+  for (const bool fromCache : {false, true}) {
+    linked.open();
+    if (fromCache) {
+      merge(linked);
+    } else {
+      refresh(linked);
+    }
+    CHECK(linked.shape() == "Bug Fixes(Patches) User Interface");
+    linked.dialog->reject();
+    CHECK(linked.filesUnchanged());
+    CHECK(linked.factory.getCategoryNameByID(17) == "UI");
+    CHECK(linked.factory.getCategoryNameByID(24) == "Bugfixes");
+  }
+  linked.open();
+  merge(linked);
+  merge(linked);
+  linked.ok();
+  CHECK(lines(datPath()) ==
+        QStringList({"17|User Interface|0", "24|Bug Fixes|0", "14|Patches|24"}));
+  CHECK(kit::read(mapPath()) == linked.savedMap);
+
+  // The same names on custom IDs stay local. The status still explains
+  // where newly matched aliases went when their spelling was not adopted.
+  Rig otherIDs;
+  kit::write(datPath(), "71|UI|0\n92|Bugfixes|0\n");
+  kit::write(mapPath(), "");
+  otherIDs.factory.loadCategories();
+  otherIDs.open();
+  refresh(otherIDs);
+  CHECK(otherIDs.shape() == "Bugfixes UI");
+  CHECK(otherIDs.mappingsOf("UI") == QStringList({"42"}));
+  CHECK(otherIDs.mappingsOf("Bugfixes") == QStringList({"815"}));
+  const auto labels = otherIDs.dialog->findChildren<QLabel*>();
+  CHECK(std::any_of(labels.cbegin(), labels.cend(), [](const auto* label) {
+    return label->text().contains("Bug Fixes → Bugfixes") &&
+           label->text().contains("User Interface → UI");
+  }));
+
+  // A custom parent or additional mapping makes a factory ID insufficient
+  // evidence. A partial response must not discard the other link either.
+  Rig edited;
+  kit::write(datPath(), "17|UI|18\n18|HUD|0\n24|Bugfixes|0\n");
+  kit::write(mapPath(), "17|User Interface|42\n24|Bug Fixes|815\n24|Tools|955\n");
+  edited.factory.loadCategories();
+  edited.open();
+  refresh(edited);
+  merge(edited);
+  CHECK(edited.shape() == "Bugfixes HUD(UI)");
+  edited.ok();
+  CHECK(lines(datPath()).contains("17|UI|18"));
+  CHECK(lines(mapPath()).contains("24|Tools|955"));
+  CHECK(lines(mapPath()).contains("24|Bug Fixes|815"));
+
+  // An ID assigned to another local category must not rename its default
+  // namesake. A rename made in this session also survives a refresh.
+  Rig manual;
+  kit::write(datPath(), "17|UI|0\n18|HUD|0\n24|Bugfixes|0\n");
+  kit::write(mapPath(), "18|User Interface|42\n24|Bug Fixes|815\n");
+  manual.factory.loadCategories();
+  manual.open();
+  manual.choose("Bugfixes");
+  manual.type("My fixes");
+  refresh(manual);
+  merge(manual);
+  CHECK(manual.shape() == "HUD My fixes UI");
+  CHECK(manual.mappingsOf("HUD") == QStringList({"42"}));
+  CHECK(manual.mappingsOf("My fixes") == QStringList({"815"}));
+  manual.ok();
+  CHECK(lines(datPath()).contains("24|My fixes|0"));
+
+  // Nexus itself can supply both spellings or several IDs with the same
+  // name. Neither case authorizes adopting a new name for a linked default.
+  Rig clash;
+  kit::write(datPath(), "17|UI|0\n24|Bugfixes|0\n");
+  kit::write(mapPath(), "17|User Interface|42\n24|Bug Fixes|815\n");
+  clash.factory.loadCategories();
+  clash.open();
+  clash.dialog->setNexusRequest(9);
+  clash.dialog->nxmGameInfoAvailable(
+      "skyrimse", {}, answer({{"User Interface", 42}, {"UI", 43},
+                              {"Bug Fixes", 815}, {"Bug Fixes", 816}}), 9);
+  clash.settle();
+  merge(clash);
+  CHECK(clash.shape() == "Bugfixes UI");
+  clash.ok();
+  CHECK(lines(mapPath()).contains("17|User Interface|42"));
+  CHECK(lines(mapPath()).contains("24|Bug Fixes|815"));
 }
 
 // ---- saved data and a table that aren't as the window writes them
@@ -1594,7 +1776,9 @@ int main(int argc, char** argv)
       {"oddFiles", oddFiles}, {"parentColumn", parentColumn}, {"brokenRows", brokenRows},
       {"saveRetry", saveRetry}, {"storedNames", storedNames},
       {"oddRefresh", oddRefresh}, {"oddImport", oddImport}, {"staleCards", staleCards},
-      {"interfaceMappings", interfaceMappings}, {"importWindow", importWindow}};
+      {"interfaceMappings", interfaceMappings}, {"bugfixMappings", bugfixMappings},
+      {"nexusNames", nexusNames},
+      {"importWindow", importWindow}};
   const QByteArray only = qgetenv("MO2R_CD_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {

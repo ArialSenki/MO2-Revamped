@@ -627,6 +627,46 @@ void CategoriesDialog::nexusRefresh_clicked()
   CategoryFactory::instance().refreshNexusCategories(this);
 }
 
+namespace
+{
+// The name index has already ruled out duplicate names and literal matches.
+// Check the original links before any remap can make a custom row look unused.
+bool adoptNexusName(QTableWidget* table, int row, int nexusID, const QString& name)
+{
+  const auto* idItem     = table->item(row, 0);
+  auto* nameItem         = table->item(row, 1);
+  const auto* parentItem = table->item(row, 2);
+  if (nexusID <= 0 || !idItem || !nameItem || !parentItem) {
+    return false;
+  }
+  bool valid = false;
+  const int parent = parentItem->text().toInt(&valid);
+  if (!valid || !CategoryFactory::isDefaultAlias(
+                    idItem->text().toInt(), nameItem->text(), parent, name)) {
+    return false;
+  }
+  for (int other = 0; other < table->rowCount(); ++other) {
+    const auto* item = table->item(other, 3);
+    if (!item) {
+      continue;
+    }
+    const auto links = item->data(Qt::UserRole).toList();
+    if (other == row && links.size() > 1) {
+      return false;
+    }
+    for (const auto& entry : links) {
+      const int id = entry.toList().value(1).toInt();
+      if ((other == row && id != nexusID) || (other != row && id == nexusID)) {
+        return false;
+      }
+    }
+  }
+  // Only the editable row changes. Its ID, children and mod assignments stay put.
+  nameItem->setText(name);
+  return true;
+}
+}  // namespace
+
 void CategoriesDialog::nexusImport_clicked()
 {
   if (m_nexusRequest >= 0) {
@@ -731,6 +771,14 @@ void CategoriesDialog::nexusImport_clicked()
       }
     }
     for (int i = 0; i < list->count(); ++i) {
+      const auto* item = list->item(i);
+      const auto match = nameIndex.match(item->text());
+      if (match.alias && match.target >= 0) {
+        adoptNexusName(table, match.target, item->data(Qt::UserRole).toInt(),
+                       item->text());
+      }
+    }
+    for (int i = 0; i < list->count(); ++i) {
       QString name = list->item(i)->data(Qt::DisplayRole).toString();
       int nexusID  = list->item(i)->data(Qt::UserRole).toInt();
       QVariantList nexusData;
@@ -743,14 +791,9 @@ void CategoriesDialog::nexusImport_clicked()
       nexusCatItem->setData(Qt::UserRole, nexusData);
       nexusCatItem->setFlags(nexusCatItem->flags() & ~Qt::ItemIsEditable);
 
-      const QString key = name.trimmed().toCaseFolded();
-      const int existingRow = nameIndex.match(name);
-      const auto uiKey = QStringLiteral("ui");
-      const bool ambiguousAlias =
-          key == QStringLiteral("user interface") && !nameIndex.counts.contains(uiKey) &&
-          nameIndex.local.contains(uiKey);
-      if (existingRow < 0 && (ambiguousAlias || nameIndex.local.contains(key) ||
-                              nameIndex.counts.value(key) != 1)) {
+      const auto match      = nameIndex.match(name);
+      const int existingRow = match.target;
+      if (existingRow < 0 && !match.canCreate) {
         // Do not create another namesake when the match is ambiguous.
         continue;
       }
@@ -913,9 +956,10 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
 
   QHash<int, int> targetRows;
   QSet<int> replacedIDs;
+  QSet<int> newAliases;
   int preservedAssignments = 0;
   int exactNameMappings    = 0;
-  QString alias;
+  QString aliases;
   for (const auto& category : refreshedCategories) {
     const QString key = category.name().trimmed().toCaseFolded();
     int idMatchRow = -1;
@@ -974,13 +1018,13 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
         ++preservedAssignments;
       }
     } else {
-      targetRow = nameIndex.match(category.name());
+      const auto match = nameIndex.match(category.name());
+      targetRow        = match.target;
       if (targetRow >= 0) {
-        if (nameIndex.local.value(key, -1) == targetRow) {
+        if (!match.alias) {
           ++exactNameMappings;
         } else {
-          alias = QStringLiteral("  ·  %1 → %2")
-                      .arg(category.name().trimmed(), table->item(targetRow, 1)->text());
+          newAliases.insert(category.ID());
         }
       }
     }
@@ -1035,6 +1079,22 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
     mapping.append(category.name().trimmed());
     mapping.append(category.ID());
     rowMappings[target.value()].append(QVariant::fromValue(mapping));
+
+    // Include a previously linked ID, even when no name lookup was needed
+    // to choose its destination. Never rename a different, manual destination.
+    const auto match = nameIndex.match(category.name());
+    if (match.alias && match.target == target.value()) {
+      const bool renamed =
+          adoptNexusName(table, match.target, category.ID(), category.name());
+      if (newAliases.contains(category.ID())) {
+        if (renamed) {
+          ++exactNameMappings;
+        } else {
+          aliases += QStringLiteral("  ·  %1 → %2")
+                         .arg(category.name(), table->item(match.target, 1)->text());
+        }
+      }
+    }
   }
 
   for (int row = 0; row < table->rowCount(); ++row) {
@@ -1069,7 +1129,7 @@ void CategoriesDialog::nxmGameInfoAvailable(QString gameName, QVariant,
       tr("Loaded %1 Nexus categories for %2. Kept %3 existing assignments and added %4 exact-name mappings.")
           .arg(QString::number(refreshedCategories.size()), gameDisplayName,
                QString::number(preservedAssignments),
-               QString::number(exactNameMappings)) + alias);
+               QString::number(exactNameMappings)) + aliases);
 }
 
 void CategoriesDialog::nxmRequestFailed(QString, int, int, QVariant, int requestID,

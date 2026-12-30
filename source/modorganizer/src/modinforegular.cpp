@@ -260,6 +260,9 @@ void ModInfoRegular::readMeta()
   }
 
   readCategories(metaFile.value("category"));
+  if (metaFile.status() != QSettings::NoError) {
+    m_CategoryUnset = false;
+  }
 
   m_InstalledFileIDs.clear();
   int numFiles = metaFile.beginReadArray("installedFiles");
@@ -339,9 +342,16 @@ void ModInfoRegular::readCategories(const QVariant& saved)
   m_PrimaryCategory = -1;
   // QSettings returns an unquoted, comma-separated INI value as a
   // QStringList. MO2's own quoted value is a single string.
-  const auto categories = saved.metaType().id() == QMetaType::QStringList
+  const int type   = saved.metaType().id();
+  const auto value = type == QMetaType::QStringList ? QString{} : saved.toString();
+  // Do not infer this from an empty set. Unknown local IDs and explicit
+  // clears ("-1,") also leave it empty. Even a one-item list is a choice.
+  m_CategoryUnset = !saved.isValid() ||
+                    (type == QMetaType::QString && (value.isEmpty() || value == "0")) ||
+                    (type == QMetaType::Int && saved.toInt() == 0);
+  const auto categories = type == QMetaType::QStringList
                               ? saved.toStringList()
-                              : saved.toString().split(',', Qt::SkipEmptyParts);
+                              : value.split(',', Qt::SkipEmptyParts);
   for (const auto& text : categories) {
     bool ok              = false;
     const int categoryID = text.toInt(&ok);
@@ -606,6 +616,9 @@ void ModInfoRegular::setCategory(int categoryID, bool active)
       }
     }
   }
+  // Keep a deliberate clear distinct from an unmapped installation even
+  // after saving resets the dirty flag.
+  m_CategoryUnset     = false;
   m_CategoriesChanged = true;
   m_MetaInfoChanged   = true;
 }
@@ -777,6 +790,17 @@ void ModInfoRegular::addNexusCategory(int categoryID)
   if (index != 0) {
     setCategory(categories.getCategoryID(index), true);
   }
+}
+
+bool ModInfoRegular::applyNexusCategoryIfUnset()
+{
+  if (!m_CategoryUnset || !m_CategoriesLoaded || !m_Categories.empty() || isBackup() ||
+      isSeparator() || nexusId() <= 0 || getNexusCategory() <= 0 ||
+      !usesNexusRepository() || !CategoryFactory::instance().categoriesReadable()) {
+    return false;
+  }
+  addNexusCategory(getNexusCategory());
+  return !m_Categories.empty();
 }
 
 void ModInfoRegular::setIsEndorsed(bool endorsed)

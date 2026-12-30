@@ -116,6 +116,18 @@ All directories must be writable.
   counter and **Clear Nexus cache**.
 - **Download server priority:** the servers you prefer, top first.
 
+### Offline categories
+
+On Windows, new instances use [the game's Nexus categories](../nexus-categories.md)
+from the first launch. You can choose a category without an account or a connection.
+MO2 keeps your custom names and assignments when you already have a list.
+
+MO2 can assign a category during installation when the download includes Nexus
+metadata. If you have only an archive with no metadata, choose a category manually.
+Connecting to Nexus lets MO2 refresh the list and fill in missing assignments.
+Turn off category mappings in **Settings > Nexus** to disable automatic assignment.
+The separate **Auto assign categories** action can replace your manual choices.
+
 ## Plugins
 
 Settings > **Plugins** lists MO2's plugins by kind: games, installers, tools,

@@ -1,5 +1,6 @@
 #include "modlistviewactions.h"
 #include "reinstallarchive.h"
+#include "nexuscategorygame.h"
 #include "../../revamped/safeinput.h"
 #include "revampedtheme.h"
 
@@ -259,17 +260,8 @@ bool matchesDownloadGame(const QString& game, const QString& installed,
 // Older installations sometimes kept the Nexus mod category only beside the
 // download. An external archive has an absolute installationFile, while a
 // download in the instance is relative to its downloads directory.
-int nexusCategoryFor(ModInfo& mod, const OrganizerCore& core)
+int categoryFromSidecar(const ModInfo& mod, const OrganizerCore& core)
 {
-  const auto source = mod.repository().trimmed();
-  if (!source.isEmpty() && source.compare("Nexus", Qt::CaseInsensitive) != 0) {
-    return 0;
-  }
-  const int known = mod.getNexusCategory();
-  if (known > 0) {
-    return known;
-  }
-
   const auto saved = QDir::fromNativeSeparators(mod.installationFile());
   const bool absolute = QDir::isAbsolutePath(saved);
   // Validate path components after the local drive/root. Reject resources,
@@ -311,10 +303,94 @@ int nexusCategoryFor(ModInfo& mod, const OrganizerCore& core)
     return 0;
   }
 
-  // Save even an unmapped ID so the user can link it after deleting the archive.
-  mod.setNexusCategory(category);
   return category;
 }
+
+// A download can be renamed after installation. Index complete records once
+// per action, only if a mod actually needs the fallback. A Nexus page alone
+// is not evidence that the file belongs to this installation.
+class DownloadCategories
+{
+public:
+  int resolve(ModInfo& mod, OrganizerCore& core)
+  {
+    if (!NexusCategoryGame::matches(core.managedGame(), mod.gameName())) {
+      return 0;
+    }
+    const auto source = mod.repository().trimmed();
+    if (!source.isEmpty() && source.compare("Nexus", Qt::CaseInsensitive) != 0) {
+      return 0;
+    }
+    if (const int known = mod.getNexusCategory(); known > 0) {
+      return known;
+    }
+    int category = categoryFromSidecar(mod, core);
+    if (category <= 0) {
+      category = fromInstalledFiles(mod, core);
+    }
+    if (category > 0) {
+      // Cache even an unmapped ID for a later catalogue refresh.
+      mod.setNexusCategory(category);
+    }
+    return category;
+  }
+
+private:
+  void build(const DownloadManager& downloads)
+  {
+    m_built = true;
+    for (int i = 0; i < downloads.numTotalDownloads(); ++i) {
+      const auto state = downloads.getState(i);
+      if (state != DownloadManager::STATE_READY &&
+          state != DownloadManager::STATE_INSTALLED &&
+          state != DownloadManager::STATE_UNINSTALLED) {
+        continue;
+      }
+      const auto* info = downloads.getFileInfo(i);
+      if (!info || info->modID <= 0 || info->fileID <= 0 || info->categoryID <= 0 ||
+          info->gameName.isEmpty() ||
+          info->repository.trimmed().compare("Nexus", Qt::CaseInsensitive) != 0) {
+        continue;
+      }
+      m_files.emplace(std::pair{info->modID, info->fileID},
+                      std::pair{info->gameName, info->categoryID});
+    }
+  }
+
+  int fromInstalledFiles(const ModInfo& mod, OrganizerCore& core)
+  {
+    if (mod.nexusId() <= 0 || mod.gameName().isEmpty()) {
+      return 0;
+    }
+    int category = 0;
+    for (const auto& file : mod.installedFiles()) {
+      if (file.first != mod.nexusId() || file.second <= 0) {
+        continue;
+      }
+      if (!m_built) {
+        const auto* downloads = core.downloadManager();
+        if (!downloads) {
+          return 0;
+        }
+        build(*downloads);
+      }
+      const auto [first, last] = m_files.equal_range(file);
+      for (auto it = first; it != last; ++it) {
+        const auto& [game, id] = it->second;
+        if (matchesDownloadGame(game, mod.gameName(), core)) {
+          if (category > 0 && category != id) {
+            return 0;
+          }
+          category = id;
+        }
+      }
+    }
+    return category;
+  }
+
+  bool m_built = false;
+  std::multimap<std::pair<int, int>, std::pair<QString, int>> m_files;
+};
 
 bool confirmCategoryAssignment(QWidget* parent, bool* hideWarning)
 {
@@ -673,6 +749,10 @@ void ModListViewActions::checkModsForUpdates() const
 
 void ModListViewActions::assignCategories() const
 {
+  if (!m_core.settings().nexus().categoryMappings() ||
+      !CategoryFactory::instance().categoriesReadable()) {
+    return;
+  }
   if (!GlobalSettings::hideAssignCategoriesQuestion()) {
     bool hideWarning = false;
     if (!confirmCategoryAssignment(m_parent, &hideWarning)) {
@@ -687,12 +767,13 @@ void ModListViewActions::assignCategories() const
   int assigned = 0;
   QStringList withoutCategory;
   std::map<int, QStringList> unmapped;
+  DownloadCategories downloads;
   for (auto mod : m_core.modList()->allMods()) {
     ModInfo::Ptr modInfo = ModInfo::getByName(mod);
     if (modInfo == nullptr || modInfo->isSeparator() || modInfo->isForeign() ||
         modInfo->isOverwrite() || modInfo->isBackup())
       continue;
-    const int nexusCategory = nexusCategoryFor(*modInfo, m_core);
+    const int nexusCategory = downloads.resolve(*modInfo, m_core);
     if (nexusCategory <= 0) {
       withoutCategory << modInfo->name();
       continue;
@@ -1977,13 +2058,18 @@ void ModListViewActions::willNotEndorsed(const QModelIndexList& indices) const
 
 void ModListViewActions::remapCategory(const QModelIndexList& indices) const
 {
+  if (!m_core.settings().nexus().categoryMappings() ||
+      !CategoryFactory::instance().categoriesReadable()) {
+    return;
+  }
+  DownloadCategories downloads;
   for (auto& idx : indices) {
     ModInfo::Ptr modInfo = ModInfo::getByIndex(idx.data(ModList::IndexRole).toInt());
     if (!modInfo || modInfo->isSeparator() || modInfo->isForeign() ||
         modInfo->isOverwrite() || modInfo->isBackup())
       continue;
 
-    const int categoryID = nexusCategoryFor(*modInfo, m_core);
+    const int categoryID = downloads.resolve(*modInfo, m_core);
     if (categoryID <= 0) {
       continue;
     }

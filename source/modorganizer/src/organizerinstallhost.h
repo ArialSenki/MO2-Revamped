@@ -23,7 +23,7 @@ public:
 
   bool keepBackupOnInstall() const override;
   void setKeepBackupOnInstall(bool keep) override;
-  std::optional<int> categoryFor(int nexusCategory) const override;
+  std::optional<int> categoryFor(int nexusCategory, const QString& gameName) const override;
 
   void parseNexusFileName(const QString& fileName, QString& modName, int& modID,
                           QString& version) const override;

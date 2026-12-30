@@ -967,6 +967,97 @@ void testDownloadCategories()
   CHECK(b->m_primary == 99 && b->getCategories() == std::set<int>({10, 99}));
 }
 
+void testRenamedDownloadCategory()
+{
+  Rig r;
+  GlobalSettings::hideQuestion = true;
+  // Synthetic file and category IDs. The title must not be used for matching.
+  CategoryFactory::instance().nexus = {{901, 1}, {902, 2}};
+  const auto mod = r.add("NGIO NG 2.4.0 Beta 8");
+  mod->m_nexusId          = 42161;
+  mod->m_installationFile = "old.7z";
+  mod->ids                = {{42161, 80001}};
+  auto& dl = r.core.downloads;
+  const auto path = g_root + "/downloads/renamed.7z";
+  kit::write(path);
+  using D = DownloadManager;
+  const D::Entry valid{path, "skyrimspecialedition", 42161, 80001,
+                       D::STATE_INSTALLED, 901, " Nexus "};
+  dl.files = {valid};
+  r.actions->assignCategories();
+  CHECK(mod->m_nexusCategory == 901 && mod->m_primary == 10);
+  mod->m_installationFile.clear();
+  mod->setCategory(99, true);
+  mod->setPrimaryCategory(99);
+  mod->m_nexusCategory = 0;
+  r.actions->remapCategory(r.rows({0}));
+  CHECK(mod->m_nexusCategory == 901 && mod->m_primary == 10);
+  CHECK(mod->getCategories() == std::set<int>({10, 99}));
+
+  const auto unchanged = [&] {
+    mod->m_nexusCategory = 0;
+    mod->setPrimaryCategory(99);
+    r.actions->remapCategory(r.rows({0}));
+    CHECK(mod->m_nexusCategory == 0 && mod->m_primary == 99);
+  };
+  dl.files[0].gameName = "Skyrim";
+  unchanged();
+  dl.files[0].gameName.clear();
+  unchanged();
+  dl.files[0] = valid;
+  dl.files[0].repository = "Other";
+  unchanged();
+  dl.files[0] = valid;
+  dl.files[0].state = D::STATE_PAUSED;
+  unchanged();
+  dl.files[0] = valid;
+  dl.files[0].categoryID = 0;
+  dl.files[0].fileCategory = 901;
+  unchanged();
+  dl.files[0] = valid;
+  dl.files[0].fileID = 80002;
+  unchanged();
+  dl.files[0] = valid;
+  mod->ids.clear();
+  unchanged();
+  mod->ids = {{42161, 80001}};
+  mod->m_nexusId = 42162;
+  unchanged();
+  mod->m_nexusId = 42161;
+  dl.files.push_back(valid);
+  dl.files.back().categoryID = 902;
+  unchanged();
+  dl.files.back().fileID = 80002;
+  mod->ids.insert({42161, 80002});
+  unchanged();
+  // An unrelated game with the same IDs must not cause ambiguity.
+  dl.files.back().gameName = "Fallout4";
+  dl.files.push_back(valid);
+  dl.files.back().state = D::STATE_UNINSTALLED;
+  dl.files.back().gameName = "SkyrimSE";
+  auto other = r.add("Different title");
+  other->m_nexusId = 42161;
+  other->ids = {{42161, 80001}};
+  dl.lookups = 0;
+  r.actions->assignCategories();
+  CHECK(mod->m_nexusCategory == 901 && mod->m_primary == 10);
+  CHECK(other->m_nexusCategory == 901 && other->m_primary == 10);
+  CHECK(dl.lookups == static_cast<int>(dl.files.size()));
+  dl.lookups = 0;
+  r.actions->assignCategories();
+  CHECK(dl.lookups == 0);
+  mod->setCategory(99, true);
+  mod->setPrimaryCategory(99);
+  mod->m_game = "Skyrim";
+  r.actions->assignCategories();
+  CHECK(mod->m_primary == 99);
+  mod->m_game = "SkyrimSE";
+  r.core.m_settings.mappings = false;
+  r.actions->assignCategories();
+  r.actions->remapCategory(r.rows({0}));
+  CHECK(mod->m_primary == 99);
+}
+
 void testCategoriesOfAll()
 {
   Rig r;
@@ -2433,6 +2524,7 @@ int main(int argc, char** argv)
   testUpdates();
   testCategories();
   testDownloadCategories();
+  testRenamedDownloadCategory();
   testCategoriesOfAll();
   testSetCategories();
   testSorting();

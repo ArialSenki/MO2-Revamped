@@ -71,9 +71,9 @@ DownloadMeta readDownloadMeta(const QString& metaName, int modID)
   return m;
 }
 
-bool skipsCategory(int nexusCategory, unsigned int categoryIndex, bool mappingsInUse)
+bool canMapCategory(int nexusCategory, bool mappingsInUse, bool categoriesReadable)
 {
-  return nexusCategory != 0 && categoryIndex == 0U && mappingsInUse;
+  return nexusCategory > 0 && mappingsInUse && categoriesReadable;
 }
 
 QString guessVersion(const QString& version, const QString& fileName,

@@ -18,6 +18,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "categories.h"
+#include "nexusgamecategories.h"
+#include <QCryptographicHash>
 #include "fluenticons.h"
 
 #include <log.h>
@@ -90,7 +92,20 @@ QString CategoryFactory::nexusMappingFilePath()
   return qApp->property("dataPath").toString() + "/nexuscatmap.dat";
 }
 
-void CategoryFactory::loadCategories()
+static std::vector<CategoryFactory::NexusCategory> bundledCategories(const QString& game)
+{
+  std::vector<CategoryFactory::NexusCategory> entries;
+  if (const auto* catalog = NexusGameCategories::find(game)) {
+    entries.reserve(catalog->count);
+    for (int i = 0; i < catalog->count; ++i) {
+      const auto& entry = catalog->entries[i];
+      entries.emplace_back(QString::fromUtf8(entry.name), entry.id);
+    }
+  }
+  return entries;
+}
+
+void CategoryFactory::loadCategories(const QString& game)
 {
   reset();
   m_Unreadable.clear();
@@ -287,9 +302,14 @@ void CategoryFactory::loadCategories()
   }
 
   std::sort(m_Categories.begin(), m_Categories.end());
-  if (needLoad)
-    loadDefaultCategories();
-  // after the defaults: they have parents too, and none of them showed as having children
+  // A clean instance has a real game catalogue even before signing in. The
+  // two on-disk files, including an intentionally empty list, take precedence.
+  m_BundledGame = game;
+  if (categories == Read::Missing && mapping == Read::Missing) {
+    for (const auto& entry : bundledCategories(game)) {
+      addCategory(entry.ID(), entry.name(), {entry}, 0);
+    }
+  }
   setParents();
 }
 
@@ -380,7 +400,7 @@ bool CategoryFactory::saveCategories()
   return saveCatalog(*this);
 }
 
-bool CategoryFactory::saveCatalog(CategoryFactory& pending)
+bool CategoryFactory::saveCatalog(CategoryFactory& pending, bool background)
 {
   if (!m_Unreadable.isEmpty()) {
     // said once, not at every change
@@ -395,7 +415,7 @@ bool CategoryFactory::saveCatalog(CategoryFactory& pending)
   }
   // A failure message may dispatch events. Keep the active catalogue intact
   // until both files are in place, even while the message is on screen.
-  if (!pending.writeCategories()) {
+  if (!pending.writeCategories(background)) {
     return false;
   }
   if (&pending != this) {
@@ -405,16 +425,23 @@ bool CategoryFactory::saveCatalog(CategoryFactory& pending)
   return true;
 }
 
-bool CategoryFactory::writeCategories() const
+bool CategoryFactory::writeCategories(bool background) const
 {
+  const auto failed = [background](const QString& message) {
+    if (background) {
+      log::error("{}", message);
+    } else {
+      reportError(message);
+    }
+    return false;
+  };
   // Stage both files before replacing either. If the second replacement
   // fails, restore the previous local IDs so they still match the old map.
   const QString path = categoriesFilePath();
   QByteArray previous;
   const Read old = readWhole(path, previous, false);
   if (old == Read::Unreadable) {
-    reportError(tr("Failed to save custom categories"));
-    return false;
+    return failed(tr("Failed to save custom categories"));
   }
   bool savingMap = false;
   try {
@@ -432,8 +459,7 @@ bool CategoryFactory::writeCategories() const
           .append("\n");
     }
     if (categoryFile->write(next) != next.size() || !categoryFile->flush()) {
-      reportError(tr("Failed to save custom categories"));
-      return false;
+      return failed(tr("Failed to save custom categories"));
     }
 
     savingMap = true;
@@ -444,13 +470,11 @@ bool CategoryFactory::writeCategories() const
       line.append(cleanCategoryName(nexMap.second.name()).toUtf8()).append("|");
       line.append(QByteArray::number(nexMap.second.ID())).append("\n");
       if (nexusMapFile->write(line) != line.size()) {
-        reportError(tr("Failed to save nexus category mappings"));
-        return false;
+        return failed(tr("Failed to save nexus category mappings"));
       }
     }
     if (!nexusMapFile->flush()) {
-      reportError(tr("Failed to save nexus category mappings"));
-      return false;
+      return failed(tr("Failed to save nexus category mappings"));
     }
 
     savingMap = false;
@@ -458,8 +482,7 @@ bool CategoryFactory::writeCategories() const
     if (old == Read::Done && previous != next &&
         (!rollback.open(QIODevice::WriteOnly) ||
          rollback.write(previous) != previous.size() || !rollback.flush())) {
-      reportError(tr("Failed to save custom categories"));
-      return false;
+      return failed(tr("Failed to save custom categories"));
     }
     categoryFile.commit();
     savingMap = true;
@@ -477,9 +500,8 @@ bool CategoryFactory::writeCategories() const
       throw;
     }
   } catch (const std::exception&) {
-    reportError(savingMap ? tr("Failed to save nexus category mappings")
-                          : tr("Failed to save custom categories"));
-    return false;
+    return failed(savingMap ? tr("Failed to save nexus category mappings")
+                            : tr("Failed to save custom categories"));
   }
   return true;
 }
@@ -545,23 +567,29 @@ void CategoryFactory::NexusNames::addNexus(const QString& name)
   ++counts[name.trimmed().toCaseFolded()];
 }
 
-int CategoryFactory::NexusNames::match(const QString& name) const
+CategoryFactory::NexusNames::Match
+CategoryFactory::NexusNames::match(const QString& name) const
 {
   const auto key = name.trimmed().toCaseFolded();
   if (counts.value(key) != 1) {
-    return -1;
+    return {};
   }
+  // A duplicate local name has target -1. Never create another namesake or
+  // fall back to an alias in place of an ambiguous literal match.
   if (local.contains(key)) {
-    return local.value(key);
+    return {local.value(key), false, false};
   }
 
-  // Nexus calls MO2's default UI category "User Interface". Never steal a
-  // literal UI mapping if a game supplies both, or guess from a numeric ID.
-  const auto ui = QStringLiteral("ui");
-  if (key == QStringLiteral("user interface") && !counts.contains(ui)) {
-    return local.value(ui, -1);
+  // Only use known Nexus names for MO2 defaults. Reserve the local name for
+  // its literal Nexus counterpart if the game supplies both spellings.
+  static const QHash<QString, QString> aliases{
+      {QStringLiteral("user interface"), QStringLiteral("ui")},
+      {QStringLiteral("bug fixes"), QStringLiteral("bugfixes")}};
+  const auto alias = aliases.value(key);
+  if (!alias.isEmpty() && !counts.contains(alias) && local.contains(alias)) {
+    return {local.value(alias), false, true};
   }
-  return -1;
+  return {-1, true, false};
 }
 
 std::vector<CategoryFactory::NexusCategory>
@@ -605,9 +633,136 @@ bool CategoryFactory::setNexusCategories(
   return saveCatalog(pending);
 }
 
+bool CategoryFactory::isDefaultAlias(int localID, const QString& localName,
+                                     int parentID, const QString& nexusName)
+{
+  return parentID == 0 &&
+         ((localID == 17 && localName == "UI" &&
+           nexusName.compare("User Interface", Qt::CaseInsensitive) == 0) ||
+          (localID == 24 && localName == "Bugfixes" &&
+           nexusName.compare("Bug Fixes", Qt::CaseInsensitive) == 0));
+}
+
+bool CategoryFactory::sameCatalog(const CategoryFactory& other) const
+{
+  // NexusCategory::operator== compares only the remote ID.
+  return std::equal(m_Categories.begin(), m_Categories.end(),
+                    other.m_Categories.begin(), other.m_Categories.end(),
+                    [](const auto& a, const auto& b) {
+                      return a.ID() == b.ID() && a.name() == b.name() &&
+                             a.parentID() == b.parentID();
+                    }) &&
+         std::equal(m_NexusMap.begin(), m_NexusMap.end(),
+                    other.m_NexusMap.begin(), other.m_NexusMap.end(),
+                    [](const auto& a, const auto& b) {
+                      return a.first == b.first && a.second.name() == b.second.name() &&
+                             a.second.categoryID() == b.second.categoryID();
+                    });
+}
+
+namespace
+{
+bool legacyID(int id)
+{
+  return id > 0 && id <= 59 && id != 56 && id != 57;
+}
+}  // namespace
+
+bool CategoryFactory::hasLegacyTemplate() const
+{
+  // Only the fingerprint of the original rows remains in the application.
+  // Never identify a template from a few matching names in a custom list.
+  if (m_Categories.size() < 58) {
+    return false;
+  }
+  QByteArray rows;
+  for (int id = 1; id <= 59; ++id) {
+    if (!legacyID(id)) {
+      continue;
+    }
+    const auto index = m_IDMap.find(id);
+    if (index == m_IDMap.end()) {
+      return false;
+    }
+    const auto& row = m_Categories[index->second];
+    auto name = row.name();
+    if (id == 17 && name == "User Interface") {
+      name = "UI";
+    } else if (id == 24 && name == "Bug Fixes") {
+      name = "Bugfixes";
+    }
+    rows += QByteArray::number(id) + '|' + name.toUtf8() + '|' +
+            QByteArray::number(row.parentID()) + '\n';
+  }
+  return QCryptographicHash::hash(rows, QCryptographicHash::Sha256).toHex() ==
+         "926c653d952b4e963eba99b23e161f59adffb881460235c33eace9fe7d58a2f9";
+}
+
+bool CategoryFactory::migrateBundledCategories(const std::set<int>& inUse)
+{
+  if (!categoriesReadable() || !hasLegacyTemplate()) {
+    return false;
+  }
+  return syncNexusCategories(bundledCategories(m_BundledGame), inUse, true);
+}
+
+void CategoryFactory::retireUnusedDefaults(const std::set<int>& inUse)
+{
+  auto keep = inUse;
+  keep.insert(0);
+  for (const auto& [id, entry] : m_NexusMap) {
+    if (entry.categoryID() > 0) {
+      keep.insert(entry.categoryID());
+    }
+  }
+  for (const auto& row : m_Categories) {
+    if (!legacyID(row.ID())) {
+      keep.insert(row.ID());
+    }
+  }
+  // A referenced child may precede its parent in the file.
+  for (int id : std::vector<int>(keep.begin(), keep.end())) {
+    while (categoryExists(id)) {
+      id = m_Categories[m_IDMap.at(id)].parentID();
+      if (!keep.insert(id).second) {
+        break;
+      }
+    }
+  }
+  std::erase_if(m_Categories, [&](const auto& row) { return !keep.contains(row.ID()); });
+  m_IDMap.clear();
+  for (unsigned int i = 0; i < m_Categories.size(); ++i) {
+    m_IDMap[m_Categories[i].ID()] = i;
+  }
+}
+
+bool CategoryFactory::syncNexusCategories(const std::vector<NexusCategory>& incoming,
+                                           const std::set<int>& inUse, bool automatic)
+{
+  const auto candidates = uniqueNexusCategories(incoming);
+  if (candidates.empty() || !categoriesReadable()) {
+    return false;
+  }
+  CategoryFactory pending;
+  pending.copyCatalog(*this);
+  // Additions precede retirement so an old ID can never be reused in this pass.
+  // Old versions wrote -1 for every unmatched name on a stock template.
+  // On a customised list it can instead mean a deliberate unlink.
+  const bool legacy = hasLegacyTemplate();
+  pending.mergeNexusCategories(candidates, true, true, &inUse, automatic && !legacy);
+  if (legacy) {
+    pending.retireUnusedDefaults(inUse);
+  }
+  pending.setParents();
+  if (automatic && sameCatalog(pending)) {
+    return true;
+  }
+  return saveCatalog(pending, automatic);
+}
+
 void CategoryFactory::mergeNexusCategories(
     const std::vector<CategoryFactory::NexusCategory>& candidates, bool matchNames,
-    bool createMissing)
+    bool createMissing, const std::set<int>* inUse, bool automatic)
 {
   if (m_Categories.empty()) {
     reset();
@@ -661,6 +816,15 @@ void CategoryFactory::mergeNexusCategories(
     }
   }
 
+  // Prefer the actual game ID when free. If it is reserved, already belongs
+  // to a local row or is used by a mod, retain a separate local ID instead.
+  std::set<int> reserved;
+  if (inUse) {
+    reserved = *inUse;
+    for (const auto& c : candidates) {
+      reserved.insert(c.ID());
+    }
+  }
   int nextID = 1;
   for (const auto& nexusCat : candidates) {
     NexusCategory current = nexusCat;
@@ -669,17 +833,27 @@ void CategoryFactory::mergeNexusCategories(
         categoryExists(existing->second.categoryID()) &&
         !repairedLegacyIDs.count(nexusCat.ID())) {
       current.setCategoryID(existing->second.categoryID());
+    } else if (automatic && existing != m_NexusMap.end() &&
+               existing->second.categoryID() <= 0) {
+      // An explicit unlink in the editor persists across background refreshes.
+      current.setCategoryID(-1);
     } else if (matchNames) {
+      const auto match = names.match(nexusCat.name());
+      int target       = match.target;
       const auto key = nexusCat.name().toCaseFolded();
-      int target = names.match(nexusCat.name());
-      const auto ui = QStringLiteral("ui");
-      const bool ambiguousAlias =
-          key == QStringLiteral("user interface") && !names.counts.contains(ui) &&
-          names.local.contains(ui);
-      if (createMissing && target < 0 && !ambiguousAlias && !names.local.contains(key) &&
-          names.counts.value(key) == 1) {
-        target = nextCategoryID(nextID);
-        nextID = target + 1;
+      const bool distinctIDs = inUse && names.counts.value(key) > 1 &&
+                               !names.local.contains(key);
+      if (createMissing && (match.canCreate || distinctIDs)) {
+        const int remote = nexusCat.ID();
+        if (inUse && !categoryExists(remote) && !inUse->contains(remote) &&
+            (remote < Checked || remote > Tracked)) {
+          target = remote;
+        } else {
+          do {
+            target = nextCategoryID(nextID);
+            nextID = target + 1;
+          } while (reserved.contains(target));
+        }
         addCategory(target, nexusCat.name(), 0);
       }
       current.setCategoryID(target);
@@ -691,13 +865,36 @@ void CategoryFactory::mergeNexusCategories(
   // return an incomplete or empty list, and refreshing must not silently erase
   // a user's local-to-Nexus category mappings.
   for (const auto& existing : m_NexusMap) {
-    if (existing.second.categoryID() > 0 &&
+    if ((existing.second.categoryID() > 0 || inUse) &&
         refreshed.find(existing.first) == refreshed.end() &&
         repairedLegacyIDs.find(existing.first) == repairedLegacyIDs.end()) {
       refreshed.emplace(existing.first, existing.second);
     }
   }
 
+  if (inUse) {
+    std::map<int, int> links;
+    for (const auto& [id, entry] : refreshed) {
+      ++links[entry.categoryID()];
+    }
+    for (const auto& candidate : candidates) {
+      const int id = refreshed.at(candidate.ID()).categoryID();
+      if (id <= 0 || links[id] != 1 || !categoryExists(id)) {
+        continue;
+      }
+      auto& row            = m_Categories[m_IDMap.at(id)];
+      const auto match     = names.match(candidate.name());
+      const auto prior     = m_NexusMap.find(candidate.ID());
+      const bool stockName = match.alias && match.target == id &&
+          isDefaultAlias(id, row.name(), row.parentID(), candidate.name());
+      const bool sameSource = id == candidate.ID() && prior != m_NexusMap.end() &&
+          prior->second.categoryID() == id && prior->second.name() == row.name() &&
+          (match.canCreate || match.target == id);
+      if (stockName || sameSource) {
+        row.setName(candidate.name());
+      }
+    }
+  }
   m_NexusMap = std::move(refreshed);
 }
 
@@ -732,70 +929,6 @@ bool CategoryFactory::isNexusGameRootCategory(const QString& name, int nexusID,
 void CategoryFactory::refreshNexusCategories(CategoriesDialog* dialog)
 {
   emit nexusCategoryRefresh(dialog);
-}
-
-void CategoryFactory::loadDefaultCategories()
-{
-  // the order here is relevant as it defines the order in which the
-  // mods appear in the combo box
-  addCategory(1, "Animations", 0);
-  addCategory(52, "Poses", 1);
-  addCategory(2, "Armour", 0);
-  addCategory(53, "Power Armor", 2);
-  addCategory(3, "Audio", 0);
-  addCategory(38, "Music", 0);
-  addCategory(39, "Voice", 0);
-  addCategory(5, "Clothing", 0);
-  addCategory(41, "Jewelry", 5);
-  addCategory(42, "Backpacks", 5);
-  addCategory(6, "Collectables", 0);
-  addCategory(28, "Companions", 0);
-  addCategory(7, "Creatures, Mounts, & Vehicles", 0);
-  addCategory(8, "Factions", 0);
-  addCategory(9, "Gameplay", 0);
-  addCategory(27, "Combat", 9);
-  addCategory(43, "Crafting", 9);
-  addCategory(48, "Overhauls", 9);
-  addCategory(49, "Perks", 9);
-  addCategory(54, "Radio", 9);
-  addCategory(55, "Shouts", 9);
-  addCategory(22, "Skills & Levelling", 9);
-  addCategory(58, "Weather & Lighting", 9);
-  addCategory(44, "Equipment", 43);
-  addCategory(45, "Home/Settlement", 43);
-  addCategory(10, "Body, Face, & Hair", 0);
-  // MO2 Revamped: its own number, upstream gave it Voice's (39)
-  addCategory(59, "Tattoos", 10);
-  addCategory(40, "Character Presets", 0);
-  addCategory(11, "Items", 0);
-  addCategory(32, "Mercantile", 0);
-  addCategory(37, "Ammo", 11);
-  addCategory(19, "Weapons", 11);
-  addCategory(36, "Weapon & Armour Sets", 11);
-  addCategory(23, "Player Homes", 0);
-  addCategory(25, "Castles & Mansions", 23);
-  addCategory(51, "Settlements", 23);
-  addCategory(12, "Locations", 0);
-  addCategory(4, "Cities", 12);
-  addCategory(31, "Landscape Changes", 0);
-  addCategory(29, "Environment", 0);
-  addCategory(30, "Immersion", 0);
-  addCategory(20, "Magic", 0);
-  addCategory(21, "Models & Textures", 0);
-  addCategory(33, "Modders resources", 0);
-  addCategory(13, "NPCs", 0);
-  addCategory(24, "Bugfixes", 0);
-  addCategory(14, "Patches", 24);
-  addCategory(35, "Utilities", 0);
-  addCategory(26, "Cheats", 0);
-  addCategory(15, "Quests", 0);
-  addCategory(16, "Races & Classes", 0);
-  addCategory(34, "Stealth", 0);
-  addCategory(17, "UI", 0);
-  addCategory(18, "Visuals", 0);
-  addCategory(50, "Pip-Boy", 18);
-  addCategory(46, "Shader Presets", 0);
-  addCategory(47, "Miscellaneous", 0);
 }
 
 int CategoryFactory::getParentID(unsigned int index) const

@@ -262,6 +262,7 @@ void testMetaFile()
   CHECK(e.meta("Nice Mod", "repository").toString() == "Nexus");
   CHECK(e.meta("Nice Mod", "nexusFileStatus").toInt() == 3);
   CHECK(e.meta("Nice Mod", "gameName").toString() == "skyrimspecialedition");
+  CHECK(e.host.categoryGames == QStringList{"skyrimspecialedition"});
 
   // a Nexus category with no entry in the mapping: the install goes on without one
   Env f("im-meta2");
@@ -272,10 +273,26 @@ void testMetaFile()
   CHECK(f.meta("Plain", "nexusCategory").toInt() == 7);
   CHECK(logged("no mapping"));
   CHECK(f.host.categoryAsks == std::vector<int>{7});
+  CHECK(f.host.categoryGames == QStringList{QString()});
 }
 
 void testInstalledCategories()
 {
+  // Nexus sync can complete while the installer is choosing files.
+  Env late("im-category-late");
+  const auto pending = late.zip("Pending.zip", simpleFiles());
+  write(pending + ".meta",
+        "[General]\nmodID=5\ngameName=SkyrimSE\ncategory=42\nrepository=Nexus\n");
+  late.simple.m_Do = [&](auto&, auto&) {
+    CHECK(late.host.categoryAsks.empty());
+    late.host.categories[42] = 17;
+  };
+  CHECK(ok(late.install(pending, "Pending")));
+  CHECK(late.host.categoryAsks == std::vector<int>{42});
+  CHECK(late.host.categoryGames == QStringList{"SkyrimSE"});
+  CHECK(late.meta("Pending", "category").toInt() == 17);
+  CHECK(late.meta("Pending", "nexusCategory").toInt() == 42);
+
   // IDs belonging to another repository must not pick a local Nexus mapping.
   Env external("im-category-other");
   external.host.categories[42] = 17;
@@ -289,6 +306,19 @@ void testInstalledCategories()
 
   for (const auto action : {Act::Merge, Act::Replace}) {
     const bool merge = action == Act::Merge;
+    // With no game in the download, resolve against the existing mod's page.
+    // A missing local mapping must not erase the remote category.
+    Env old(merge ? "im-category-old-merge" : "im-category-old-replace");
+    makeInstalled(old, "Old", "[General]\ngameName=Fallout4\nmodid=5\ncategory=0\n");
+    old.host.overwrites.push_back(IInstallHost::OverwriteAnswer{action, false});
+    const auto legacy = old.zip("Old.zip", simpleFiles());
+    write(legacy + ".meta", "[General]\nmodID=5\ncategory=42\nrepository=Nexus\n");
+    CHECK(ok(old.install(legacy, "Old")));
+    CHECK(old.host.categoryGames == QStringList{"Fallout4"});
+    CHECK(old.meta("Old", "gameName").toString() == "Fallout4");
+    CHECK(old.meta("Old", "category").toString() == "0");
+    CHECK(old.meta("Old", "nexusCategory").toInt() == 42);
+
     Env e(merge ? "im-category-merge" : "im-category-replace");
     e.host.categories[42] = 17;
     makeInstalled(e, "Interface", "[General]\nmodid=64532\ncategory=\"48,9\"\nnotes=mine\n");

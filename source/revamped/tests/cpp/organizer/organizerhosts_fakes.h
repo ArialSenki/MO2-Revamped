@@ -551,6 +551,8 @@ public:
   // the ids and names, by index
   std::vector<std::pair<int, QString>> categories{{0, "None"}, {11, "Armour"}, {12, "Weapons"}};
   int added = 13;  // what addCategory() answers
+  bool readable = true;
+  bool categoriesReadable() const { return readable; }
 
   static CategoryFactory& instance()
   {

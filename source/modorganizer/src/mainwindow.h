@@ -310,9 +310,9 @@ private:
 
   bool createBackup(const QString& filePath, const QDateTime& time, bool removeOld = true);
   bool backUpBeforeRestore(const QStringList& files);
-  // MO2 Revamped: the first start's wiki and category questions, and the
-  // category mapping reminder, after the window shows
-  void askFirstStartQuestions();
+  void syncCategoriesWhenReady();
+  void requestCategories(bool automatic);
+  void applyCachedNexusCategories();
 
   void offerReplacedModsRecovery();
   void offerMergeRecovery();
@@ -408,8 +408,12 @@ private:
   std::unique_ptr<SavesTab> m_SavesTab;
 
   int m_OldProfileIndex;
-  // the Nexus game info request of importCategories(), -1 when none waits
+  // Only the window's own request may update the catalogue. The editor
+  // receives the same signal, but owns a separate, cancellable draft.
   int m_categoryImportRequest = -1;
+  bool m_categoryImportAutomatic = false;
+  bool m_categorySyncAttempted = false;
+  QString m_categoryImportDomain;
 
   QStringList m_DefaultArchives;
 
@@ -444,8 +448,6 @@ private:
   std::mutex m_CheckForProblemsMutex;
   // MO2 Revamped: the checks still running, waited for in cleanup()
   QList<QFuture<void>> m_ProblemChecks;
-
-  QVersionNumber m_LastVersion;
 
   Executable* getSelectedExecutable();
 

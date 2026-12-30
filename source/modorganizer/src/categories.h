@@ -109,6 +109,7 @@ public:
     int parentID() const { return m_ParentID; }
     void setParentID(int id) { m_ParentID = id; }
     QString name() const { return m_Name; }
+    void setName(const QString& name) { m_Name = name; }
     bool hasChildren() const { return m_HasChildren; }
     void setHasChildren(bool b) { m_HasChildren = b; }
 
@@ -130,7 +131,8 @@ public:
   /**
    * @brief read categories from file
    */
-  void loadCategories();
+  void loadCategories(const QString& game = {});
+  bool migrateBundledCategories(const std::set<int>& inUse);
 
   bool categoriesReadable() const { return m_Unreadable.isEmpty(); }
 
@@ -142,6 +144,13 @@ public:
   // createMissing is for an explicit import, never a background refresh.
   bool setNexusCategories(const std::vector<CategoryFactory::NexusCategory>& nexusCats,
                           bool matchNames = true, bool createMissing = false);
+
+  // The game catalogue is keyed by Nexus ID. Local IDs can differ on an
+  // existing instance and must never be reassigned to an unrelated mod.
+  bool syncNexusCategories(const std::vector<NexusCategory>& incoming,
+                           const std::set<int>& inUse, bool automatic);
+  static bool isDefaultAlias(int localID, const QString& localName, int parentID,
+                             const QString& nexusName);
 
   static std::vector<NexusCategory>
   uniqueNexusCategories(const std::vector<NexusCategory>& nexusCats);
@@ -277,24 +286,34 @@ private:
   // name on either side cannot be used to infer a mapping.
   struct NexusNames
   {
+    struct Match
+    {
+      int target     = -1;
+      bool canCreate = false;
+      bool alias     = false;
+    };
+
     void addLocal(const QString& name, int target);
     void addNexus(const QString& name);
-    int match(const QString& name) const;
+    Match match(const QString& name) const;
 
     QHash<QString, int> local;
     QHash<QString, int> counts;
   };
 
-  void loadDefaultCategories();
+  bool hasLegacyTemplate() const;
 
   // Only copy/swap the catalogue, never the object's signal connections or
   // the protection against overwriting a file that could not be read.
   void copyCatalog(const CategoryFactory& source);
   void swapCatalog(CategoryFactory& other) noexcept;
-  bool saveCatalog(CategoryFactory& pending);
-  bool writeCategories() const;
+  bool saveCatalog(CategoryFactory& pending, bool background = false);
+  bool writeCategories(bool background) const;
   void mergeNexusCategories(const std::vector<NexusCategory>& candidates,
-                            bool matchNames, bool createMissing);
+                            bool matchNames, bool createMissing,
+                            const std::set<int>* inUse = nullptr, bool automatic = false);
+  void retireUnusedDefaults(const std::set<int>& inUse);
+  bool sameCatalog(const CategoryFactory& other) const;
 
   int nextCategoryID(int start = 1) const;
   void addCategory(int id, const QString& name,
@@ -309,6 +328,7 @@ private:
   std::map<int, NexusCategory> m_NexusMap;
   // MO2 Revamped: a file of the categories that is there and couldn't be read when
   // they were loaded: nothing is saved over it until they are loaded again
+  QString m_BundledGame;
   QString m_Unreadable;
   // and whether the save refused because of it has been said
   bool m_ToldUnreadable = false;

@@ -142,7 +142,7 @@ public:
     static CategoryFactory factory;
     return factory;
   }
-  void loadCategories() { app_fakes::note("categories.load"); }
+  void loadCategories(const QString& = {}) { app_fakes::note("categories.load"); }
 };
 
 class PluginContainer

@@ -124,6 +124,19 @@ las carpetas deben admitir escritura.
 - **Prioridad de servidores de descarga:** los servidores que prefieres, primero
   el de arriba.
 
+### Categorías sin conexión
+
+En Windows, una instancia nueva usa las [categorías de Nexus de su juego](../../nexus-categories.md)
+desde el primer inicio. Puedes elegirlas sin cuenta ni conexión. Cuando ya tienes
+una lista personalizada, MO2 conserva tus nombres y asignaciones.
+
+Si un mod incluye los datos de Nexus, MO2 puede asignarle su categoría al instalarlo.
+Si solo tienes el archivo y falta esa información, puedes elegir la categoría a mano.
+Al conectarte, MO2 puede actualizar la lista y completar los mods pendientes.
+Desactiva la correspondencia de categorías en **Ajustes > Nexus** para evitar la
+asignación automática. La acción de reasignar todos los mods puede sustituir tus
+selecciones manuales.
+
 ## Plugins
 
 Ajustes > **Plugins** lista los plugins de MO2 por tipo: juegos, instaladores,

@@ -43,9 +43,8 @@ struct DownloadMeta
 // reads <archive>.meta; modID is what the caller passes, kept when there is no .meta
 DownloadMeta readDownloadMeta(const QString& metaName, int modID);
 
-// whether a Nexus category with no mapping leaves the mod without a category
-// (a mapping table that is in use but has no entry for it)
-bool skipsCategory(int nexusCategory, unsigned int categoryIndex, bool mappingsInUse);
+// Local mappings work offline, but must be enabled and readable.
+bool canMapCategory(int nexusCategory, bool mappingsInUse, bool categoriesReadable);
 
 // the version of an archive without one in its .meta: the one Nexus's file name says
 // (parseVersion: NexusInterface::parseCurrentNexusFileName), else the date of the file

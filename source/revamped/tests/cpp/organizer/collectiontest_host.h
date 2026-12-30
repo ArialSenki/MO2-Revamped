@@ -87,7 +87,7 @@ class Game : public dltest::FakeGame
 {
 public:
   QString gameDir, dataDir, version;
-  QStringList inis, primary, dlc, cc;
+  QStringList inis, primary, dlc, cc, sources;
   bool versionThrows = false;
 
   Game(QString shortName, QString nexusName, QString display, QStringList valid = {})
@@ -106,6 +106,7 @@ public:
   }
   QStringList iniFiles() const override { return inis; }
   QStringList primaryPlugins() const override { return primary; }
+  QStringList primarySources() const override { return sources; }
   QStringList DLCPlugins() const override { return dlc; }
   QStringList CCPlugins() const override { return cc; }
 };

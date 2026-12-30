@@ -59,9 +59,9 @@ public:
   virtual bool keepBackupOnInstall() const = 0;
   virtual void setKeepBackupOnInstall(bool keep) = 0;
 
-  // the category of the mod list for a category of Nexus; none when the mod stays
-  // without one (a mapping table that is in use but has no entry for it)
-  virtual std::optional<int> categoryFor(int nexusCategory) const = 0;
+  // Only map Nexus IDs from the current game's catalogue. A missing mapping
+  // leaves the original ID available for a later sync.
+  virtual std::optional<int> categoryFor(int nexusCategory, const QString& gameName) const = 0;
 
   // Nexus' names of files: "Name 541 2.3.8.1 2026-10-30T02-01Z luvfLW3w9.zip" (the
   // version is set when the name has that form) and the older "Name-541-1-2-3.zip"

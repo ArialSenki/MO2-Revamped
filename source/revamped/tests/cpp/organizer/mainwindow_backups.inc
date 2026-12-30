@@ -1025,133 +1025,59 @@ void backupsDeleted()
 }
 
 // =============================================================================
-// the first start's questions
-
+// Start and migration are non-modal. A late login uses the same one-shot
+// request as a session already validated when the window opens.
 void firstStartQuestions()
 {
-  const QString categories = qApp->property("dataPath").toString() + "/categories.dat";
-  auto& factory            = CategoryFactory::instance();
-  // a new instance: how the categories begin
-  for (const QString& choice :
-       {"Import Nexus categories", "Use old category defaults", "Do nothing", "Close"}) {
-    World w("first-start-" + QString(choice).replace(' ', '-'));
-    NexusInterface::instance().access.isValidated = true;
-    w.settings->setFirstStart(true);
+  auto& access  = NexusInterface::instance().access;
+  auto& factory = CategoryFactory::instance();
+  const QString local = CategoryFactory::categoriesFilePath();
+  const QString links = CategoryFactory::nexusMappingFilePath();
+  QFile::remove(local);
+  QFile::remove(links);
+  for (const QString& mode : {"ready", "late", "offline", "disabled", "legacy"}) {
+    World w("first-start-" + mode);
+    // Unknown to the bundled game catalogue, but has its own Nexus page.
+    w.game.m_nexus = "testpage";
+    GlobalSettings::setHideCategoryReminder(false);
+    access.isValidated = mode != "late";
+    access.waiting = mode == "late";
+    w.settings->setFirstStart(mode != "legacy");
+    w.settings->network().setOfflineMode(mode == "offline");
+    w.settings->nexus().setCategoryMappings(mode != "disabled");
+    Dialogs dialogs;
     MainWindow& win = w.open();
-    // a question already open: asked once it is answered
     QSignalSpy saved(&factory, &CategoryFactory::categoriesSaved);
-    QDialog other;
-    other.setModal(true);
-    other.show();
-    QStringList offered;
-    Dialogs d({[](QDialog* dlg) { dlg->accept(); },
-               [&](QDialog* dlg) {
-                 for (auto* b : dlg->findChildren<QAbstractButton*>()) {
-                   offered << QString(b->text()).remove('&');
-                 }
-                 press(choice)(dlg);
-               }});
-    mw::calls.clear();
+    CHECK(mw::count("nexus game info ") == 0);
+    access.validationChecks = 0;
     win.show();
-    waitFor([&] { return !w.settings->firstStart(); }, 4000);
+    QTest::qWait(50);
     CHECK(!w.settings->firstStart());
-    CHECK(d.titles.value(1) == "Category setup");
-    CHECK(offered.contains("Import Nexus categories"));
-    CHECK(mw::called("nexus game info SkyrimSE") == (choice == "Import Nexus categories"));
-    if (choice == "Do nothing") {
-      // only "None"
-      CHECK(factory.numCategories() == 1);
-    } else if (choice == "Use old category defaults") {
-      CHECK(factory.numCategories() > 1);
+    CHECK(!GlobalSettings::hideCategoryReminder());
+    CHECK(dialogs.titles.isEmpty());
+    CHECK(mw::count("nexus game info ") ==
+          ((mode == "ready" || mode == "legacy") ? 1 : 0));
+    if (mode == "disabled" || mode == "offline" || mode == "late") {
+      CHECK(access.validationChecks == 0);
     }
-    if (choice == "Import Nexus categories") {
-      // The stub has queued the request but has not supplied a reply.
-      CHECK(saved.count() == 0);
-    } else {
-      CHECK(QFileInfo::exists(categories));
-    }
-  }
-  // not connected to Nexus: no import offered
-  {
-    World w("first-start-offline");
-    NexusInterface::instance().access.isValidated = false;
-    w.settings->setFirstStart(true);
-    MainWindow& win = w.open();
-    QStringList offered;
-    Dialogs d({[&](QDialog* dlg) {
-      for (auto* b : dlg->findChildren<QAbstractButton*>()) {
-        offered << QString(b->text()).remove('&');
-      }
-      press("Close")(dlg);
-    }});
-    win.show();
-    waitFor([&] { return d.done(); }, 3000);
-    CHECK(d.done());
-    CHECK(!offered.contains("Import Nexus categories"));
-    CHECK(offered.contains("Use old category defaults"));
-  }
+    CHECK(factory.numCategories() == 1);  // only None, never a mixed list
 
-  // an instance from before 2.5: the category mappings
-  for (const QString& choice : {"Import Nexus categories", "Open categories dialog",
-                                "Disable Nexus mappings", "Close"}) {
-    World w("mappings-" + QString(choice).replace(' ', '-'));
-    NexusInterface::instance().access.isValidated = true;
-    GlobalSettings::setHideCategoryReminder(false);
-    w.settings->nexus().setCategoryMappings(true);
-    MainWindow& win = w.open();
-    QSignalSpy editor(child<QPushButton>(win, "filtersEdit"), &QPushButton::clicked);
-    const bool dontShow = choice != "Close";
-    Dialogs d({[&](QDialog* dlg) {
-      dlg->findChild<QCheckBox*>()->setChecked(dontShow);
-      press(choice)(dlg);
-    }});
-    mw::calls.clear();
+    access.waiting = false;
+    access.isValidated = true;
+    emit access.credentialsReceived(APIUserAccount());
+    emit access.credentialsReceived(APIUserAccount());
+    win.hide();
     win.show();
-    waitFor([&] { return d.done(); }, 3000);
-    QTest::qWait(20);
-    CHECK(d.titles.value(0) == "Set up category mappings");
-    CHECK(mw::called("nexus game info SkyrimSE") == (choice == "Import Nexus categories"));
-    CHECK((editor.count() == 1) == (choice == "Open categories dialog"));
-    CHECK(w.settings->nexus().categoryMappings() == (choice != "Disable Nexus mappings"));
-    CHECK(GlobalSettings::hideCategoryReminder() == dontShow);
-  }
-  // not connected: no import; from 2.5 on: not asked
-  {
-    World w("mappings-offline");
-    NexusInterface::instance().access.isValidated = false;
-    GlobalSettings::setHideCategoryReminder(false);
-    MainWindow& win = w.open();
-    QStringList offered;
-    Dialogs d({[&](QDialog* dlg) {
-      for (auto* b : dlg->findChildren<QAbstractButton*>()) {
-        offered << QString(b->text()).remove('&');
-      }
-      press("Close")(dlg);
-    }});
-    win.show();
-    waitFor([&] { return d.done(); }, 3000);
-    CHECK(!offered.contains("Import Nexus categories") && offered.contains("Open categories dialog"));
-  }
-  {
-    World w("mappings-current");
-    GlobalSettings::setHideCategoryReminder(false);
-    {
-      QSettings ini(w.settings->filename(), QSettings::IniFormat);
-      ini.setValue("version", "2.5.0");
-    }
-    // the version is read when the window is made
-    MainWindow& win = w.open();
-    Dialogs d;
-    win.show();
-    QTest::qWait(300);
-    CHECK(d.titles.isEmpty());
-    if (!d.titles.isEmpty()) {
-      std::printf("  asked: %s\n", qUtf8Printable(d.texts.join(" | ")));
-    }
+    QTest::qWait(30);
+    const bool automatic = mode != "disabled" && mode != "offline";
+    CHECK(mw::count("nexus game info ") == (automatic ? 1 : 0));
+    CHECK(mw::called("nexus game info SkyrimSE") == automatic);
+    CHECK(w.settings->nexus().categoryMappings() == (mode != "disabled"));
+    CHECK(saved.count() == 0);
+    CHECK(!QFileInfo::exists(local) && !QFileInfo::exists(links));
   }
   GlobalSettings::setHideCategoryReminder(true);
-  NexusInterface::instance().access.isValidated = false;
-  QFile::remove(categories);
+  access.isValidated = false;
   factory.loadCategories();
 }
 

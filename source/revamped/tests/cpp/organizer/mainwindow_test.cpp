@@ -1589,6 +1589,7 @@ int main(int argc, char** argv)
       {"nexusTracked", nexusTracked},
       {"nexusServers", nexusServers},
       {"nexusCategoryImport", nexusCategoryImport},
+      {"autoNexusCategories", autoNexusCategories},
       {"nexusFailures", nexusFailures},
       {"dragDropState", dragDropState},
       {"endorsementsByDomain", endorsementsByDomain},

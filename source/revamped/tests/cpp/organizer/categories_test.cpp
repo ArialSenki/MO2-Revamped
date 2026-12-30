@@ -9,6 +9,7 @@
 #include "testlog.h"
 
 #include "categories.h"
+#include "nexusgamecategories.h"
 
 #include "../fault_seam.h"
 
@@ -70,9 +71,72 @@ private:
   QString m_word;
 };
 
+// File from an old installation. It is never linked into the editor.
+constexpr const char* oldTemplate = R"catalog(1|Animations|0
+52|Poses|1
+2|Armour|0
+53|Power Armor|2
+3|Audio|0
+38|Music|0
+39|Voice|0
+5|Clothing|0
+41|Jewelry|5
+42|Backpacks|5
+6|Collectables|0
+28|Companions|0
+7|Creatures, Mounts, & Vehicles|0
+8|Factions|0
+9|Gameplay|0
+27|Combat|9
+43|Crafting|9
+48|Overhauls|9
+49|Perks|9
+54|Radio|9
+55|Shouts|9
+22|Skills & Levelling|9
+58|Weather & Lighting|9
+44|Equipment|43
+45|Home/Settlement|43
+10|Body, Face, & Hair|0
+59|Tattoos|10
+40|Character Presets|0
+11|Items|0
+32|Mercantile|0
+37|Ammo|11
+19|Weapons|11
+36|Weapon & Armour Sets|11
+23|Player Homes|0
+25|Castles & Mansions|23
+51|Settlements|23
+12|Locations|0
+4|Cities|12
+31|Landscape Changes|0
+29|Environment|0
+30|Immersion|0
+20|Magic|0
+21|Models & Textures|0
+33|Modders resources|0
+13|NPCs|0
+24|Bugfixes|0
+14|Patches|24
+35|Utilities|0
+26|Cheats|0
+15|Quests|0
+16|Races & Classes|0
+34|Stealth|0
+17|UI|0
+18|Visuals|0
+50|Pip-Boy|18
+46|Shader Presets|0
+47|Miscellaneous|0
+)catalog";
+
 void defaults(CategoryFactory& cf)
 {
   data(nullptr);
+  cf.loadCategories();
+  CHECK(cf.numCategories() == 1 && cf.getCategoryName(0) == "None");
+  data(oldTemplate);
   cf.loadCategories();
   CHECK(cf.numCategories() > 50);
   CHECK(cf.getCategoryName(0) == "None");
@@ -211,7 +275,7 @@ void loadFiles(CategoryFactory& cf)
   // a mapping file but no categories
   data(nullptr, "1|Alpha Nexus|5\n");
   cf.loadCategories();
-  CHECK(cf.numCategories() > 50);
+  CHECK(cf.numCategories() == 1);
   CHECK(cf.resolveNexusID(5) == 0);
   cf.saveCategories();
   CHECK(kit::read(g_dir + "/nexuscatmap.dat") == "-1|Alpha Nexus|5\n");
@@ -371,7 +435,7 @@ void interfaceMappings(CategoryFactory& cf)
   const auto localID = [&](int id) { return cf.getCategoryID(cf.resolveNexusID(id)); };
   // Skyrim SE's User Interface, and a different numeric ID for the same
   // name. Neither value has any relationship to MO2's local category ID.
-  data(nullptr);
+  data(oldTemplate);
   cf.loadCategories();
   CHECK(cf.resolveNexusID(42) == 0);
   cf.setNexusCategories({Nexus("User Interface", 42)});
@@ -416,6 +480,193 @@ void interfaceMappings(CategoryFactory& cf)
   cf.setNexusCategories({Nexus("User Interface", 42)}, false);
   cf.loadCategories();
   CHECK(cf.resolveNexusID(42) == 0);
+}
+
+void bugfixMappings(CategoryFactory& cf)
+{
+  const auto localID = [&](int id) { return cf.getCategoryID(cf.resolveNexusID(id)); };
+  data(oldTemplate);
+  cf.loadCategories();
+  const auto count = cf.numCategories();
+  CHECK(cf.setNexusCategories({Nexus("Bug Fixes", 815), Nexus("User Interface", 42)},
+                              true, true));
+  CHECK(cf.numCategories() == count && cf.getCategoryID("Bug Fixes") == -1);
+  CHECK(localID(815) == 24 && localID(42) == 17);
+  cf.loadCategories();
+  CHECK(localID(815) == 24 && cf.isDescendantOf(14, 24));
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat").contains("24|Bug Fixes|815\n"));
+
+  // Match by name, never by the local or remote number.
+  data("91| bugFIXES |0\n", "");
+  cf.loadCategories();
+  CHECK(cf.setNexusCategories({Nexus(" BUG fixes ", 702), Nexus("Unrelated", 815)}));
+  CHECK(localID(702) == 91 && localID(815) == 0);
+
+  const char* all = "24|Bugfixes|0\n61|Bug Fixes|0\n74|Custom|0\n";
+  data(all, "");
+  cf.loadCategories();
+  CHECK(cf.setNexusCategories({Nexus("Bug Fixes", 815)}));
+  CHECK(localID(815) == 61);
+  data(all, "74|Bug Fixes|815\n");
+  cf.loadCategories();
+  CHECK(cf.setNexusCategories({Nexus("Bug Fixes", 815)}, true, true));
+  cf.loadCategories();
+  CHECK(localID(815) == 74);
+
+  // An ambiguous alias must not create yet another row on import.
+  data("24|Bugfixes|0\n51|BUGFIXES|0\n", "");
+  cf.loadCategories();
+  CHECK(cf.setNexusCategories({Nexus("Bug Fixes", 815)}, true, true));
+  CHECK(localID(815) == 0 && cf.numCategories() == 3);
+  data("24|Bugfixes|0\n", "");
+  cf.loadCategories();
+  CHECK(cf.setNexusCategories({Nexus("Bug Fixes", 815), Nexus("Bug Fixes", 816)},
+                              true, true));
+  CHECK(localID(815) == 0 && localID(816) == 0 && cf.numCategories() == 2);
+  CHECK(cf.setNexusCategories({Nexus("Bug Fixes", 815), Nexus("Bugfixes", 816)}));
+  CHECK(localID(815) == 0 && localID(816) == 24);
+}
+
+void offlineGameCatalog(CategoryFactory& cf)
+{
+  data(nullptr);
+  const auto localID = [&](int id) { return cf.getCategoryID(cf.resolveNexusID(id)); };
+  std::set<QString> domains;
+  for (const auto& game : NexusGameCategories::games) {
+    const auto domain = QString::fromUtf8(game.domain);
+    CHECK(domains.insert(domain).second);
+    cf.loadCategories(domain);
+    CHECK(game.count > 0 && cf.numCategories() == game.count + 1);
+    std::set<int> ids;
+    for (int i = 0; i < game.count; ++i) {
+      const auto& row = game.entries[i];
+      CHECK(row.id > 0 && (row.id < CategoryFactory::Checked ||
+                           row.id > CategoryFactory::Tracked) &&
+            ids.insert(row.id).second && localID(row.id) == row.id &&
+            !QString::fromUtf8(row.name).trimmed().isEmpty() &&
+            cf.getCategoryNameByID(row.id) == QString::fromUtf8(row.name));
+    }
+  }
+  CHECK(!QFile::exists(g_dir + "/categories.dat"));
+  CHECK(!QFile::exists(g_dir + "/nexuscatmap.dat"));
+  for (const auto& domain : {"skyrimspecialedition", "SkyrimSE", "SkyrimVR"}) {
+    cf.loadCategories(domain);
+    CHECK(cf.numCategories() == 49);
+    CHECK(localID(95) == 95 && cf.getCategoryID("Bug Fixes") == 95);
+    CHECK(localID(42) == 42 && cf.getCategoryID("User Interface") == 42);
+    CHECK(cf.getCategoryID("Overhauls") == 79);
+    CHECK(cf.getCategoryID("UI") == -1 && cf.getCategoryID("Bugfixes") == -1);
+    CHECK(cf.getCategoryID("Backpacks") == -1);
+  }
+  cf.loadCategories("Fallout4VR");
+  CHECK(localID(37) == 37 && cf.getCategoryID("User Interface") == 37);
+  cf.loadCategories("TTW");
+  CHECK(localID(63) == 63 && cf.getCategoryID("User Interfaces") == 63);
+  cf.loadCategories("unregistered-game");
+  CHECK(cf.numCategories() == 1 && localID(42) == 0);
+
+  // A customised list has priority, including deliberately empty files.
+  data("95|My group|0\n", "95|Another category|13\n");
+  cf.loadCategories("SkyrimSE");
+  CHECK(cf.numCategories() == 2 && localID(95) == 0 && localID(13) == 95);
+  CHECK(!cf.migrateBundledCategories({95}));
+  data("", "");
+  cf.loadCategories("SkyrimSE");
+  CHECK(cf.numCategories() == 1);
+
+  // 2.0.1 recorded -1 for unmatched names even on an untouched template.
+  data(oldTemplate, "-1|Bug Fixes|95\n-1|User Interface|42\n-1|Overhauls|79\n");
+  cf.loadCategories("SkyrimSE");
+  CHECK(cf.migrateBundledCategories({42, 44}));
+  CHECK(localID(95) == 24 && cf.getCategoryNameByID(24) == "Bug Fixes");
+  CHECK(localID(42) == 17 && cf.getCategoryNameByID(17) == "User Interface");
+  CHECK(cf.getCategoryNameByID(42) == "Backpacks" && cf.isDescendantOf(42, 5));
+  CHECK(cf.isDescendantOf(44, 9));
+  CHECK(!cf.categoryExists(50) || cf.getCategoryNameByID(50) != "Pip-Boy");
+  for (int i = 0; i < 2; ++i) {
+    cf.loadCategories("SkyrimSE");
+    CHECK(!cf.migrateBundledCategories({42, 44}));
+    CHECK(localID(95) == 24 && localID(42) == 17 && localID(79) == 48);
+    CHECK(cf.getCategoryNameByID(42) == "Backpacks");
+  }
+}
+
+void gameCatalog(CategoryFactory& cf)
+{
+  const auto localID = [&](int id) { return cf.getCategoryID(cf.resolveNexusID(id)); };
+  const std::vector<Nexus> game{Nexus("Bug Fixes", 815), Nexus("User Interface", 42),
+                                 Nexus("New for this game", 24), Nexus("Overhauls", 68)};
+  data(nullptr);
+  cf.loadCategories();
+  int saved = 0;
+  const auto conn = QObject::connect(&cf, &CategoryFactory::categoriesSaved,
+                                     [&] { ++saved; });
+  CHECK(!cf.syncNexusCategories({}, {}, true));
+  CHECK(!cf.syncNexusCategories({Nexus("X", 1), Nexus("Y", 1)}, {}, true));
+  CHECK(cf.numCategories() == 1 && saved == 0);
+  CHECK(cf.syncNexusCategories(game, {}, true));
+  CHECK(cf.numCategories() == 5 && saved == 1);
+  for (const auto& entry : game) {
+    CHECK(localID(entry.ID()) == entry.ID());
+    CHECK(cf.getCategoryNameByID(entry.ID()) == entry.name());
+  }
+  CHECK(cf.getCategoryID("UI") == -1 && cf.getCategoryID("Bugfixes") == -1);
+  cf.loadCategories();  // A later offline launch uses only the saved catalogue.
+  CHECK(localID(815) == 815 && cf.getCategoryID("User Interface") == 42);
+  CHECK(cf.syncNexusCategories(game, {}, true));
+  CHECK(saved == 1 && cf.numCategories() == 5);
+  CHECK(cf.syncNexusCategories({Nexus("Renamed on Nexus", 815)}, {}, true));
+  CHECK(cf.getCategoryNameByID(815) == "Renamed on Nexus" && localID(815) == 815);
+  CHECK(localID(24) == 24 && localID(42) == 42);
+  CHECK(saved == 2 && cf.numCategories() == 5);
+  QObject::disconnect(conn);
+
+  // The old template is retired only when it is recognisable. Preserve
+  // existing IDs, ancestors in use and additions underneath the template.
+  data(oldTemplate);
+  cf.loadCategories();
+  const auto custom = cf.addCategory("My subcategory", {}, 5);
+  CHECK(cf.syncNexusCategories(game, {44, 14}, true));
+  CHECK(localID(815) == 24 && cf.getCategoryNameByID(24) == "Bug Fixes");
+  CHECK(localID(42) == 17 && cf.getCategoryNameByID(17) == "User Interface");
+  CHECK(localID(24) > 0 && localID(24) != 24);
+  CHECK(cf.getCategoryNameByID(localID(24)) == "New for this game");
+  CHECK(!cf.categoryExists(50) && !cf.categoryExists(54));
+  CHECK(cf.isDescendantOf(44, 43) && cf.isDescendantOf(44, 9));
+  CHECK(cf.isDescendantOf(14, 24) && cf.isDescendantOf(custom, 5));
+  CHECK(cf.hasChildren(cf.getCategoryIndex(24)));
+  cf.loadCategories();
+  CHECK(cf.isDescendantOf(custom, 5) && cf.isDescendantOf(44, 9));
+  CHECK(localID(815) == 24 && cf.getCategoryNameByID(24) == "Bug Fixes");
+  CHECK(localID(68) == 48 && cf.isDescendantOf(48, 9));
+
+  data("17|UI|0\n24|Bugfixes|0\n815|My catalogue|0\n99|Manual|815\n",
+       "99|Bug Fixes|815\n-1|User Interface|42\n24|Another|333\n");
+  cf.loadCategories();
+  CHECK(cf.syncNexusCategories(game, {99}, true));
+  CHECK(localID(815) == 99 && localID(42) == 0 && localID(333) == 24);
+  CHECK(cf.getCategoryNameByID(815) == "My catalogue" && cf.isDescendantOf(99, 815));
+  CHECK(cf.getCategoryNameByID(24) == "Bugfixes");
+  CHECK(cf.syncNexusCategories(game, {99}, false));
+  CHECK(localID(42) == 17 && cf.getCategoryNameByID(17) == "User Interface");
+  CHECK(localID(815) == 99 && cf.getCategoryNameByID(99) == "Manual");
+  CHECK(cf.syncNexusCategories({Nexus("Another name", 815)}, {99}, true));
+  CHECK(cf.getCategoryNameByID(99) == "Manual" && localID(815) == 99);
+
+  // Distinct IDs can share a name on Nexus. Never confuse them with a
+  // local custom category, a special filter or an already occupied ID.
+  data("24|Something else|0\n", "");
+  cf.loadCategories();
+  CHECK(cf.syncNexusCategories({Nexus("Twin", 24), Nexus("Twin", 2),
+                                Nexus("Status", 10000), Nexus("One", 1)}, {3}, true));
+  CHECK(localID(2) == 2 && localID(1) == 1);
+  CHECK(localID(24) > 3 && localID(24) != 24 && localID(24) != localID(2));
+  CHECK(localID(10000) > 3 && localID(10000) != 10000);
+  CHECK(cf.getCategoryNameByID(24) == "Something else");
+  CHECK(cf.numCategories() == 6);
+  cf.loadCategories();
+  CHECK(cf.getCategoryNameByID(localID(24)) == "Twin");
+  CHECK(cf.getCategoryNameByID(localID(2)) == "Twin");
 }
 
 void importCategories(CategoryFactory& cf)
@@ -546,7 +797,7 @@ void unreadable(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved
       if (name == "nexuscatmap.dat") {
         CHECK(cf.getCategoryNameByID(2) == "Two");  // what could be read is there
       } else {
-        CHECK(cf.getCategoryID("Armour") > 0);  // the default list, as with no file
+        CHECK(cf.numCategories() == 1);  // no unrelated defaults on a read error
       }
       CHECK(kit::logHas("can't be read"));
       const int closed = closer.closed;
@@ -668,6 +919,9 @@ void blockedImport(CategoryFactory& cf, kit::DialogCloser& closer)
       GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
       nullptr);
   CHECK(held != INVALID_HANDLE_VALUE);
+  CHECK(!cf.syncNexusCategories(incoming, {48}, true));
+  CHECK(closer.closed == closed && saved == 0);
+  CHECK(cf.getCategoryNameByID(17) == "UI" && cf.isDescendantOf(48, 9));
   CHECK(!cf.setNexusCategories(incoming, true, true));
   ::CloseHandle(held);
   CHECK(closer.closed == closed + 1 && saved == 0);
@@ -710,6 +964,9 @@ int main(int argc, char** argv)
   repairs(cf);
   refresh(cf);
   interfaceMappings(cf);
+  bugfixMappings(cf);
+  offlineGameCatalog(cf);
+  gameCatalog(cf);
   importCategories(cf);
   cycles(cf);
   gameRoots();

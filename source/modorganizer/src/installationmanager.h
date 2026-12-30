@@ -324,7 +324,7 @@ private:
   //
   InstallationResult doInstall(MOBase::GuessedValue<QString>& modName,
                                const InstallDecisions::DownloadMeta& download, int modID,
-                               const QString& version, int categoryID);
+                               const QString& version);
 
   /**
    * @brief Clean the list of created files by removing all entries that are not
@@ -349,7 +349,7 @@ private:
   installScriptExtender(std::shared_ptr<MOBase::IFileTree> tree,
                         MOBase::GuessedValue<QString>& modName,
                         const InstallDecisions::DownloadMeta& download, int modID,
-                        const QString& version, int categoryID);
+                        const QString& version);
 
   // MO2 Revamped: when 7-Zip can't open the archive, extracts it with the
   // user's WinRAR (if they agree) and installs from that folder

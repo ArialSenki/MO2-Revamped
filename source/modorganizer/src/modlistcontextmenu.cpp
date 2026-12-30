@@ -172,6 +172,7 @@ void ModListGlobalContextMenu::addMaintenanceActions(QMenu* menu, ModListView* v
     view->actions().assignCategories();
   });
   categories->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/categories.svg"));
+  categories->setEnabled(Settings::instance().nexus().categoryMappings());
 }
 
 void ModListContextMenu::populateAllModsMenu(QMenu* menu, ModListView* view)
@@ -1233,14 +1234,25 @@ void ModListContextMenu::addNexusMenu(ModInfo::Ptr mod)
   for (const auto& index : categoryTargets()) {
     const auto info = ModInfo::getByIndex(index.data(ModList::IndexRole).toUInt());
     const auto source = info->repository().trimmed();
+    const auto hasSource = [&] {
+      if (info->nexusId() <= 0) {
+        return false;
+      }
+      if (!info->installationFile().isEmpty()) {
+        return true;
+      }
+      const auto files = info->installedFiles();
+      return std::any_of(files.begin(), files.end(), [&](const auto& file) {
+        return file.first == info->nexusId() && file.second > 0;
+      });
+    };
     if (!info->isSeparator() &&
         (source.isEmpty() || source.compare("Nexus", Qt::CaseInsensitive) == 0) &&
-        (info->getNexusCategory() > 0 ||
-         (info->nexusId() > 0 && !info->installationFile().isEmpty()))) {
+        (info->getNexusCategory() > 0 || hasSource())) {
       remappable.append(index);
     }
   }
-  if (!remappable.isEmpty()) {
+  if (!remappable.isEmpty() && Settings::instance().nexus().categoryMappings()) {
     nexus->addAction(FluentIcons::icon(":/MO/gui/contextmenu/remap-category.svg"),
                      tr("Use the Nexus category"), [=]() {
                        m_actions.remapCategory(remappable);

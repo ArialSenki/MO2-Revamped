@@ -464,6 +464,8 @@ class NexusSettings
 public:
   bool endorsement = true;
   bool tracking    = true;
+  bool mappings    = true;
+  bool categoryMappings() const { return mappings; }
   bool endorsementIntegration() const { return endorsement; }
   bool trackedIntegration() const { return tracking; }
 };

@@ -346,6 +346,7 @@ class CategoryFactory
 {
 public:
   static constexpr int UpdateAvailable = 77;
+  bool categoriesReadable() const { return true; }
 
   // Nexus category to the category's index; 0 is "not mapped"
   std::map<int, unsigned int> nexus;
@@ -613,6 +614,9 @@ public:
   ColorSettings m_colors;
   Paths m_paths;
   Network m_network;
+  bool mappings = true;
+  bool categoryMappings() const { return mappings; }
+  Settings& nexus() { return *this; }
 
   ColorSettings& colors() { return m_colors; }
   Paths& paths() { return m_paths; }
@@ -671,11 +675,19 @@ public:
     QString path, gameName;
     int modID, fileID;
     State state = STATE_READY;
+    int categoryID = 0;
+    QString repository = "Nexus";
+    int fileCategory = 2;
   };
   std::vector<Entry> files;
   int numTotalDownloads() const { return int(files.size()); }
   auto getState(int i) const { return files.at(i).state; }
-  const Entry* getFileInfo(int i) const { return &files.at(i); }
+  mutable int lookups = 0;
+  const Entry* getFileInfo(int i) const
+  {
+    ++lookups;
+    return &files.at(i);
+  }
   QString getFilePath(int i) const { return files.at(i).path; }
   QString directory;
   QString getOutputDirectory() const { return directory; }
@@ -716,6 +728,8 @@ public:
     QString gameShortName() const { return "SkyrimSE"; }
     QString gameName() const { return "Skyrim Special Edition"; }
     QString gameNexusName() const { return "skyrimspecialedition"; }
+    QStringList primarySources() const { return {}; }
+    QStringList validShortNames() const { return {"Skyrim"}; }
   } game;
   const Game* managedGame() const { return &game; }
 

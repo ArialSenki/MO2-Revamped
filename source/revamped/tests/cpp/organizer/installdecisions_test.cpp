@@ -69,10 +69,11 @@ void testReadMeta()
 
 void testGuesses()
 {
-  CHECK(!skipsCategory(0, 0, true));
-  CHECK(!skipsCategory(14, 3, true));
-  CHECK(!skipsCategory(14, 0, false));
-  CHECK(skipsCategory(14, 0, true));
+  CHECK(!canMapCategory(0, true, true));
+  CHECK(!canMapCategory(-1, true, true));
+  CHECK(canMapCategory(14, true, true));
+  CHECK(!canMapCategory(14, false, true));
+  CHECK(!canMapCategory(14, true, false));
 
   const QDateTime when(QDate(2024, 3, 7), QTime(1, 2, 3));
   int calls = 0;

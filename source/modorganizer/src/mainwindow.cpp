@@ -55,10 +55,12 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "localsavegames.h"
 #include "messagedialog.h"
 #include "drophint.h"
+#include "modinforegular.h"
 #include "modlist.h"
 #include "modlistcontextmenu.h"
 #include "modlistviewactions.h"
 #include "nexusinterface.h"
+#include "nexuscategorygame.h"
 #include "nxmaccessmanager.h"
 #include "collectionbrowser.h"
 #include "collectiondialog.h"
@@ -79,7 +81,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "report.h"
 #include "savegameinfo.h"
 #include "savestab.h"
-#include "fluentchoices.h"
 #include "fluentdashboard.h"
 #include "fluentstatusdelegate.h"
 #include "fluentdialogs.h"
@@ -624,13 +625,6 @@ QString gameOfNexusDomain(const PluginContainer& plugins, const IPluginGame* man
   }
   return first;
 }
-
-// the category setup choices (Segoe Fluent Icons)
-constexpr char16_t ImportNexusGlyph      = 0xE896;  // Download
-constexpr char16_t OldDefaultsGlyph      = 0xE81C;  // History
-constexpr char16_t ManualCategoriesGlyph = 0xE70F;  // Edit
-constexpr char16_t CategoryEditorGlyph   = 0xE8EC;  // Tag
-constexpr char16_t DisableMappingsGlyph  = 0xE711;  // Cancel
 
 // QtWebEngineProcess.exe imports Qt6WebEngineCore.dll and the other Qt dlls in
 // dlls/. A copy in MO's folder only finds them through the PATH set by
@@ -2375,7 +2369,14 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
     ui->statusBar->setAPI(ni.getAPIStats(), ni.getAPIUserAccount());
   }
 
-  m_CategoryFactory.loadCategories();
+  QString catalogue;
+  if (const auto* game = settings.game().plugin()) {
+    catalogue = game->gameNexusName();
+    if (catalogue.isEmpty()) {
+      catalogue = game->gameShortName();
+    }
+  }
+  m_CategoryFactory.loadCategories(catalogue);
 
   ui->logList->setCore(m_OrganizerCore);
 
@@ -3859,11 +3860,19 @@ void MainWindow::showEvent(QShowEvent* event)
       m_toolbarButtonGeometryInitialized = true;
     });
 
-    // the first start's questions once the window is on screen and the
-    // splash is gone: asked from here, they opened over a window that wasn't
-    // there yet, and could end up behind it
+    // Validation may have finished during startup or arrive after the window
+    // shows. Neither the guide nor a pending collection should wait for Nexus.
     QTimer::singleShot(0, this, [this] {
-      askFirstStartQuestions();
+      auto& settings = m_OrganizerCore.settings();
+      if (settings.firstStart()) {
+        settings.setFirstStart(false);
+      }
+      connect(NexusInterface::instance().getAccessManager(),
+              &NXMAccessManager::credentialsReceived, this, [this] {
+                QTimer::singleShot(0, this, &MainWindow::syncCategoriesWhenReady);
+              });
+      applyCachedNexusCategories();
+      syncCategoriesWhenReady();
     });
 
     QTimer::singleShot(0, this, [this] {
@@ -5252,8 +5261,6 @@ void MainWindow::processUpdates()
   const auto lastVersion    = settings.version().value_or(earliest);
   const auto currentVersion = m_OrganizerCore.getVersion().asQVersionNumber();
 
-  m_LastVersion = lastVersion;
-
   settings.processUpdates(currentVersion, lastVersion);
 
   if (!settings.firstStart()) {
@@ -5911,14 +5918,109 @@ static QString nexusPageGame(const IPluginGame* game)
   return game->gameShortName();
 }
 
+static bool categoryEditorOpen()
+{
+  for (auto* window : QApplication::topLevelWidgets()) {
+    if (window->isVisible() && qobject_cast<CategoriesDialog*>(window)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool categorySessionReady()
+{
+  // validated() opens a progress dialog if a login is still in flight.
+  auto* access = NexusInterface::instance().getAccessManager();
+  return !access->validateWaiting() && access->validated();
+}
+
+void MainWindow::syncCategoriesWhenReady()
+{
+  if (!m_WasVisible || m_categorySyncAttempted || m_categoryImportRequest >= 0 ||
+      !m_CategoryFactory.categoriesReadable()) {
+    return;
+  }
+  requestCategories(true);
+}
+
 void MainWindow::importCategories(bool)
 {
+  requestCategories(false);
+}
+
+void MainWindow::requestCategories(bool automatic)
+{
+  auto& settings   = m_OrganizerCore.settings();
+  const auto* game = settings.game().plugin();
+  if (!game || !settings.nexus().categoryMappings() ||
+      settings.network().offlineMode() || (automatic && !categorySessionReady()) ||
+      categoryEditorOpen()) {
+    return;
+  }
+
+  const auto page = nexusPageGame(game);
+  const auto* source =
+      game->gameNexusName().isEmpty() ? m_OrganizerCore.getGame(page) : game;
+  m_categoryImportDomain = source ? source->gameNexusName() : QString();
+  if (automatic && m_categoryImportDomain.isEmpty()) {
+    return;
+  }
+  m_categorySyncAttempted   = true;
+  m_categoryImportAutomatic = automatic;
   NexusInterface& nexus = NexusInterface::instance();
   nexus.setPluginContainer(&m_OrganizerCore.pluginContainer());
-  // MO2 Revamped: the id, so a later request (the categories dialog's) doesn't
-  // replace the categories again
-  m_categoryImportRequest = nexus.requestGameInfo(
-      nexusPageGame(Settings::instance().game().plugin()), this, QVariant(), QString());
+  const QVariant tag = automatic ? QVariant(QStringLiteral("automaticCategories"))
+                                 : QVariant();
+  m_categoryImportRequest = nexus.requestGameInfo(page, this, tag, QString());
+}
+
+static bool applyNexusCategory(const ModInfo::Ptr& mod, const IPluginGame* game)
+{
+  auto* regular = dynamic_cast<ModInfoRegular*>(mod.data());
+  if (!regular || regular->gameName().isEmpty() ||
+      !NexusCategoryGame::matches(game, regular->gameName()) ||
+      !regular->applyNexusCategoryIfUnset()) {
+    return false;
+  }
+  regular->saveMeta();
+  return true;
+}
+
+static std::set<int> usedCategoryIDs()
+{
+  std::set<int> inUse;
+  for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
+    if (const auto mod = ModInfo::getByIndex(i)) {
+      const auto& ids = mod->getCategories();
+      inUse.insert(ids.begin(), ids.end());
+    }
+  }
+  return inUse;
+}
+
+void MainWindow::applyCachedNexusCategories()
+{
+  auto& settings   = m_OrganizerCore.settings();
+  const auto* game = settings.game().plugin();
+  if (!game || !settings.nexus().categoryMappings() ||
+      !m_CategoryFactory.categoriesReadable() || categoryEditorOpen()) {
+    return;
+  }
+  // Avoid writing a second copy of meta.ini while the periodic writer is
+  // finishing. Only newly assigned mods need a save or a model notification.
+  if (m_MetaSave.isRunning()) {
+    m_MetaSave.waitForFinished();
+  }
+  if (m_CategoryFactory.migrateBundledCategories(usedCategoryIDs())) {
+    ui->modList->refreshFilters();
+  }
+  const auto count = ModInfo::getNumMods();
+  for (unsigned int index = 0; index < count; ++index) {
+    if (applyNexusCategory(ModInfo::getByIndex(index), game)) {
+      m_OrganizerCore.modList()->notifyChange(index);
+    }
+  }
 }
 
 void MainWindow::showMessage(const QString& message)
@@ -6322,6 +6424,7 @@ void MainWindow::on_actionSettings_triggered()
 {
   Settings& settings = m_OrganizerCore.settings();
 
+  const bool oldCategoryMappings = settings.nexus().categoryMappings();
   QString oldModDirectory(settings.paths().mods());
   QString oldCacheDirectory(settings.paths().cache());
   QString oldProfilesDirectory(settings.paths().profiles());
@@ -6421,6 +6524,10 @@ void MainWindow::on_actionSettings_triggered()
   scheduleCheckForProblems();
 
   fixCategories();
+  if (!oldCategoryMappings && settings.nexus().categoryMappings()) {
+    applyCachedNexusCategories();
+  }
+  syncCategoriesWhenReady();
   ui->modList->refreshFilters();
   ui->modList->refresh();
 
@@ -6496,16 +6603,29 @@ void MainWindow::onPluginRegistrationChanged()
 
 void MainWindow::refreshNexusCategories(CategoriesDialog* dialog)
 {
+  auto& settings   = m_OrganizerCore.settings();
+  const auto* game = settings.game().plugin();
+  if (!game || !settings.nexus().categoryMappings() || settings.network().offlineMode()) {
+    dialog->setNexusRequest(-1);
+    return;
+  }
+  // A refresh in the editor supersedes the background request, even if the
+  // user subsequently cancels the draft.
+  m_categoryImportRequest = -1;
+  m_categorySyncAttempted = true;
   NexusInterface& nexus = NexusInterface::instance();
   nexus.setPluginContainer(&m_PluginContainer);
   // Use the same game as the initial import. A game with its own Nexus page
   // may also support mods from a game with different category IDs.
-  dialog->setNexusRequest(nexus.requestGameInfo(
-      nexusPageGame(Settings::instance().game().plugin()), dialog, QVariant(), QString()));
+  dialog->setNexusRequest(
+      nexus.requestGameInfo(nexusPageGame(game), dialog, QVariant(), QString()));
 }
 
 void MainWindow::categoriesSaved()
 {
+  // Manual changes made while Nexus was replying take precedence.
+  m_categoryImportRequest = -1;
+  m_categorySyncAttempted = true;
   fixCategories();
   // The Category column and its sort can change even on a rename, without
   // any change to the set of IDs held by an individual mod.
@@ -6517,10 +6637,8 @@ void MainWindow::categoriesSaved()
 
 void MainWindow::openPendingCollection(int idleChecks)
 {
-  // after the new instance's own first start: the theme question, the
-  // categories and game wiki questions, and whatever dialog is open. Checked
-  // twice in a row, a second apart, so a question that follows another one
-  // isn't overtaken
+  // Wait for the first start and theme choice to finish. Check twice, a
+  // second apart, so a question that follows another one isn't overtaken.
   const auto& settings = m_OrganizerCore.settings();
   const bool busy = QApplication::activeModalWidget() != nullptr || !isVisible() ||
                     isMinimized() || settings.firstStart() ||
@@ -7676,6 +7794,15 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
   }
   const int category = result.value("category_id").toString().toInt();
   const bool categoryOnly = userData.toString() == QStringLiteral("missingModCategory");
+  const auto* activeGame = m_OrganizerCore.managedGame();
+  const bool applyCategory = category > 0 && activeGame &&
+                             m_OrganizerCore.settings().nexus().categoryMappings() &&
+                             gameNameReal.compare(nexusPageGame(activeGame),
+                                                  Qt::CaseInsensitive) == 0 &&
+                             !categoryEditorOpen();
+  if (applyCategory && m_MetaSave.isRunning()) {
+    m_MetaSave.waitForFinished();
+  }
   for (auto mod : modsList) {
     if (!matchesNexusReply(mod, gameNameReal, modID)) {
       continue;
@@ -7684,7 +7811,11 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
         (!categoryOnly || mod->getNexusCategory() <= 0)) {
       mod->setNexusCategory(category);
     }
+    const bool assigned = applyCategory && applyNexusCategory(mod, activeGame);
     if (categoryOnly) {
+      if (assigned) {
+        m_OrganizerCore.modList()->notifyChange(ModInfo::getIndex(mod->name()));
+      }
       continue;
     }
 
@@ -7888,14 +8019,24 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
     return;
   }
   m_categoryImportRequest = -1;
-  QStringList gameNames{gameName};
-  if (auto* game = Settings::instance().game().plugin()) {
-    if (!game->gameNexusName().isEmpty() &&
-        game->gameNexusName().compare(gameName, Qt::CaseInsensitive) != 0) {
-      return;
-    }
-    gameNames << game->gameName() << game->gameShortName() << game->gameNexusName();
+  const bool automatic = m_categoryImportAutomatic;
+  auto& settings       = m_OrganizerCore.settings();
+  const auto* game     = settings.game().plugin();
+  if (!game || !settings.nexus().categoryMappings() ||
+      settings.network().offlineMode() || categoryEditorOpen() ||
+      (automatic && !categorySessionReady()) ||
+      gameName.isEmpty() ||
+      m_categoryImportDomain.compare(gameName, Qt::CaseInsensitive) != 0) {
+    return;
   }
+  const auto* source = game->gameNexusName().isEmpty()
+                           ? m_OrganizerCore.getGame(nexusPageGame(game))
+                           : game;
+  if (!source || source->gameNexusName().compare(gameName, Qt::CaseInsensitive) != 0) {
+    return;
+  }
+  QStringList gameNames{gameName, game->gameName(), game->gameShortName(),
+                        source->gameName(), source->gameShortName()};
   const auto rows = resultData.toMap().value("categories").toList();
   std::vector<CategoryFactory::NexusCategory> categories;
   categories.reserve(rows.size());
@@ -7913,29 +8054,41 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
   categories = CategoryFactory::uniqueNexusCategories(categories);
   if (categories.empty()) {
     log::warn("Nexus returned no categories to import for {}", gameName);
-    MessageDialog::showMessage(
-        tr("Nexus returned no valid categories. The current list and mappings were "
-           "kept."),
-        this);
+    if (!automatic) {
+      MessageDialog::showMessage(
+          tr("Nexus returned no valid categories. The current list and mappings were "
+             "kept."),
+          this);
+    }
     return;
   }
 
-  // Import is also offered to existing instances. Keep their IDs and mappings
-  // and publish a single complete list before checking mods for deleted IDs.
-  if (!m_CategoryFactory.setNexusCategories(categories, true, true)) {
-    // The factory kept the previous catalogue and reported the write
-    // error. Keep the existing filter selection and mod assignments too.
+  // Capture assignments at commit time, including those of backups and
+  // other repositories. They may have changed since we asked for the list.
+  if (m_MetaSave.isRunning()) {
+    m_MetaSave.waitForFinished();
+  }
+  if (!m_CategoryFactory.syncNexusCategories(categories, usedCategoryIDs(), automatic)) {
     return;
   }
+  applyCachedNexusCategories();
   ui->modList->refreshFilters();
 }
 
-void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVariant,
+void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVariant data,
                                   int requestID, int errorCode,
                                   const QString& errorString)
 {
   if (requestID >= 0 && requestID == m_categoryImportRequest) {
     m_categoryImportRequest = -1;
+    if (m_categoryImportAutomatic) {
+      log::warn("Nexus category refresh failed for {} ({})", gameName, errorCode);
+      return;
+    }
+  }
+  // The editor may have superseded the refresh before this failure arrived.
+  if (data.toString() == QStringLiteral("automaticCategories")) {
+    return;
   }
   // MO2 Revamped: the check of who uploaded the MO2 Revamped page fails quietly
   if (requestID >= 0 && requestID == s_ownerCheckRequest) {
@@ -8400,125 +8553,6 @@ void MainWindow::offerScriptExtenderLaunch()
   ScriptExtenderSetup::fitHeight(dialog, 500);
   if (dialog.exec() == QDialog::Accepted) {
     ui->executablesListBox->setCurrentIndex(index);
-  }
-}
-
-void MainWindow::askFirstStartQuestions()
-{
-  // one question at a time
-  if (QApplication::activeModalWidget() != nullptr) {
-    QTimer::singleShot(1000, this, [this] {
-      askFirstStartQuestions();
-    });
-    return;
-  }
-  if (m_OrganizerCore.settings().firstStart()) {
-    // MO2 Revamped: no game wiki question here. It came right after creating
-    // an instance, between the theme and category questions, as a plain
-    // message box that looked like one of the notices; the wiki stays one
-    // click away under "..." > "Game support wiki".
-
-    // first start: how the categories begin
-    enum
-    {
-      ImportNexus = 101,
-      OldDefaults,
-      DoNothing
-    };
-    FluentContentDialog setup(
-        this, QStringLiteral("CategorySetupDialog"), tr("Category setup"),
-        tr("If you've already connected to Nexus, you can automatically import Nexus "
-           "categories for this game (if applicable). Otherwise, use the old Mod "
-           "Organizer default category structure, or leave the categories blank (for "
-           "manual setup)."));
-    const bool nexus = NexusInterface::instance().getAccessManager()->validated();
-    if (nexus) {
-      FluentChoices::addOption(setup, ImportNexusGlyph, tr("&Import Nexus categories"),
-                               tr("Map this game's Nexus categories to yours "
-                                  "automatically."),
-                               ImportNexus)
-          ->setRecommended(true);
-    }
-    FluentChoices::addOption(setup, OldDefaultsGlyph, tr("Use &old category defaults"),
-                             tr("Start with the categories Mod Organizer has always "
-                                "come with."),
-                             OldDefaults)
-        ->setRecommended(!nexus);
-    FluentChoices::addOption(setup, ManualCategoriesGlyph, tr("Do &nothing"),
-                             tr("Start without categories and set them up yourself."),
-                             DoNothing);
-    auto* later = setup.addButton(tr("&Close"));
-    connect(later, &QPushButton::clicked, &setup, &QDialog::reject);
-    setup.resize(560, setup.sizeHint().height());
-
-    const int categoryChoice = setup.exec();
-    if (categoryChoice == ImportNexus) {
-      // The reply commits both files. Saving the old list here would announce
-      // a successful change even if the request or the subsequent write fails.
-      importCategories(false);
-    } else {
-      if (categoryChoice == DoNothing) {
-        m_CategoryFactory.reset();
-      } else if (categoryChoice == OldDefaults) {
-        m_CategoryFactory.loadCategories();
-      }
-      m_CategoryFactory.saveCategories();
-    }
-
-    // This flag gates the guide and pending collections. It records that the
-    // user answered the question, independently of the asynchronous request.
-    m_OrganizerCore.settings().setFirstStart(false);
-  } else {
-    if (m_LastVersion < QVersionNumber(2, 5) &&
-        !GlobalSettings::hideCategoryReminder()) {
-      // an instance from before 2.5: categories now follow Nexus through
-      // mappings, which it doesn't have yet
-      enum
-      {
-        ImportNexus = 101,
-        OpenEditor,
-        DisableMappings
-      };
-      FluentContentDialog migrate(
-          this, QStringLiteral("CategoryMigrationDialog"), tr("Set up category mappings"),
-          tr("Since version 2.5, Mod Organizer gives mods their category by mapping the "
-             "Nexus categories to yours. This instance was made with an older version "
-             "and has no mappings yet."));
-      if (NexusInterface::instance().getAccessManager()->validated()) {
-        FluentChoices::addOption(migrate, ImportNexusGlyph,
-                                 tr("&Import Nexus categories"),
-                                 tr("Map this game's Nexus categories to yours "
-                                    "automatically."),
-                                 ImportNexus)
-            ->setRecommended(true);
-      }
-      FluentChoices::addOption(migrate, CategoryEditorGlyph, tr("&Open categories dialog"),
-                               tr("Set up the mappings yourself in the category editor."),
-                               OpenEditor);
-      FluentChoices::addOption(migrate, DisableMappingsGlyph,
-                               tr("&Disable Nexus mappings"),
-                               tr("Keep categories as they are. You can turn mappings "
-                                  "back on in Settings."),
-                               DisableMappings);
-      auto* dontShow = new QCheckBox(tr("&Don't show this again"), &migrate);
-      migrate.body()->addSpacing(4);
-      migrate.body()->addWidget(dontShow);
-      auto* close = migrate.addButton(tr("&Close"));
-      connect(close, &QPushButton::clicked, &migrate, &QDialog::reject);
-      migrate.resize(560, migrate.sizeHint().height());
-
-      const int choice = migrate.exec();
-      if (choice == ImportNexus) {
-        importCategories(dontShow->isChecked());
-      } else if (choice == OpenEditor) {
-        this->ui->filtersEdit->click();
-      } else if (choice == DisableMappings) {
-        Settings::instance().nexus().setCategoryMappings(false);
-      }
-      if (dontShow->isChecked()) {
-        GlobalSettings::setHideCategoryReminder(true);
-      }
-    }
   }
 }
 

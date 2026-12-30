@@ -5,6 +5,7 @@
 #include "installationdecisions.h"
 #include "iplugingame.h"
 #include "modinfo.h"
+#include "nexuscategorygame.h"
 #include "nexusinterface.h"
 #include "organizercore.h"
 #include "plugincontainer.h"
@@ -55,14 +56,21 @@ void OrganizerInstallHost::setKeepBackupOnInstall(bool keep)
   Settings::instance().setKeepBackupOnInstall(keep);
 }
 
-std::optional<int> OrganizerInstallHost::categoryFor(int nexusCategory) const
+std::optional<int> OrganizerInstallHost::categoryFor(int nexusCategory,
+                                                      const QString& gameName) const
 {
-  unsigned int categoryIndex = CategoryFactory::instance().resolveNexusID(nexusCategory);
-  if (InstallDecisions::skipsCategory(nexusCategory, categoryIndex,
-                                      Settings::instance().nexus().categoryMappings())) {
+  const auto& factory = CategoryFactory::instance();
+  if (!InstallDecisions::canMapCategory(nexusCategory,
+                                        Settings::instance().nexus().categoryMappings(),
+                                        factory.categoriesReadable()) ||
+      !NexusCategoryGame::matches(m_Core.managedGame(), gameName)) {
     return std::nullopt;
   }
-  return CategoryFactory::instance().getCategoryID(categoryIndex);
+  const auto index = factory.resolveNexusID(nexusCategory);
+  if (index == 0U || index >= factory.numCategories()) {
+    return std::nullopt;
+  }
+  return factory.getCategoryID(index);
 }
 
 void OrganizerInstallHost::parseNexusFileName(const QString& fileName, QString& modName,

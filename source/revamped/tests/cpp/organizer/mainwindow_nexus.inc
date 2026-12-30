@@ -918,7 +918,163 @@ void nexusServers()
   CHECK(find("Nexus CDN") && find("Nexus CDN")->preferred() == 1);
 }
 
-// the first start's import of Nexus' categories
+void autoNexusCategories()
+{
+  auto& nexus   = NexusInterface::instance();
+  auto& factory = CategoryFactory::instance();
+  const QString local = CategoryFactory::categoriesFilePath();
+  const QString links = CategoryFactory::nexusMappingFilePath();
+  const QString game  = "skyrimspecialedition";
+  const QVariantList answer{category("Skyrim Special Edition", 1),
+                            category("User Interface", 42), category("Bug Fixes", 97)};
+  const auto reset = [&] {
+    QFile::remove(local);
+    QFile::remove(links);
+    factory.loadCategories();
+  };
+  reset();
+  {
+    World w("offline-ngio");
+    nexus.access.isValidated = false;
+    w.settings->network().setOfflineMode(true);
+    w.settings->setFirstStart(true);
+    factory.loadCategories(game);
+    nexusMod(w, "NGIO NG 2.4.0 Beta 8", "SkyrimSE", 42161,
+             "nexusCategory=95\ncategory=0\n");
+    nexusMod(w, "Manual UI", "SkyrimSE", 123, "nexusCategory=95\ncategory=\"42,\"\n");
+    readMods(w);
+    MainWindow& win = w.open();
+    win.show();
+    waitFor([&] { return !w.settings->firstStart(); });
+    CHECK(mw::count("nexus game info ") == 0);
+    CHECK(factory.numCategories() == 49);
+    CHECK(factory.getCategoryNameByID(95) == "Bug Fixes");
+    CHECK(mod("NGIO NG 2.4.0 Beta 8")->primaryCategory() == 95);
+    CHECK(mod("Manual UI")->primaryCategory() == 42);
+    CHECK(kit::read(w.instance + "/mods/NGIO NG 2.4.0 Beta 8/meta.ini")
+              .contains("category=\"95,\""));
+    CHECK(!QFileInfo::exists(local) && !QFileInfo::exists(links));
+  }
+  reset();
+  // An explicit empty list makes this independent of bundled game data.
+  kit::write(local, "");
+  nexus.access.isValidated = true;
+  {
+    World w("automatic-categories");
+    const auto other = otherGame(w, "Fallout4", "fallout4");
+    nexusMod(w, "Waiting", "SkyrimSE", 31, "nexusCategory=42\ncategory=0\n");
+    nexusMod(w, "Cleared", "SkyrimSE", 32, "nexusCategory=42\ncategory=\"-1,\"\n");
+    nexusMod(w, "Other source", "SkyrimSE", 33, "nexusCategory=42\nrepository=Other\n");
+    nexusMod(w, "Other game", "Fallout4", 34, "nexusCategory=42\n");
+    nexusMod(w, "Later", "SkyrimSE", 35);
+    readMods(w);
+    MainWindow& win = w.open();
+    QSignalSpy saved(&factory, &CategoryFactory::categoriesSaved);
+    win.show();
+    waitFor([] { return mw::count("nexus game info ") == 1; });
+    const int request = nexus.nextRequest - 1;
+    gameInfoAnswer(win, game, answer, request + 5);
+    CHECK(saved.count() == 0 && factory.numCategories() == 1);
+    gameInfoAnswer(win, game, answer, request);
+    CHECK(saved.count() == 1 && factory.numCategories() == 3);
+    CHECK(factory.getCategoryID("User Interface") == 42);
+    CHECK(factory.getCategoryID("Bug Fixes") == 97);
+    CHECK(mod("Waiting")->primaryCategory() == 42);
+    CHECK(kit::read(w.instance + "/mods/Waiting/meta.ini").contains("category=\"42,\""));
+    for (const char* name : {"Cleared", "Other source", "Other game", "Later"}) {
+      CHECK(mod(name)->getCategories().empty());
+    }
+
+    mw::calls.clear();
+    modInfoAnswer(win, game, 35, {{"category_id", 97}}, "missingModCategory");
+    CHECK(mod("Later")->primaryCategory() == 97);
+    CHECK(kit::read(w.instance + "/mods/Later/meta.ini").contains("category=\"97,\""));
+    CHECK(mw::count("modlist change") == 1);
+    modInfoAnswer(win, game, 35, {{"category_id", 42}}, "missingModCategory");
+    CHECK(mw::count("modlist change") == 1 && mod("Later")->primaryCategory() == 97);
+    gameInfoAnswer(win, game, {category("Stale", 137)}, request);
+    emit nexus.access.credentialsReceived(APIUserAccount());
+    QTest::qWait(30);
+    CHECK(mw::count("nexus game info ") == 0 && saved.count() == 1);
+  }
+  // The saved catalogue is useful without a connection. Disabled mappings
+  // still leave pending mods untouched even if the catalogue exists.
+  for (const bool enabled : {false, true}) {
+    World w(enabled ? "cached-categories" : "disabled-categories");
+    w.settings->network().setOfflineMode(true);
+    w.settings->nexus().setCategoryMappings(enabled);
+    nexusMod(w, "Cached", "SkyrimSE", 31, "nexusCategory=42\n");
+    readMods(w);
+    MainWindow& win = w.open();
+    QSignalSpy saved(&factory, &CategoryFactory::categoriesSaved);
+    win.show();
+    QTest::qWait(50);
+    CHECK(mw::count("nexus game info ") == 0 && saved.count() == 0);
+    CHECK(mod("Cached")->primaryCategory() == (enabled ? 42 : -1));
+  }
+  // A stale or unsuccessful background response cannot update the catalogue
+  // or open a message box, including while editing a private draft.
+  const auto beforeLocal = kit::read(local);
+  const auto beforeLinks = kit::read(links);
+  for (const QString& mode : {"disabled", "offline", "editor", "empty", "failure",
+                               "wrong-game", "locked"}) {
+    World w("category-reply-" + mode);
+    MainWindow& win = w.open();
+    QSignalSpy saved(&factory, &CategoryFactory::categoriesSaved);
+    win.show();
+    waitFor([] { return mw::count("nexus game info ") == 1; });
+    CHECK(mw::count("nexus game info ") == 1);
+    const int request = nexus.nextRequest - 1;
+    MessageDialog::shown.clear();
+    const QVariantList update{category("Later", 137)};
+    if (mode == "editor") {
+      CategoriesDialog draft;
+      factory.refreshNexusCategories(&draft);
+      gameInfoAnswer(win, game, update, request);
+    } else if (mode == "failure") {
+      failure(win, request, 403, "known problem FORBIDDEN", game);
+    } else if (mode == "locked") {
+      Held held(links);
+      gameInfoAnswer(win, game, update, request);
+    } else {
+      w.settings->network().setOfflineMode(mode == "offline");
+      w.settings->nexus().setCategoryMappings(mode != "disabled");
+      gameInfoAnswer(win, mode == "wrong-game" ? "fallout4" : game,
+                     mode == "empty" ? QVariantList{} : update, request);
+    }
+    gameInfoAnswer(win, game, update, request);
+    CHECK(!factory.categoryExists(137) && saved.count() == 0);
+    CHECK(MessageDialog::shown.isEmpty());
+    CHECK(kit::read(local) == beforeLocal && kit::read(links) == beforeLinks);
+  }
+  reset();
+  {
+    World w("migrating-categories");
+    kit::write(local, "1|Animations|0\n52|Poses|1\n5|Clothing|0\n42|Backpacks|5\n"
+                      "17|UI|0\n24|Bugfixes|0\n");
+    factory.loadCategories();
+    nexusMod(w, "Old_backup", "SkyrimSE", 45, "category=\"52,\"\n");
+    nexusMod(w, "Manual", "SkyrimSE", 46);
+    readMods(w);
+    MainWindow& win = w.open();
+    win.show();
+    waitFor([] { return mw::count("nexus game info ") == 1; });
+    // The local choice happens after the request but before its reply.
+    mod("Manual")->setCategory(42, true);
+    gameInfoAnswer(win, game, answer, nexus.nextRequest - 1);
+    CHECK(mod("Old_backup")->isBackup() && mod("Old_backup")->primaryCategory() == 52);
+    CHECK(factory.categoryExists(52) && factory.categoryExists(1));
+    CHECK(mod("Manual")->primaryCategory() == 42);
+    CHECK(factory.getCategoryID("Backpacks") == 42 && factory.categoryExists(5));
+    CHECK(factory.getCategoryID("User Interface") == 17);
+    CHECK(factory.getCategoryID("Bug Fixes") == 24);
+    CHECK(factory.getCategoryID(factory.resolveNexusID(42)) == 17);
+  }
+  nexus.access.isValidated = false;
+  reset();
+}
+
+// An explicit import into an existing instance.
 void nexusCategoryImport()
 {
   World w("nexusimport");
@@ -992,7 +1148,8 @@ void nexusCategoryImport()
   CHECK(saved.count() == 0);
   mw::calls.clear();
   gameInfoAnswer(win, "skyrimspecialedition", answer, request);
-  const QStringList imported{"Armour", "Mine", "Nested", "None", "UI", "Weapons"};
+  const QStringList imported{"Armour", "Mine", "Nested", "None", "User Interface",
+                             "Weapons"};
   CHECK(saved.count() == 1);
   CHECK(mw::count("modlist filters") == 1);
   CHECK(names() == imported);

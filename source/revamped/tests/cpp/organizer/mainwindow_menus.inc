@@ -612,6 +612,14 @@ void categoriesFromNexus()
   mw::calls.clear();
   factory.refreshNexusCategories(&dialog);
   CHECK(mw::called("nexus game info Skyrim"));
+  for (const bool offline : {false, true}) {
+    w.settings->network().setOfflineMode(offline);
+    w.settings->nexus().setCategoryMappings(offline);
+    mw::calls.clear();
+    factory.refreshNexusCategories(&dialog);
+    CHECK(mw::count("nexus game info ") == 0);
+    CHECK(mw::called("categories request -1"));
+  }
 }
 
 // the command bar's Nexus button
