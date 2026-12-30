@@ -593,8 +593,11 @@ void testDescription()
   CHECK(window->testAttribute(Qt::WA_DeleteOnClose));
   CHECK(window->windowFlags() & Qt::WindowMaximizeButtonHint);
   CHECK(window->windowTitle() == "First <mod>");
+  CHECK(window->findChild<QLabel*>("fluentDialogTitle")->textFormat() == Qt::PlainText);
   const QString html = r.html();
   CHECK(html.contains("<b>Bold</b> words"));
+  CHECK(!r.browser()->page()->settings()->javascriptEnabled);
+  CHECK(html.contains("Content-Security-Policy") && html.contains("script-src 'none'"));
   // the Fluent cards' colors instead of Nexus' grey
   CHECK(html.contains("background: #fbfbfb;") && !html.contains("#404040"));
   CHECK(html.contains("color: #1a1a1a;") && html.contains("color-scheme: light"));
@@ -616,9 +619,10 @@ void testDescription()
                                     "First <mod>: request SkyrimSE 100"}));
   // blank while Nexus is asked, on the same page
   CHECK(r.html().isEmpty() && r.browser()->pagesSet == pages);
-  a->m_description = "new text";
+  a->m_description = "new text <sample> [b]A & B[/b] [code]font-size: 14px;[/code]";
   emit a->modDetailsUpdated(true);
-  CHECK(r.html().contains("new text"));
+  CHECK(r.html().contains("new text &lt;sample&gt; <b>A &amp; B</b>"));
+  CHECK(r.html().contains("<code>font-size: 14px;</code>"));
 
   // another mod: its text, its name, a page of its own
   qApp->setProperty("revampedDark", true);
@@ -627,6 +631,7 @@ void testDescription()
   CHECK(r.description() == window && window->windowTitle() == "Second");
   CHECK(window->findChild<QLabel*>("fluentDialogTitle")->text() == "Second");
   CHECK(r.browser()->pagesSet == pages + 1);
+  CHECK(!r.browser()->page()->settings()->javascriptEnabled);
   CHECK(r.html().contains("Nexus has no description for this mod"));
   CHECK(r.html().contains("background: #2b2b2b;") && r.html().contains("color-scheme: dark"));
   CHECK(r.browser()->page()->background == QColor(0x2B, 0x2B, 0x2B));

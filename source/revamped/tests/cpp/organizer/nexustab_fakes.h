@@ -7,6 +7,7 @@
 
 #define QWEBENGINEPAGE_H
 #define QWEBENGINEVIEW_H
+#define QWEBENGINESETTINGS_H
 #define MODINFO_H
 #define ORGANIZERCORE_H
 #define PLUGINCONTAINER_H
@@ -47,6 +48,14 @@ inline QWidget* rhiKeptIn    = nullptr;
 inline QStringList calls;
 }  // namespace fake
 
+class QWebEngineSettings
+{
+public:
+  enum WebAttribute { JavascriptEnabled };
+  void setAttribute(WebAttribute, bool enabled) { javascriptEnabled = enabled; }
+  bool javascriptEnabled = true;
+};
+
 class QWebEnginePage : public QObject
 {
   Q_OBJECT
@@ -59,6 +68,8 @@ public:
   explicit QWebEnginePage(QObject* parent = nullptr) : QObject(parent) {}
   QString html;
   QColor background;
+  QWebEngineSettings pageSettings;
+  QWebEngineSettings* settings() { return &pageSettings; }
   void setHtml(const QString& text) { html = text; }
   void setBackgroundColor(const QColor& color) { background = color; }
   // as the engine asks before it goes anywhere

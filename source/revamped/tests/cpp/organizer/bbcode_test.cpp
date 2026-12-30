@@ -70,8 +70,19 @@ void testColors()
   EXPECT("[color=red]r[/color]", "<font style=\"color: #FF0000;\">r</font>");
   EXPECT("[color=Blue]b[/color]", "<font style=\"color: #0000FF;\">b</font>");
   EXPECT("[color=#12ab34]c[/color]", "<font style=\"color: #12ab34;\">c</font>");
-  // a name that isn't known stays as written
-  EXPECT("[color=nosuchcolor]c[/color]", "<font style=\"color: #nosuchcolor;\">c</font>");
+  // Unsupported styles lose only their formatting.
+  EXPECT("[color=nosuchcolor]c[/color]", "c");
+  EXPECT("[color=]empty[/color]", "empty");
+  EXPECT("[color=ABC]short[/color]", "<font style=\"color: #ABC;\">short</font>");
+  EXPECT("[font=Segoe UI]word[/font]", "<font style=\"font-family: Segoe UI;\">word</font>");
+  EXPECT("[font='Times New Roman', Arial, serif]Texto[/font]",
+         "<font style=\"font-family: Times New Roman, Arial, serif;\">Texto</font>");
+  EXPECT("[font=\"Segoe UI\",  \"Arial\"]a[/font]",
+         "<font style=\"font-family: Segoe UI, Arial;\">a</font>");
+  EXPECT("[font=Arial, , serif]x[/font]", "x");
+  EXPECT("[font=Arial,'Rock & Roll']x[/font]", "x");
+  EXPECT("[font=Rock & Roll][i]song[/i][/font]", "<i>song</i>");
+  EXPECT("[size=large]word[/size]", "word");
 }
 
 void testLinks()
@@ -79,15 +90,49 @@ void testLinks()
   EXPECT("[url]https://example.com/a[/url]",
          "<a href=\"https://example.com/a\">https://example.com/a</a>");
   EXPECT("[url=https://example.com/a]text[/url]", "<a href=\"https://example.com/a\">text</a>");
-  // the address is escaped: a quote can't add attributes
-  EXPECT("[url=x\" onclick=\"y]text[/url]", "<a href=\"x&quot; onclick=&quot;y\">text</a>");
-  EXPECT("[url=a&b]t[/url]", "<a href=\"a&amp;b\">t</a>");
+  EXPECT("[[url=https://example.com/]Guía[/url]]",
+         "[<a href=\"https://example.com/\">Guía</a>]");
+  const QString brackets(16384, QChar('['));
+  CHECK(convertToHTML(brackets + "[b]note[/b]") == brackets + "<b>note</b>");
+  // Non-web destinations keep their readable labels.
+  EXPECT("[url=x\" onclick=\"y]text[/url]", "text");
+  EXPECT("[url=a&b]t[/url]", "t");
+  EXPECT("[url=https://example.com/a?p=1&q=2]A & B[/url]",
+         "<a href=\"https://example.com/a?p=1&amp;q=2\">A &amp; B</a>");
+  EXPECT("[url=nxm://skyrimse/mods/1/files/2][b]Download[/b][/url]",
+         "<a href=\"nxm://skyrimse/mods/1/files/2\"><b>Download</b></a>");
+  EXPECT("[url=ftp://example.com/pack]mod[/url]", "mod");
   EXPECT("[img]https://example.com/a.png[/img]", "<img src=\"https://example.com/a.png\">");
   EXPECT("[img width=100, height=50]https://e.com/a.png[/img]", "<img src=\"https://e.com/a.png\">");
+  EXPECT("[IMG  width=100 height=50]https://e.com/a.png[/IMG]", "<img src=\"https://e.com/a.png\">");
   EXPECT("[img=Alt]https://e.com/a.png[/img]", "<img src=\"https://e.com/a.png\" alt=\"Alt\">");
   EXPECT("[email=a@b.c]mail[/email]", "<a href=\"mailto:a@b.c\">mail</a>");
+  EXPECT("[email=\"name@example.com\"]Contact[/email]",
+         "<a href=\"mailto:name@example.com\">Contact</a>");
   EXPECT("[youtube]abc123[/youtube]",
          "<a href=\"https://www.youtube.com/watch?v=abc123\">https://www.youtube.com/watch?v=abc123</a>");
+}
+
+void testDescriptionText()
+{
+  EXPECT("[b]R&D <edition>[/b]", "<b>R&amp;D &lt;edition&gt;</b>");
+  EXPECT("<b>plain text</b>\nNext", "&lt;b&gt;plain text&lt;/b&gt;<br/>Next");
+  EXPECT("[img=Jim's \"A&B\" <edition>]https://e.com/a b.png?x=3&y=4[/img]",
+         "<img src=\"https://e.com/a%20b.png?x=3&amp;y=4\" "
+         "alt=\"Jim's &quot;A&amp;B&quot; &lt;edition&gt;\">");
+  EXPECT("[url=https://e.com/][img=Map]https://e.com/map.png[/img][/url]",
+         "<a href=\"https://e.com/\"><img src=\"https://e.com/map.png\" alt=\"Map\"></a>");
+  EXPECT("[img=Map]images/map.png[/img]", "Map");
+  EXPECT("[img=Map]nxm://skyrimse/mods/1/files/2[/img]", "Map");
+  EXPECT("[img=Map]mailto:name@example.com[/img]", "Map");
+  EXPECT("[img=Map]https:nohost[/img]", "Map");
+  EXPECT("[img=A & B]//example.com/icon.png[/img]", "A &amp; B");
+  EXPECT("[img]https://example.com/picture.png[/img][i]note[/i]",
+         "<img src=\"https://example.com/picture.png\"><i>note</i>");
+  EXPECT("[youtube]Episode One[/youtube]", "Episode One");
+  const QString nested = convertToHTML(QString("[b]").repeated(70) + "Text");
+  CHECK(nested.count("<b>") == 64 && nested.count("</b>") == 64);
+  CHECK(nested.contains("Text"));
 }
 
 void testListsAndTables()
@@ -119,7 +164,7 @@ void testBrokenInput()
   }
   // line breaks, and escaped quotes from Nexus' JSON
   EXPECT("one\r\ntwo", "one<br/>two");
-  EXPECT("it\\'s a \\\"test\\\"", "it's a \"test\"");
+  EXPECT("it\\'s a \\\"test\\\"", "it's a &quot;test&quot;");
   // text around tags is kept
   EXPECT("before [b]x[/b] after", "before <b>x</b> after");
   // a tag name alone
@@ -143,6 +188,7 @@ int main()
   testNesting();
   testColors();
   testLinks();
+  testDescriptionText();
   testListsAndTables();
   testBrokenInput();
   testMismatch();

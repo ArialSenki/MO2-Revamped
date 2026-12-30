@@ -26,11 +26,8 @@ namespace BBCode
 {
 
 /**
- * @brief convert a string with BB Code-Tags to HTML
- * @param input the input string with BB tags
- * @param replaceOccured if not nullptr, this parameter will be set to true if any bb
- *tags were replaced
- * @return the same string in html representation
+ * Render a Nexus BBCode description as a passive HTML fragment. Raw HTML is
+ * displayed as text. Unsupported destinations retain their readable captions.
  **/
 QString convertToHTML(const QString& input);
 

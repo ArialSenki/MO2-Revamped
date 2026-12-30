@@ -19,315 +19,280 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "bbcode.h"
 #include <QRegularExpression>
-#include <log.h>
+#include <QStringList>
+#include <QUrl>
 #include <map>
+#include <vector>
 
 namespace BBCode
 {
-
-namespace log = MOBase::log;
-
-class BBCodeMap
+namespace
 {
-
-  typedef std::map<QString, std::pair<QRegularExpression, QString>> TagMap;
-
-public:
-  static BBCodeMap& instance()
-  {
-    static BBCodeMap s_Instance;
-    return s_Instance;
-  }
-
-  QString convertTag(QString input, int& length)
-  {
-    // extract the tag name
-    auto match      = m_TagNameExp.match(input, 1, QRegularExpression::NormalMatch,
-                                         QRegularExpression::AnchoredMatchOption);
-    QString tagName = match.captured(0).toLower();
-    TagMap::iterator tagIter = m_TagMap.find(tagName);
-    if (tagIter != m_TagMap.end()) {
-      // recognized tag
-      if (tagName.endsWith('=')) {
-        tagName.chop(1);
-      }
-
-      int closeTagPos        = 0;
-      int nextTagPos         = 0;
-      int nextTagSearchIndex = input.indexOf("]");
-      int closeTagLength     = 0;
-      if (tagName == "*") {
-        // ends at the next bullet point
-        closeTagPos =
-            input.indexOf(QRegularExpression("(\\[\\*\\]|</ul>|</ol>)",
-                                             QRegularExpression::CaseInsensitiveOption),
-                          3);
-        // leave closeTagLength at 0 because we don't want to "eat" the next bullet
-        // point
-      } else if (tagName == "line") {
-        // ends immediately after the tag
-        closeTagPos = 6;
-        // leave closeTagLength at 0 because there is no close tag to skip over
-      } else {
-        QRegularExpression nextTag(QString("\\[%1[=\\]]?").arg(tagName),
-                                   QRegularExpression::CaseInsensitiveOption);
-        QString closeTag = QString("[/%1]").arg(tagName);
-        closeTagPos      = input.indexOf(closeTag, 0, Qt::CaseInsensitive);
-        nextTagPos       = nextTag.match(input, nextTagSearchIndex).capturedStart(0);
-        while (nextTagPos != -1 && closeTagPos != -1 && nextTagPos < closeTagPos) {
-          closeTagPos        = input.indexOf(closeTag, closeTagPos + closeTag.size(),
-                                             Qt::CaseInsensitive);
-          nextTagSearchIndex = input.indexOf("]", nextTagPos);
-          nextTagPos = nextTag.match(input, nextTagSearchIndex).capturedStart(0);
-        }
-        if (closeTagPos == -1) {
-          // workaround to improve compatibility: add fake closing tag
-          input.append(closeTag);
-          closeTagPos = input.size() - closeTag.size();
-        }
-        closeTagLength = closeTag.size();
-      }
-
-      if (closeTagPos > -1) {
-        length       = closeTagPos + closeTagLength;
-        QString temp = input.mid(0, length);
-        auto match = tagIter->second.first.match(temp);
-        if (match.hasMatch()) {
-          if (tagIter->second.second.isEmpty()) {
-            if (tagName == "color") {
-              QString color   = match.captured(1);
-              QString content = match.captured(2);
-              if (color.at(0) == '#') {
-                return temp.replace(tagIter->second.first,
-                                    QString("<font style=\"color: %1;\">%2</font>")
-                                        .arg(color, content));
-              } else {
-                auto colIter = m_ColorMap.find(color.toLower());
-                if (colIter != m_ColorMap.end()) {
-                  color = colIter->second;
-                }
-                return temp.replace(tagIter->second.first,
-                                    QString("<font style=\"color: #%1;\">%2</font>")
-                                        .arg(color, content));
-              }
-            // cov-exclude-begin: color is the only tag with an empty replacement, and it is handled above
-            } else {
-              log::warn("don't know how to deal with tag {}", tagName);
-            }
-            // cov-exclude-end
-          } else if (tagName == "url") {
-            // MO2 Revamped: the address goes into the attribute escaped, so a
-            // quote in it can't add attributes or markup (and no \1 in it is
-            // taken for a capture by QString::replace)
-            const bool named   = tagIter->first == "url=";
-            const QString href = match.captured(1).trimmed();
-            const QString text = named ? match.captured(2) : match.captured(1);
-            return temp.left(match.capturedStart(0)) +
-                   QString("<a href=\"%1\">%2</a>").arg(href.toHtmlEscaped(), text) +
-                   temp.mid(match.capturedEnd(0));
-          } else {
-            if (tagName == "*") {
-              temp.remove(QRegularExpression("(\\[/\\*\\])?(<br/>)?$"));
-            }
-            return temp.replace(tagIter->second.first, tagIter->second.second);
-          }
-        } else {  // cov-exclude: the else after a branch that returns on every path (its own line, never run)
-          // expression doesn't match. either the input string is invalid
-          // or the expression is
-          log::warn("{} doesn't match the expression for {}", temp, tagName);
-          length = 0;
-          return QString();
-        }
-      }  // cov-exclude: the end of an if whose branches all return
-    }
-
-    // not a recognized tag or tag invalid
-    length = 0;
-    return QString();
-  }
-
-private:
-  BBCodeMap() : m_TagNameExp("[a-zA-Z*]*=?")
-  {
-    m_TagMap["b"] =
-        std::make_pair(QRegularExpression("\\[b\\](.*)\\[/b\\]"), "<b>\\1</b>");
-    m_TagMap["i"] =
-        std::make_pair(QRegularExpression("\\[i\\](.*)\\[/i\\]"), "<i>\\1</i>");
-    m_TagMap["u"] =
-        std::make_pair(QRegularExpression("\\[u\\](.*)\\[/u\\]"), "<u>\\1</u>");
-    m_TagMap["s"] =
-        std::make_pair(QRegularExpression("\\[s\\](.*)\\[/s\\]"), "<s>\\1</s>");
-    m_TagMap["sub"] =
-        std::make_pair(QRegularExpression("\\[sub\\](.*)\\[/sub\\]"), "<sub>\\1</sub>");
-    m_TagMap["sup"] =
-        std::make_pair(QRegularExpression("\\[sup\\](.*)\\[/sup\\]"), "<sup>\\1</sup>");
-    m_TagMap["size="] =
-        std::make_pair(QRegularExpression("\\[size=([^\\]]*)\\](.*)\\[/size\\]"),
-                       "<font size=\"\\1\">\\2</font>");
-    m_TagMap["color="] =
-        std::make_pair(QRegularExpression("\\[color=([^\\]]*)\\](.*)\\[/color\\]"), "");
-    m_TagMap["font="] =
-        std::make_pair(QRegularExpression("\\[font=([^\\]]*)\\](.*)\\[/font\\]"),
-                       "<font style=\"font-family: \\1;\">\\2</font>");
-    m_TagMap["center"] =
-        std::make_pair(QRegularExpression("\\[center\\](.*)\\[/center\\]"),
-                       "<div align=\"center\">\\1</div>");
-    m_TagMap["right"] =
-        std::make_pair(QRegularExpression("\\[right\\](.*)\\[/right\\]"),
-                       "<div align=\"right\">\\1</div>");
-    m_TagMap["quote"] =
-        std::make_pair(QRegularExpression("\\[quote\\](.*)\\[/quote\\]"),
-                       "<figure class=\"quote\"><blockquote>\\1</blockquote></figure>");
-    m_TagMap["quote="] =
-        std::make_pair(QRegularExpression("\\[quote=([^\\]]*)\\](.*)\\[/quote\\]"),
-                       "<figure class=\"quote\"><blockquote>\\2</blockquote></figure>");
-    m_TagMap["spoiler"] =
-        std::make_pair(QRegularExpression("\\[spoiler\\](.*)\\[/spoiler\\]"),
-                       "<details><summary>Spoiler:  <div "
-                       "class=\"bbc_spoiler_show\">Show</div></summary><div "
-                       "class=\"spoiler_content\">\\1</div></details>");
-    m_TagMap["code"] = std::make_pair(QRegularExpression("\\[code\\](.*)\\[/code\\]"),
-                                      "<code>\\1</code>");
-    m_TagMap["heading"] =
-        std::make_pair(QRegularExpression("\\[heading\\](.*)\\[/heading\\]"),
-                       "<h2><strong>\\1</strong></h2>");
-    m_TagMap["line"] = std::make_pair(QRegularExpression("\\[line\\]"), "<hr>");
-
-    // lists
-    m_TagMap["list"] =
-        std::make_pair(QRegularExpression("\\[list\\](.*)\\[/list\\]"), "<ul>\\1</ul>");
-    m_TagMap["list="] = std::make_pair(
-        QRegularExpression("\\[list=[^\\]]*\\](.*)\\[/list\\]"), "<ol>\\1</ol>");
-    m_TagMap["ul"] =
-        std::make_pair(QRegularExpression("\\[ul\\](.*)\\[/ul\\]"), "<ul>\\1</ul>");
-    m_TagMap["ol"] =
-        std::make_pair(QRegularExpression("\\[ol\\](.*)\\[/ol\\]"), "<ol>\\1</ol>");
-    m_TagMap["li"] =
-        std::make_pair(QRegularExpression("\\[li\\](.*)\\[/li\\]"), "<li>\\1</li>");
-
-    // tables
-    m_TagMap["table"] = std::make_pair(
-        QRegularExpression("\\[table\\](.*)\\[/table\\]"), "<table>\\1</table>");
-    m_TagMap["tr"] =
-        std::make_pair(QRegularExpression("\\[tr\\](.*)\\[/tr\\]"), "<tr>\\1</tr>");
-    m_TagMap["th"] =
-        std::make_pair(QRegularExpression("\\[th\\](.*)\\[/th\\]"), "<th>\\1</th>");
-    m_TagMap["td"] =
-        std::make_pair(QRegularExpression("\\[td\\](.*)\\[/td\\]"), "<td>\\1</td>");
-
-    // web content
-    m_TagMap["url"] = std::make_pair(QRegularExpression("\\[url\\](.*)\\[/url\\]"),
-                                     "<a href=\"\\1\">\\1</a>");
-    m_TagMap["url="] =
-        std::make_pair(QRegularExpression("\\[url=([^\\]]*)\\](.*)\\[/url\\]"),
-                       "<a href=\"\\1\">\\2</a>");
-    m_TagMap["img"] = std::make_pair(
-        QRegularExpression(
-            "\\[img(?:\\s*width=\\d+\\s*,?\\s*height=\\d+)?\\](.*)\\[/img\\]"),
-        "<img src=\"\\1\">");
-    m_TagMap["img="] =
-        std::make_pair(QRegularExpression("\\[img=([^\\]]*)\\](.*)\\[/img\\]"),
-                       "<img src=\"\\2\" alt=\"\\1\">");
-    m_TagMap["email="] = std::make_pair(
-        QRegularExpression("\\[email=\"?([^\\]]*)\"?\\](.*)\\[/email\\]"),
-        "<a href=\"mailto:\\1\">\\2</a>");
-    m_TagMap["youtube"] =
-        std::make_pair(QRegularExpression("\\[youtube\\](.*)\\[/youtube\\]"),
-                       "<a "
-                       "href=\"https://www.youtube.com/watch?v=\\1\">https://"
-                       "www.youtube.com/watch?v=\\1</a>");
-
-    // MO2 Revamped: every pattern is case-insensitive and lets "." match line
-    // breaks, set once here. convertTag() used to replace the options with
-    // DotMatchesEverythingOption alone before each match, which made "[B]x[/B]"
-    // (as Nexus descriptions often write them) never match. The patterns are
-    // greedy: a tag's text is cut at its own end tag before it is matched, so
-    // nested tags of the same name need the outer one to reach that end
-    const auto options = QRegularExpression::CaseInsensitiveOption |
-                         QRegularExpression::DotMatchesEverythingOption;
-    for (TagMap::iterator iter = m_TagMap.begin(); iter != m_TagMap.end(); ++iter) {
-      iter->second.first.setPatternOptions(options);
-    }
-
-    // this tag is in fact greedy
-    m_TagMap["*"] =
-        std::make_pair(QRegularExpression("\\[\\*\\](.*)", options), "<li>\\1</li>");
-
-    m_ColorMap.insert(std::make_pair<QString, QString>("red", "FF0000"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("green", "00FF00"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("blue", "0000FF"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("black", "000000"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("gray", "7F7F7F"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("white", "FFFFFF"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("yellow", "FFFF00"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("cyan", "00FFFF"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("magenta", "FF00FF"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("brown", "A52A2A"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("orange", "FFA500"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("gold", "FFD700"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("deepskyblue", "00BFFF"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("salmon", "FA8072"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("dodgerblue", "1E90FF"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("greenyellow", "ADFF2F"));
-    m_ColorMap.insert(std::make_pair<QString, QString>("peru", "CD853F"));
-  }
-
-private:
-  QRegularExpression m_TagNameExp;
-  TagMap m_TagMap;
-  std::map<QString, QString> m_ColorMap;
+// Only these templates and the typed attributes below can emit markup. Text
+// and attribute values are separate from the start. In particular, never
+// parse an already generated HTML fragment as though it were more BBCode.
+struct Markup
+{
+  QString open;
+  QString close;
 };
+
+const std::map<QString, Markup> formats{
+    {"b", {"<b>", "</b>"}},
+    {"i", {"<i>", "</i>"}},
+    {"u", {"<u>", "</u>"}},
+    {"s", {"<s>", "</s>"}},
+    {"sub", {"<sub>", "</sub>"}},
+    {"sup", {"<sup>", "</sup>"}},
+    {"center", {"<div align=\"center\">", "</div>"}},
+    {"right", {"<div align=\"right\">", "</div>"}},
+    {"quote", {"<figure class=\"quote\"><blockquote>", "</blockquote></figure>"}},
+    {"spoiler", {"<details><summary>Spoiler:  <div class=\"bbc_spoiler_show\">"
+                 "Show</div></summary><div class=\"spoiler_content\">",
+                 "</div></details>"}},
+    {"code", {"<code>", "</code>"}},
+    {"heading", {"<h2><strong>", "</strong></h2>"}},
+    {"ul", {"<ul>", "</ul>"}},
+    {"ol", {"<ol>", "</ol>"}},
+    {"li", {"<li>", "</li>"}},
+    {"table", {"<table>", "</table>"}},
+    {"tr", {"<tr>", "</tr>"}},
+    {"th", {"<th>", "</th>"}},
+    {"td", {"<td>", "</td>"}},
+};
+
+const std::map<QString, QString> colors{
+    {"red", "FF0000"},     {"green", "00FF00"},    {"blue", "0000FF"},
+    {"black", "000000"},   {"gray", "7F7F7F"},     {"white", "FFFFFF"},
+    {"yellow", "FFFF00"},  {"cyan", "00FFFF"},     {"magenta", "FF00FF"},
+    {"brown", "A52A2A"},   {"orange", "FFA500"},   {"gold", "FFD700"},
+    {"deepskyblue", "00BFFF"}, {"salmon", "FA8072"}, {"dodgerblue", "1E90FF"},
+    {"greenyellow", "ADFF2F"}, {"peru", "CD853F"},
+};
+
+QString text(QString value)
+{
+  return value.toHtmlEscaped().replace('\n', "<br/>");
+}
+
+QString unquote(QString value)
+{
+  value = value.trimmed();
+  if (value.size() >= 2 && (value.front() == '"' || value.front() == '\'') &&
+      value.back() == value.front()) {
+    return value.mid(1, value.size() - 2);
+  }
+  return value;
+}
+
+// Invalid destinations retain their readable caption. Only explicit web
+// URLs may load without a click. The other protocols match the Nexus tab.
+QString address(const QString& value, bool image)
+{
+  QString raw = value.trimmed();
+  if (raw.contains('\\') || raw.contains('\n') || raw.contains('\r') ||
+      raw.contains('\t') || raw.contains(QChar::Null)) {
+    return {};
+  }
+  const QUrl url(raw.replace(' ', "%20"), QUrl::StrictMode);
+  if (!url.isValid() || !url.userInfo().isEmpty()) {
+    return {};
+  }
+  const QString scheme = url.scheme();
+  const bool web = (scheme == "http" || scheme == "https") && !url.host().isEmpty();
+  const bool click = (scheme == "nxm" && !url.host().isEmpty()) ||
+                     (scheme == "mailto" && url.authority().isEmpty() &&
+                      !url.path().isEmpty());
+  if (web || (!image && click)) {
+    return url.toString(QUrl::FullyEncoded).toHtmlEscaped();
+  }
+  return {};
+}
+
+Markup link(const QString& value)
+{
+  const auto href = address(value, false);
+  if (href.isEmpty()) {
+    return {};
+  }
+  return {"<a href=\"" + href + "\">", "</a>"};
+}
+
+Markup font(const QString& name, QString value)
+{
+  // Restrict CSS and legacy HTML values to the grammar we actually support.
+  static const QRegularExpression size(R"(\A[-+]?[1-7]\z)");
+  static const QRegularExpression family(R"(\A[\p{L}\p{N} _-]{1,128}\z)");
+  static const QRegularExpression hex(R"(\A#?(?:[A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})\z)");
+  if (name == "size" && size.match(value).hasMatch()) {
+    return {"<font size=\"" + value + "\">", "</font>"};
+  }
+  if (name == "font" && value.size() <= 128) {
+    auto families = value.split(',');
+    for (auto& item : families) {
+      item = unquote(item).trimmed();
+      if (!family.match(item).hasMatch()) {
+        return {};
+      }
+    }
+    return {"<font style=\"font-family: " + families.join(", ") + ";\">", "</font>"};
+  }
+  if (name == "color") {
+    const auto it = colors.find(value.toLower());
+    if (it != colors.end()) {
+      value = it->second;
+    }
+    if (hex.match(value).hasMatch()) {
+      if (!value.startsWith('#')) {
+        value.prepend('#');
+      }
+      return {"<font style=\"color: " + value + ";\">", "</font>"};
+    }
+  }
+  return {};
+}
+
+// Tags whose entire contents are a single literal, never a nested fragment.
+QString literal(const QString& name, const QString& body, const QString& alt)
+{
+  if (name == "img") {
+    const auto src = address(body, true);
+    if (src.isEmpty()) {
+      return text(alt.isEmpty() ? body : alt);
+    }
+    QString html = "<img src=\"" + src + "\"";
+    if (!alt.isEmpty()) {
+      html += " alt=\"" + alt.toHtmlEscaped() + "\"";
+    }
+    return html + '>';
+  }
+
+  QString target = body;
+  if (name == "youtube") {
+    static const QRegularExpression id(R"(\A[A-Za-z0-9_-]{1,64}\z)");
+    if (!id.match(body.trimmed()).hasMatch()) {
+      return text(body);
+    }
+    target = "https://www.youtube.com/watch?v=" + body.trimmed();
+  }
+  const auto a = link(target);
+  return a.open + text(target) + a.close;
+}
+
+struct Frame
+{
+  QString name;
+  QString close;
+};
+
+}  // namespace
 
 QString convertToHTML(const QString& inputParam)
 {
-  // this code goes over the input string once and replaces all bbtags
-  // it encounters. This function is called recursively for every replaced
-  // string to convert nested tags.
-  //
-  // This could be implemented simpler by applying a set of regular expressions
-  // for each recognized bb-tag one after the other but that would probably be
-  // very inefficient (O(n^2)).
-
-  QString input = inputParam.mid(0).replace("\r\n", "<br/>");
+  QString input = inputParam;
+  input.replace("\r\n", "\n").replace('\r', '\n');
   input.replace("\\\"", "\"").replace("\\'", "'");
+
   QString result;
-  int lastBlock = 0;
-  int pos       = 0;
-
-  // iterate over the input buffer
-  while ((pos = input.indexOf('[', lastBlock)) != -1) {
-    // append everything between the previous tag-block and the current one
-    result.append(input.mid(lastBlock, pos - lastBlock));
-
-    if ((pos < (input.size() - 1)) && (input.at(pos + 1) == '/')) {
-      // skip invalid end tag
-      int tagEnd = input.indexOf(']', pos) + 1;
-      if (tagEnd == 0) {
-        // no closing tag found
-        // move the pos up one so that the opening bracket is ignored next iteration
-        pos++;
-      } else {
-        pos = tagEnd;
-      }
-    } else {
-      // convert the tag and content if necessary
-      int length          = -1;
-      QString replacement = BBCodeMap::instance().convertTag(input.mid(pos), length);
-      if (length != 0) {
-        result.append(convertToHTML(replacement));
-        // length contains the number of characters in the original tag
-        pos += length;
-      } else {
-        // nothing replaced
-        result.append('[');
-        ++pos;
+  result.reserve(input.size());
+  std::vector<Frame> stack;
+  const auto finish = [&] {
+    if (stack.back().name == "*" && result.endsWith("<br/>")) {
+      result.chop(5);
+    }
+    result += stack.back().close;
+    stack.pop_back();
+  };
+  const auto close = [&](const QString& name) {
+    for (size_t i = stack.size(); i > 0; --i) {
+      if (stack[i - 1].name == name) {
+        while (stack.size() >= i) {
+          finish();
+        }
+        break;
       }
     }
-    lastBlock = pos;
-  }
+  };
 
-  // append the remainder (everything after the last tag)
-  result.append(input.mid(lastBlock));
+  static const QRegularExpression dimensions(
+      R"(\Aimg\s+width=\d+\s*,?\s*height=\d+\z)", QRegularExpression::CaseInsensitiveOption);
+  qsizetype pos = 0;
+  while (pos < input.size()) {
+    const auto start = input.indexOf('[', pos);
+    if (start < 0) {
+      result += text(input.mid(pos));
+      break;
+    }
+    result += text(input.mid(pos, start - pos));
+    const auto end = input.indexOf(']', start + 1);
+    if (end < 0) {
+      result += text(input.mid(start + (input.mid(start, 2) == "[/" ? 1 : 0)));
+      break;
+    }
+    pos = end + 1;
+    const auto tag = input.mid(start + 1, end - start - 1);
+    if (tag.startsWith('/')) {
+      close(tag.mid(1).toLower());
+      continue;
+    }
+
+    const auto eq = tag.indexOf('=');
+    const bool named = eq >= 0;
+    const QString name = tag.left(eq).toLower();
+    const QString value = named ? tag.mid(eq + 1) : QString();
+    const bool dimensioned = name.startsWith("img") && dimensions.match(tag).hasMatch();
+    if (name == "img" || dimensioned ||
+        (!named && (name == "url" || name == "youtube"))) {
+      const QString kind = dimensioned ? "img" : name;
+      const QString stop = "[/" + kind + "]";
+      const auto last = input.indexOf(stop, pos, Qt::CaseInsensitive);
+      const auto body = input.mid(pos, (last < 0 ? input.size() : last) - pos);
+      result += literal(kind, body, dimensioned ? QString() : value);
+      pos = last < 0 ? input.size() : last + stop.size();
+      continue;
+    }
+
+    Markup markup;
+    if (name == "line" && !named) {
+      result += "<hr>";
+      continue;
+    } else if (name == "*" && !named) {
+      if (!stack.empty() && stack.back().name == "*") {
+        finish();
+      }
+      markup = formats.at("li");
+    } else if (name == "list") {
+      markup = formats.at(named ? "ol" : "ul");
+    } else if (name == "url" || (name == "email" && named)) {
+      markup = link((name == "email" ? "mailto:" : "") + unquote(value));
+    } else if (named && (name == "color" || name == "font" || name == "size")) {
+      markup = font(name, name == "font" ? value : unquote(value));
+    } else {
+      const auto it = formats.find(name);
+      if (it == formats.end() || (named && name != "quote")) {
+        // A literal opening bracket can surround a real tag. Retry only the
+        // last opening bracket so even a long run of '[' is scanned twice at most.
+        const auto nested = tag.lastIndexOf('[');
+        if (nested >= 0) {
+          pos = start + 1 + nested;
+        }
+        result += text(input.mid(start, pos - start));
+        continue;
+      }
+      markup = it->second;
+    }
+
+    // Keep deeply nested descriptions readable without unbounded recursion.
+    if (stack.size() >= 64) {
+      result += text(input.mid(start));
+      break;
+    }
+    result += markup.open;
+    stack.push_back({name, markup.close});
+  }
+  while (!stack.empty()) {
+    finish();
+  }
   return result;
 }
 

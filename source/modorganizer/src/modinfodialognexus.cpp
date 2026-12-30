@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QtWebEngineCore/QWebEngineSettings>
 #include <QtWebEngineWidgets/QWebEngineView>
 
 #include "../../revamped/wine/winefonts.h"
@@ -153,6 +154,9 @@ void NexusTab::ensureBrowserPage()
   }
 
   auto* page = new NexusTabWebpage(m_browser);
+  // The description only needs text, images and user-activated links. Keep
+  // this setting local to the page, including each replacement on mod change.
+  page->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, false);
   m_browser->setPage(page);
 
   connect(page, &NexusTabWebpage::linkClicked, [&](const QUrl& url) {
@@ -434,6 +438,9 @@ void NexusTab::loadDescription()
   QString descriptionAsHTML = R"(
 <html>
   <head>
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
     <style class="nexus-description">
     body
     {
@@ -510,22 +517,24 @@ void NexusTab::loadDescription()
   <body>%1</body>
 </html>)";
 
+  // Theme substitutions apply to the static template only.
+  descriptionAsHTML = fluentDescriptionStyle(descriptionAsHTML);
   const bool validID = isValidModID(mod().nexusId());
   if (!validID || nexusDescription.isEmpty()) {
+    const QString empty =
+        validID ? tr("Nexus has no description for this mod, or it could not be "
+                     "read. Refresh tries again.")
+                : tr("This mod has no valid Nexus ID. To open another site for it, "
+                     "turn on Custom web page above and enter its address.");
     descriptionAsHTML = descriptionAsHTML.arg(
         QStringLiteral(R"(<div class="empty"><p>%1</p></div>)")
-            .arg(validID
-                     ? tr("Nexus has no description for this mod, or it could not be "
-                          "read. Refresh tries again.")
-                     : tr("This mod has no valid Nexus ID. To open another site for it, "
-                          "turn on Custom web page above and enter its address.")));
+            .arg(empty.toHtmlEscaped()));
   } else {
     descriptionAsHTML = descriptionAsHTML.arg(BBCode::convertToHTML(nexusDescription));
   }
 
   ensureBrowserPage();
 
-  descriptionAsHTML = fluentDescriptionStyle(descriptionAsHTML);
   // no white frame while the page loads
   m_browser->page()->setBackgroundColor(
       UserTheme::recolor(QColor(MOBase::RevampedTheme::isDark() ? 0x2B2B2B : 0xFBFBFB)));
@@ -536,6 +545,7 @@ void NexusTab::loadDescription()
   m_descriptionWindow->setWindowTitle(mod().name());
   if (auto* title = m_descriptionWindow->findChild<QLabel*>(
           QStringLiteral("fluentDialogTitle"))) {
+    title->setTextFormat(Qt::PlainText);
     title->setText(mod().name());
   }
 }
