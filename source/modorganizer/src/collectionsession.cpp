@@ -4426,6 +4426,18 @@ CollectionSession::sharedFilePairs(const std::vector<std::pair<int, QString>>& f
   return pairs;
 }
 
+namespace
+{
+// The category files use one UTF-8 line per record, with '|' as a delimiter.
+// Cleaning a remote label here could link a different category or add it twice.
+bool validCollectionCategory(const QString& name)
+{
+  return !name.trimmed().isEmpty() && name.isValidUtf16() &&
+         !name.contains(QChar::Null) && !name.contains(QLatin1Char('|')) &&
+         !name.contains(QLatin1Char('\r')) && !name.contains(QLatin1Char('\n'));
+}
+}  // namespace
+
 int CollectionSession::categoryFor(const Entry& e,
                                    const QHash<QString, int>& nexusNames) const
 {
@@ -4442,8 +4454,14 @@ int CollectionSession::categoryFor(const Entry& e,
       return id;
     }
   }
+  // Validate before guessing by name. Check the original Nexus label too,
+  // since trimming it can conceal a leading or trailing line break.
+  if ((nexusSame && !validCollectionCategory(e.category)) ||
+      (!curator.isEmpty() && !validCollectionCategory(modOf(e).category))) {
+    return 0;
+  }
   const auto key = name.toCaseFolded();
-  if (name.isEmpty() || (nexusSame && nexusNames.value(key) < 0)) {
+  if (nexusSame && nexusNames.value(key) < 0) {
     return 0;
   }
 
@@ -4602,8 +4620,8 @@ void CollectionSession::applyModOrder()
   QHash<QString, int> nexusNames;
   QHash<int, QString> nameById;
   for (const Entry& e : m_entries) {
-    const auto key = e.category.trimmed().toCaseFolded();
-    if (!key.isEmpty()) {
+    if (validCollectionCategory(e.category)) {
+      const auto key = e.category.trimmed().toCaseFolded();
       int& id = nexusNames[key];
       if (e.categoryId > 0) {
         id = id == 0 || id == e.categoryId ? e.categoryId : -1;

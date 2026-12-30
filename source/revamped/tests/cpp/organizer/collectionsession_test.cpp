@@ -3519,6 +3519,42 @@ void testCategoryMapping()
     }
     CHECK(r.host.categories.empty());
   }
+  {
+    // Neither the curator nor Nexus may create a second "AB" or an empty row
+    // after cleaning an invalid name for categories.dat.
+    Rig r("category-delimiters");
+    r.host.categories = {{17, "AB", 0}};
+    install(r, {file(0, 42, "A|B"), file(1, 0, ""), file(2, 55, QStringLiteral("A\0B"))},
+            {"", "|", ""});
+    for (const auto* mod : {"A", "B", "C"}) {
+      assigned(r, mod, 0);
+    }
+    CHECK(r.host.categories.size() == 1 && r.host.categoryByName("AB") == 17);
+    CHECK(r.host.categoryOfNexus(42) == 0 && r.host.categoryOfNexus(55) == 0);
+    CHECK(!r.s->summary().contains("Categories added to your category list:"));
+  }
+  {
+    Rig r("category-line-breaks");
+    r.host.categories = {{18, "A B", 0}};
+    install(r, {file(0, 41, "A\rB"), file(1, 0, "A\nB"),
+                file(2, 53, QString(1, QChar(0xD800)))});
+    for (const auto* mod : {"A", "B", "C"}) {
+      assigned(r, mod, 0);
+    }
+    CHECK(r.host.categories.size() == 1 && r.host.categoryByName("A B") == 18);
+  }
+  {
+    // A bad label cannot invalidate an explicit link, interfere with another
+    // file's name lookup or itself become a match through trimming.
+    Rig r("category-invalid-mapped");
+    r.host.categories = {{17, "UI", 0}, {18, "HUD", 88}};
+    install(r, {file(0, 88, "A|B"), file(1, 42, "User Interface"),
+                file(2, 99, "\nUser Interface")});
+    assigned(r, "A", 18);
+    assigned(r, "B", 17);
+    assigned(r, "C", 0);
+    CHECK(r.host.categories.size() == 2 && r.host.categoryOfNexus(88) == 18);
+  }
 }
 
 void testOrder()
