@@ -14,7 +14,7 @@ from unittest import mock
 import ddsrig
 from DDS import DDSDefinitions as D
 from DDS import DDSFile as module
-from DDS.DDSFile import DDSFile, DDSReadException
+from DDS.DDSFile import DDSFile, DDSReadException, DDSTruncatedException
 from DDS.glstuff import GL_IMAGE_FORMAT
 
 F = D.DXGI_FORMAT
@@ -126,9 +126,46 @@ class Reading(unittest.TestCase):
         file = load(ddsrig.make_dds(8, 8, mips=0, payload=bytes(32)))
         self.assertEqual(file.mipLevels(), 1)
 
-    def test_truncated_data_gives_short_chunks(self) -> None:
-        file = load(ddsrig.make_dds(8, 8, mips=2, payload=bytes(10)))
-        self.assertEqual([len(chunk) for chunk in file.data], [10, 0])
+    def test_truncated_data_never_leaves_a_partial_texture(self) -> None:
+        faces = ddsrig.CUBEMAP | ddsrig.FACES[0] | ddsrig.FACES[3]
+        for data in (ddsrig.make_dds(8, 8, mips=2, payload=bytes(10)),
+                     ddsrig.make_dds(4, 4, mips=2, payload=bytes(15)),
+                     ddsrig.make_dds(4, 4, caps2=faces, payload=bytes(15)),
+                     ddsrig.make_dds(4, 4, fourcc=b"DX10", dxgi=F.DXGI_FORMAT_BC7_UNORM, payload=bytes(15)),
+                     ddsrig.make_dds(4, 4, payload=b"")):
+            file = DDSFile(data, "x.dds")
+            with self.subTest(length=len(data)), self.assertRaises(DDSTruncatedException):
+                file.load()
+            self.assertIsNone(file.data)
+
+    def test_odd_side_mips_and_trailing_padding(self) -> None:
+        file = load(ddsrig.make_dds(7, 2, mips=3, payload=bytes(32) + b"padding"))
+        self.assertEqual([len(chunk) for chunk in file.data], [16, 8, 8])
+        self.assertTrue(file.hasCompleteData())
+
+    def test_preview_budget_counts_every_mip_and_cube_storage(self) -> None:
+        # Two RGBA8-equivalent levels, then a cube with one stored face.
+        for data, total in ((ddsrig.make_dds(4, 4, mips=2, payload=bytes(16)), 80),
+                            (ddsrig.make_dds(4, 4, caps2=ddsrig.CUBEMAP | ddsrig.FACES[1],
+                                             payload=bytes(8)), 384)):
+            with self.subTest(total=total):
+                with mock.patch.object(DDSFile, "MAX_TEXTURE_BYTES", total):
+                    self.assertTrue(load(data).hasCompleteData())
+                with mock.patch.object(DDSFile, "MAX_TEXTURE_BYTES", total - 1):
+                    with self.assertRaisesRegex(DDSReadException, "texture limit"):
+                        load(data)
+
+    def test_preview_budget_counts_converted_channels(self) -> None:
+        for mask, size in ((0xFFFF, 8), (0xFFFFFFFF, 16)):
+            data = ddsrig.make_dds(1, 1, pf_flags=ddsrig.DDPF_RGB, bits=32, masks=(mask, 0, 0, 0),
+                                   payload=bytes(4))
+            with self.subTest(size=size):
+                with mock.patch.object(DDSFile, "MAX_TEXTURE_BYTES", size):
+                    file = load(data)
+                    self.assertEqual(len(file.glFormat.converter(file.data[0])), size)
+                with mock.patch.object(DDSFile, "MAX_TEXTURE_BYTES", size - 1):
+                    with self.assertRaisesRegex(DDSReadException, "texture limit"):
+                        load(data)
 
     def test_cubemap_counts_its_faces(self) -> None:
         file = load(ddsrig.make_dds(4, 4, caps2=ddsrig.CUBEMAP | ddsrig.FACES[0] | ddsrig.FACES[3] | ddsrig.FACES[5],
@@ -169,7 +206,7 @@ class Description(unittest.TestCase):
         self.assertEqual(text, "BC7_UNORM, 4×4 2D, No mipmaps")
 
     def test_four_cc(self) -> None:
-        text = self.describe(payload=bytes(8), mips=3)
+        text = self.describe(payload=bytes(24), mips=3)
         self.assertEqual(text, "DXT1 (equivalent to BC1_UNORM), 4×4 2D, Mipmapped")
 
     def test_masks(self) -> None:
@@ -215,6 +252,15 @@ class Upload(unittest.TestCase):
     def test_nothing_loaded(self) -> None:
         self.assertIsNone(DDSFile(b"", "x").asQOpenGLTexture(FakeGL(), FakeContext()))
 
+    def test_incomplete_or_over_budget_data_stops_before_texture_creation(self) -> None:
+        context = FakeContext([b"GL_EXT_texture_compression_s3tc"])
+        file = load(ddsrig.make_dds(4, 4, mips=2, payload=bytes(16)))
+        with mock.patch.object(DDSFile, "MAX_TEXTURE_BYTES", 79):
+            self.assertIsNone(file.asQOpenGLTexture(FakeGL(), context))
+        file.data.pop()
+        self.assertIsNone(file.asQOpenGLTexture(FakeGL(), context))
+        self.assertEqual(FakeTexture.made, [])
+
     def test_compressed_2d(self) -> None:
         texture = self.upload(ddsrig.make_dds(8, 8, mips=2, payload=bytes(32 + 8)),
                               context=FakeContext([b"GL_EXT_texture_compression_s3tc"]))
@@ -229,7 +275,7 @@ class Upload(unittest.TestCase):
         self.assertEqual(FakeTexture.made, [])
 
     def test_version_high_enough_skips_the_extensions(self) -> None:
-        data = ddsrig.make_dds(4, 4, fourcc=b"DX10", dxgi=F.DXGI_FORMAT_R16G16B16A16_FLOAT, payload=bytes(32))
+        data = ddsrig.make_dds(4, 4, fourcc=b"DX10", dxgi=F.DXGI_FORMAT_R16G16B16A16_FLOAT, payload=bytes(128))
         self.assertIsNotNone(self.upload(data, gl=FakeGL(4, 0)))
         # below 3.0, with the extension, still fine; without it, refused
         self.assertIsNotNone(self.upload(data, gl=FakeGL(2, 1), context=FakeContext([b"GL_ARB_half_float_pixel"])))

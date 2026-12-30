@@ -270,6 +270,14 @@ class UnsupportedDDSFormatException(Exception):
     pass
 
 
+MAX_PREVIEW_SIDE = 16384
+
+
+def validPreviewDimensions(width, height, levels):
+    return (1 <= width <= MAX_PREVIEW_SIDE and 1 <= height <= MAX_PREVIEW_SIDE
+            and 1 <= levels <= max(width, height).bit_length())
+
+
 def fourCCToDXGI(fourCC):
     converter = {
         b"DXT1": DXGI_FORMAT.DXGI_FORMAT_BC1_UNORM,
@@ -606,11 +614,11 @@ def buildConverter(byteCount, usedBitCounts={8}, bitmasks=None, intmasks=None):
 
     def convert(imageData):
         length = len(imageData) // byteCount
-        unpackString = "<" + ((str(length) + unpackFormat) if unpackFormat.isalpha() else unpackFormat * length)
-        unpacked = struct.unpack(unpackString, imageData)
+        # Keep only one unpacked pixel alongside the source and converted image.
+        unpacked = struct.iter_unpack("<" + unpackFormat, imageData)
         repacked = bytearray(length * biggestComponent * 4)
         repackIndex = 0
-        for pixel in unpacked:
+        for (pixel,) in unpacked:
             pixel = unpackCombiner(pixel)
             if rIntMask:
                 red = (((rIntMask & pixel) >> rShift) * multiplier) // rDivisor

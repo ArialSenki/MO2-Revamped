@@ -4,12 +4,16 @@ from PyQt6.QtCore import QCoreApplication, qCritical, QFile, QIODeviceBase
 from PyQt6.QtOpenGL import QOpenGLTexture
 
 from . import DDSDefinitions
-from .glstuff import GLTextureFormat
+from .glstuff import GL_IMAGE_FORMAT, GLTextureFormat
 
 
 class DDSReadException(Exception):
     """Thrown if there was an error reading a DDS file"""
     pass
+
+
+class DDSTruncatedException(DDSReadException):
+    """A complete face or mip level was not available."""
 
 
 ddsCubemapFaces = {
@@ -23,7 +27,8 @@ ddsCubemapFaces = {
 
 class DDSFile:
     MAX_BYTES = 256 * 1024 * 1024
-    MAX_SIDE = 16384
+    # Allow an 8K RGBA8-equivalent preview with its full mip chain.
+    MAX_TEXTURE_BYTES = 384 * 1024 * 1024
 
     def __init__(self, fileData: bytes, fileName: str):
         self.fileName = fileName
@@ -38,14 +43,19 @@ class DDSFile:
     def fromFile(cls, fileName: str):
         file = QFile(fileName)
         if file.open(QIODeviceBase.OpenModeFlag.ReadOnly):
-            if not 128 <= file.size() <= cls.MAX_BYTES:
+            size = file.size()
+            if not 128 <= size <= cls.MAX_BYTES:
                 raise DDSReadException("Invalid DDS preview size")
-            fileData = file.read(min(file.size(), cls.MAX_BYTES))
+            fileData = file.read(size)
+            if len(fileData) != size:
+                raise DDSTruncatedException()
         else:
             raise DDSReadException()
         return cls(bytes(fileData), fileName)
 
     def load(self):
+        self.data = None
+        self.dxt10Header = None
         if len(self.fileData) > self.MAX_BYTES:
             raise DDSReadException("Invalid DDS preview size")
         with io.BytesIO(self.fileData) as file:
@@ -56,58 +66,71 @@ class DDSFile:
 
             self.header.fromStream(file)
 
-            if self.header.ddspf.dwFlags & DDSDefinitions.DDS_PIXELFORMAT.Flags.DDPF_FOURCC:
-                fourCC = self.header.ddspf.dwFourCC
-                if fourCC == b"DX10":
-                    self.dxt10Header = DDSDefinitions.DDS_HEADER_DXT10()
-                    self.dxt10Header.fromStream(file)
-            else:
-                fourCC = None
+            if (self.header.ddspf.dwFlags & DDSDefinitions.DDS_PIXELFORMAT.Flags.DDPF_FOURCC
+                    and self.header.ddspf.dwFourCC == b"DX10"):
+                self.dxt10Header = DDSDefinitions.DDS_HEADER_DXT10()
+                self.dxt10Header.fromStream(file)
 
-            width, height = self.header.dwWidth, self.header.dwHeight
-            if (not 1 <= width <= self.MAX_SIDE or not 1 <= height <= self.MAX_SIDE
-                    or not 1 <= self.mipLevels() <= max(width, height).bit_length()):
-                raise DDSReadException("Invalid DDS dimensions or mip count")
+            self.isCubemap = bool(self.header.dwCaps2 & DDSDefinitions.DDS_HEADER.Caps2.DDSCAPS2_CUBEMAP)
             self.glFormat = DDSDefinitions.getGLFormat(self.header.ddspf, self.dxt10Header)
-            self.data = []
-            # Do this once per layer/mip level whatever, (times one per scanline if uncompressed). Also, potentially recompute this based on the format and size in case writers lie.
-            # self.data.append(file.read(self.header.dwPitchOrLinearSize))
+            sizes = self._levelSizes()
+            if not sizes:
+                return  # The preview reports unsupported OpenGL formats separately.
+            if sum(sizes) > len(self.fileData) - file.tell():
+                raise DDSTruncatedException()
+            chunks = []
+            for size in sizes:
+                chunk = file.read(size)
+                if len(chunk) != size:
+                    raise DDSTruncatedException()
+                chunks.append(chunk)
+            self.data = chunks
 
-            layerCount = 1
-            if self.header.dwCaps2 & DDSDefinitions.DDS_HEADER.Caps2.DDSCAPS2_CUBEMAP:
-                self.isCubemap = True
-                layerCount = 0
-                for face in ddsCubemapFaces:
-                    if self.header.dwCaps2 & face:
-                        layerCount += 1
+    def _levelSizes(self):
+        """Check storage for the whole texture before reading or uploading a level."""
+        width, height = self.header.dwWidth, self.header.dwHeight
+        levels = self.mipLevels()
+        if not DDSDefinitions.validPreviewDimensions(width, height, levels):
+            raise DDSReadException("Invalid DDS dimensions or mip count")
+        cubemap = self.header.dwCaps2 & DDSDefinitions.DDS_HEADER.Caps2.DDSCAPS2_CUBEMAP
+        faces = sum(1 for face in ddsCubemapFaces if self.header.dwCaps2 & face) if cubemap else 1
+        if not faces or width * height * faces > 67108864:
+            raise DDSReadException("DDS preview exceeds pixel limit")
+        if self.glFormat is None:
+            return []
+
+        pf = self.header.ddspf
+        dxgi = None
+        if pf.dwFlags & DDSDefinitions.DDS_PIXELFORMAT.Flags.DDPF_FOURCC:
+            dxgi = self.dxt10Header.dxgiFormat if self.dxt10Header else DDSDefinitions.fourCCToDXGI(pf.dwFourCC)
+        # Legacy channel masks can expand to four 16- or 32-bit components.
+        expanded = {GL_IMAGE_FORMAT.GL_RGBA16: 8, GL_IMAGE_FORMAT.GL_RGBA32F: 16}.get(
+            self.glFormat.internalFormat, 4)
+        # OpenGL reserves a complete cube even if the DDS supplies only some faces.
+        storageFaces = len(ddsCubemapFaces) if cubemap else 1
+        remaining = self.MAX_TEXTURE_BYTES
+        sizes = []
+        for _ in range(levels):
+            if dxgi is not None:
+                size = DDSDefinitions.sizeFromFormat(dxgi, width, height)
             else:
-                self.isCubemap = False
+                size = width * height * ((pf.dwRGBBitCount + 7) // 8)
+            if not size or size < 0:
+                raise DDSReadException("Unknown DDS level size")
+            remaining -= max(size, width * height * expanded) * storageFaces
+            if remaining < 0:
+                raise DDSReadException("DDS preview exceeds texture limit")
+            sizes.append(size)
+            width, height = max(width // 2, 1), max(height // 2, 1)
+        return sizes * faces
 
-            if not layerCount or width * height * layerCount > 67108864:
-                raise DDSReadException("DDS preview exceeds pixel limit")
-            for layer in range(layerCount):
-                nextWidth = self.header.dwWidth
-                nextHeight = self.header.dwHeight
-                mipCount = self.mipLevels()
-                for level in range(mipCount):
-                    if self.header.ddspf.dwFlags & (
-                        DDSDefinitions.DDS_PIXELFORMAT.Flags.DDPF_ALPHA | DDSDefinitions.DDS_PIXELFORMAT.Flags.DDPF_RGB | DDSDefinitions.DDS_PIXELFORMAT.Flags.DDPF_YUV | DDSDefinitions.DDS_PIXELFORMAT.Flags.DDPF_LUMINANCE):
-                        size = nextWidth * nextHeight * ((self.header.ddspf.dwRGBBitCount + 7) // 8)
-                    elif fourCC:
-                        if self.dxt10Header:
-                            dxgiFormat = self.dxt10Header.dxgiFormat
-                        else:
-                            dxgiFormat = DDSDefinitions.fourCCToDXGI(fourCC)
-                        size = DDSDefinitions.sizeFromFormat(dxgiFormat, nextWidth, nextHeight)
-                    else:
-                        raise DDSReadException("Unknown DDS format")
-                    # Preserve short chunks for DDSPreview.check_data, which
-                    # reports truncation before upload. Never ask the stream
-                    # to allocate more bytes than remain in the input.
-                    remaining = len(self.fileData) - file.tell()
-                    self.data.append(file.read(min(max(size or 0, 0), remaining)))
-                    nextWidth = max(nextWidth // 2, 1)
-                    nextHeight = max(nextHeight // 2, 1)
+    def hasCompleteData(self):
+        if not self.data or self.glFormat is None:
+            return False
+        try:
+            return [len(chunk) for chunk in self.data] == self._levelSizes()
+        except DDSReadException:
+            return False
 
     def getDescription(self):
         format = ""
@@ -153,7 +176,7 @@ class DDSFile:
             return 1
 
     def asQOpenGLTexture(self, gl, context):
-        if not self.data:
+        if not self.hasCompleteData():
             return
 
         if self.glFormat.requirements:

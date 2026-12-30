@@ -115,7 +115,7 @@ class Checks(unittest.TestCase):
     def test_describe(self) -> None:
         self.assertEqual(describe(loaded(fourcc=b"DX10", dxgi=F.DXGI_FORMAT_BC7_UNORM, payload=bytes(16))),
                          "BC7_UNORM · 4 × 4 · 2D texture · no mipmaps")
-        self.assertEqual(describe(loaded(mips=3)), "BC1_UNORM · 4 × 4 · 2D texture · 3 mip levels")
+        self.assertEqual(describe(loaded(mips=3, payload=bytes(24))), "BC1_UNORM · 4 × 4 · 2D texture · 3 mip levels")
         self.assertIn("Cubemap", describe(loaded(caps2=ddsrig.CUBEMAP | ddsrig.FACES[0])))
         rgb = loaded(pf_flags=ddsrig.DDPF_RGB, bits=24, masks=(0xFF, 0xFF00, 0xFF0000, 0), payload=bytes(48))
         self.assertTrue(describe(rgb).startswith("Uncompressed"))
@@ -137,6 +137,8 @@ class Checks(unittest.TestCase):
             ddsrig.make_dds(16385, 4),
             ddsrig.make_dds(4, 16385),
             ddsrig.make_dds(4, 4, mips=16),
+            ddsrig.make_dds(4, 4, mips=4),
+            ddsrig.make_dds(4, 4, mips=0, flags=ddsrig.DDSD_BASE | ddsrig.DDSD_MIPMAPCOUNT),
         ]
         for data in bad:
             with self.subTest(size=len(data)), self.assertRaises(CantShow):
@@ -157,10 +159,14 @@ class Checks(unittest.TestCase):
         check_data(loaded(caps2=faces, payload=bytes(16)))
 
     def test_data_that_is_cut_short(self) -> None:
-        for file in (loaded(payload=bytes(7)),
-                     loaded(mips=2, payload=bytes(8 + 3)),
-                     loaded(caps2=ddsrig.CUBEMAP | ddsrig.FACES[0] | ddsrig.FACES[1], payload=bytes(12)),
-                     loaded(payload=b"")):
+        # A file read already rejects incomplete chunks. Check the preview's
+        # final consistency check separately, after a successful read.
+        for file in (loaded(), loaded(mips=2, payload=bytes(16)),
+                     loaded(caps2=ddsrig.CUBEMAP | ddsrig.FACES[0] | ddsrig.FACES[1], payload=bytes(16))):
+            file.data[-1] = file.data[-1][:-1]
+            with self.assertRaises(CantShow):
+                check_data(file)
+            file.data.pop()
             with self.assertRaises(CantShow):
                 check_data(file)
         empty = loaded()

@@ -285,10 +285,6 @@ class CantShow(Exception):
 
 
 # the most a texture can be: 16384 pixels a side, so 15 mip levels
-_MAX_SIDE = 16384
-_MAX_LEVELS = 15
-
-
 def check_header(data: bytes) -> None:
     """Refuses what isn't a DDS file, or claims sizes no texture has, before
     the reader loops over them."""
@@ -298,38 +294,20 @@ def check_header(data: bytes) -> None:
     flags, height, width, _pitch, _depth, levels = struct.unpack_from("<6I", data, 8)
     if not flags & 0x20000:  # DDSD_MIPMAPCOUNT: without it the count means nothing
         levels = 1
-    if not (0 < width <= _MAX_SIDE and 0 < height <= _MAX_SIDE) or levels > _MAX_LEVELS:
+    if not DDSDefinitions.validPreviewDimensions(width, height, levels):
         raise CantShow(tr("The file's header gives a size no texture has ({width} × {height}, "
                           "{levels} mip levels).").format(width=width, height=height, levels=levels))
 
 
+def _short_texture() -> CantShow:
+    return CantShow(tr("The texture is cut short: the file has less data than its header says."))
+
+
 def check_data(dds_file: DDSFile) -> None:
-    """Refuses a texture whose pixel data is shorter than its header says:
-    the graphics card would read past its end, which can take MO2 down."""
     if dds_file.glFormat is None:
         raise CantShow(tr("The preview can't draw this texture's format."))
-    header = dds_file.header
-    flags = DDSDefinitions.DDS_PIXELFORMAT.Flags
-    uncompressed = header.ddspf.dwFlags & (flags.DDPF_ALPHA | flags.DDPF_RGB | flags.DDPF_YUV | flags.DDPF_LUMINANCE)
-    if dds_file.dxt10Header is not None:
-        dxgi = dds_file.dxt10Header.dxgiFormat
-    elif header.ddspf.dwFlags & flags.DDPF_FOURCC:
-        dxgi = DDSDefinitions.fourCCToDXGI(header.ddspf.dwFourCC)
-    else:
-        dxgi = None
-    levels = max(1, dds_file.mipLevels())
-    expected = []
-    width, height = header.dwWidth, header.dwHeight
-    for _level in range(levels):
-        if uncompressed:
-            expected.append(width * height * ((header.ddspf.dwRGBBitCount + 7) // 8))
-        elif dxgi is not None:
-            expected.append(DDSDefinitions.sizeFromFormat(dxgi, width, height))
-        width, height = max(width // 2, 1), max(height // 2, 1)
-    faces = len(dds_file.data) // levels if dds_file.data else 0
-    if not dds_file.data or faces < 1 or any(
-            len(chunk) < expected[index % levels] for index, chunk in enumerate(dds_file.data)):
-        raise CantShow(tr("The texture is cut short: the file has less data than its header says."))
+    if not dds_file.hasCompleteData():
+        raise _short_texture()
 
 
 def failure_widget(message: str) -> QWidget:
@@ -434,7 +412,11 @@ class DDSPreview(mobase.IPluginPreview):
     def _guarded(self, make) -> QWidget:
         # a damaged file must not take MO2 down
         try:
-            return self._preview(make())
+            from DDS.DDSFile import DDSTruncatedException
+            try:
+                return self._preview(make())
+            except DDSTruncatedException:
+                raise _short_texture() from None
         except CantShow as problem:
             return failure_widget(str(problem))
         except Exception as error:
