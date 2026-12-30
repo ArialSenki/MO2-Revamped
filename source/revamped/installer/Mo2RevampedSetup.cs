@@ -1479,7 +1479,8 @@ namespace Mo2RevampedSetup
                 {
                     string destination = SafeCombine(target, copy.RelativePath);
                     CreateFolder(Path.GetDirectoryName(destination));
-                    if (copy.Data == null) CopyFileAtomically(copy.SourcePath, destination, copy.Expected, false);
+                    if (copy.Data == null)
+                        CopyFileAtomically(copy.SourcePath, destination, copy.Expected, replace: false, migration: true);
                     else WriteBytesAtomically(copy.Data, destination);
                     dataIndex++;
                     Report(worker, 76 + (int)(17.0 * dataIndex / Math.Max(1, dataCopies.Count)), String.Format(InstallerText.T("Copiando datos seleccionados ({0} / {1})…"), dataIndex, dataCopies.Count));
@@ -3647,7 +3648,7 @@ namespace Mo2RevampedSetup
                             notes.Add(file.Path + InstallerText.T(" (Windows no pudo programar su sustitución)"));
                             continue;
                         }
-                        CopyFileAtomically(backup, destination, file.OriginalSha256, true);
+                        CopyFileAtomically(backup, destination, file.OriginalSha256, replace: true, migration: false);
                     }
                     else
                     {
@@ -4034,11 +4035,14 @@ namespace Mo2RevampedSetup
             using (SHA256 hash = SHA256.Create()) return BytesToHex(hash.ComputeHash(input));
         }
 
-        private static void CopyFileAtomically(string source, string destination, string expected, bool replace)
+        // A copy to a new name can be a migration or a recovered edit. Only
+        // migration reads a user-selected source with the signed-in user's token.
+        private static void CopyFileAtomically(string source, string destination, string expected,
+                                               bool replace, bool migration)
         {
             CreateFolder(Path.GetDirectoryName(destination));
             string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            using (FileStream input = OpenSource(source, !replace))
+            using (FileStream input = OpenSource(source, migration))
             using (SHA256 hash = SHA256.Create())
             {
                 if (String.IsNullOrEmpty(expected) || !HashEquals(BytesToHex(hash.ComputeHash(input)), expected))
@@ -4666,7 +4670,7 @@ namespace Mo2RevampedSetup
                     source = SafeCombine(previous.BackupDirectory, file.Path);
                     destination = SafeCombine(saved, file.Path);
                     if (!SafeFiles.RecoveryEntryExists(destination))
-                        CopyFileAtomically(source, destination, file.OriginalSha256, false);
+                        CopyFileAtomically(source, destination, file.OriginalSha256, replace: false, migration: false);
                     if (!HashEquals(InputHash(destination), file.OriginalSha256))
                         throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + file.Path);
                 }

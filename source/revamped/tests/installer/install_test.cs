@@ -747,10 +747,16 @@ internal static partial class UninstallTest
         Expect(Text(file) == "one" && !File.Exists(file + ".mo2setup.tmp"), "written whole; the half copy of a cut-short run goes");
         string source = Write(P("w", "src.txt"), "two");
         Write(file + ".mo2setup.tmp", "left");
-        Call("CopyFileAtomically", source, file, Hash(source), true);
+        Call("CopyFileAtomically", source, file, Hash(source), true, false);
         Expect(Text(file) == "two" && Text(file + ".mo2setup.tmp") == "left", "copied over the earlier file");
-        Call("CopyFileAtomically", source, P("w", "b", "new.txt"), Hash(source), false);
+        Call("CopyFileAtomically", source, P("w", "b", "new.txt"), Hash(source), false, false);
         Expect(Text(P("w", "b", "new.txt")) == "two", "copied into a new folder");
+        string edit = Write(P("w", "edit.txt"), "keep this edit");
+        Expect(Throws("CopyFileAtomically", source, edit, Hash(source), false, false) != null &&
+               Text(edit) == "keep this edit", "exporting a recovered edit never overwrites another edit");
+        string badCopy = P("w", "bad-copy.txt");
+        Expect(Throws("CopyFileAtomically", source, badCopy, Hash(edit), false, false) != null &&
+               !File.Exists(badCopy), "exporting a recovered edit still checks the original hash");
         byte[] zip = ZipOf("e.txt", "three");
         using (ZipArchive archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read))
         {
