@@ -25577,6 +25577,10 @@ MO2 Revamped가 Program Files 같은 보호된 폴더에 설치되어 있다면 
   <context>
     <name>Wabbajack::DownloadQueue</name>
     <message>
+      <source>MO2 Revamped can't verify the server's public address. Download the file manually.</source>
+      <translation>MO2 Revamped에서 서버의 공인 주소를 확인할 수 없습니다. 파일을 직접 다운로드하세요.</translation>
+    </message>
+    <message>
       <source>The list has too many archives.</source>
       <translation>목록에 압축 파일이 너무 많습니다.</translation>
     </message>
@@ -27221,6 +27225,10 @@ MO2 Revamped가 Program Files 같은 보호된 폴더에 설치되어 있다면 
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>MO2 could not isolate WinRAR. Ask the mod author for a ZIP or 7z file and install it from disk in MO2.</source>
+      <translation>MO2에서 WinRAR를 격리할 수 없습니다. 모드 제작자에게 ZIP 또는 7z 파일을 요청한 후 MO2에서 디스크에 저장된 파일을 설치하세요.</translation>
+    </message>
     <message>
       <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
       <translation>여유 공간이 부족하거나 압축 해제 한도를 초과했습니다. 최대 128 GiB까지 압축을 해제할 수 있으며, 해제 후에는 512 MiB의 여유 공간이 남아야 합니다.</translation>

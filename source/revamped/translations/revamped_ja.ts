@@ -25111,6 +25111,10 @@ MO2 Revamped が Program Files などの保護されたフォルダにインス�
   <context>
     <name>Wabbajack::DownloadQueue</name>
     <message>
+      <source>MO2 Revamped can't verify the server's public address. Download the file manually.</source>
+      <translation>MO2 Revamped でサーバーの公開アドレスを確認できません。ファイルを手動でダウンロードしてください。</translation>
+    </message>
+    <message>
       <source>The list has too many archives.</source>
       <translation>リストに含まれるアーカイブが多すぎます。</translation>
     </message>
@@ -26755,6 +26759,10 @@ MO2 Revamped が Program Files などの保護されたフォルダにインス�
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>MO2 could not isolate WinRAR. Ask the mod author for a ZIP or 7z file and install it from disk in MO2.</source>
+      <translation>MO2 で WinRAR を隔離できませんでした。Mod の作者に ZIP または 7z ファイルを依頼し、MO2 でディスクからインストールしてください。</translation>
+    </message>
     <message>
       <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
       <translation>空き容量が不足しているか、展開の上限を超えています。展開できるのは最大 128 GiB で、展開後に 512 MiB の空き容量が必要です。</translation>

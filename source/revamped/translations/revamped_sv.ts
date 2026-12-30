@@ -27928,6 +27928,10 @@ Om MO2 Revamped är installerat i en skyddad mapp som Program Files, kör det so
   <context>
     <name>Wabbajack::DownloadQueue</name>
     <message>
+      <source>MO2 Revamped can't verify the server's public address. Download the file manually.</source>
+      <translation>MO2 Revamped kan inte verifiera serverns publika adress. Hämta filen manuellt.</translation>
+    </message>
+    <message>
       <source>The list has too many archives.</source>
       <translation>Listan innehåller för många arkiv.</translation>
     </message>
@@ -29613,6 +29617,10 @@ Om MO2 Revamped är installerat i en skyddad mapp som Program Files, kör det so
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>MO2 could not isolate WinRAR. Ask the mod author for a ZIP or 7z file and install it from disk in MO2.</source>
+      <translation>MO2 kunde inte isolera WinRAR. Be moddskaparen om en ZIP- eller 7z-fil och installera den från disken i MO2.</translation>
+    </message>
     <message>
       <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
       <translation>Det finns för lite ledigt utrymme eller så har gränsen för uppackning överskridits. Du kan packa upp högst 128 GiB och 512 MiB måste vara lediga efteråt.</translation>

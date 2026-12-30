@@ -23774,6 +23774,10 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   <context>
     <name>Wabbajack::DownloadQueue</name>
     <message>
+      <source>MO2 Revamped can't verify the server's public address. Download the file manually.</source>
+      <translation>MO2 Revamped 无法验证服务器的公网地址。请手动下载文件。</translation>
+    </message>
+    <message>
       <source>The list has too many archives.</source>
       <translation>列表中的压缩包过多。</translation>
     </message>
@@ -25418,6 +25422,10 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>MO2 could not isolate WinRAR. Ask the mod author for a ZIP or 7z file and install it from disk in MO2.</source>
+      <translation>MO2 无法隔离 WinRAR。请向模组作者索取 ZIP 或 7z 文件，再通过 MO2 从本地磁盘安装。</translation>
+    </message>
     <message>
       <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
       <translation>可用空间不足或已超出解压上限。最多可解压 128 GiB，解压后需保留 512 MiB 可用空间。</translation>

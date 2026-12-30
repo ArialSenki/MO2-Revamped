@@ -17299,6 +17299,10 @@ Datei %3:	%4</translation>
   <context>
     <name>WinRARFallback</name>
     <message>
+      <source>MO2 could not isolate WinRAR. Ask the mod author for a ZIP or 7z file and install it from disk in MO2.</source>
+      <translation>MO2 konnte WinRAR nicht isolieren. Bitte den Mod-Autor um eine ZIP- oder 7z-Datei und installiere sie in MO2 von der Festplatte.</translation>
+    </message>
+    <message>
       <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
       <translation>Nicht genug freier Speicherplatz oder das Limit beim Entpacken wurde überschritten. Maximal 128 GiB können entpackt werden. 512 MiB müssen frei bleiben.</translation>
     </message>
@@ -23321,6 +23325,10 @@ Wenn MO2 Revamped in einem geschützten Ordner wie Program Files installiert ist
 </context>
 <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>MO2 Revamped can't verify the server's public address. Download the file manually.</source>
+      <translation>MO2 Revamped kann die öffentliche Adresse des Servers nicht überprüfen. Lade die Datei manuell herunter.</translation>
+    </message>
     <message>
       <source>The list has too many archives.</source>
       <translation>Die Liste enthält zu viele Archive.</translation>

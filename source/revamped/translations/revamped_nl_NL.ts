@@ -25415,6 +25415,10 @@ Als MO2 Revamped in een beschermde map zoals Program Files is geïnstalleerd, vo
   <context>
     <name>Wabbajack::DownloadQueue</name>
     <message>
+      <source>MO2 Revamped can't verify the server's public address. Download the file manually.</source>
+      <translation>MO2 Revamped kan het openbare adres van de server niet controleren. Download het bestand handmatig.</translation>
+    </message>
+    <message>
       <source>The list has too many archives.</source>
       <translation>De lijst bevat te veel archieven.</translation>
     </message>
@@ -27100,6 +27104,10 @@ Als MO2 Revamped in een beschermde map zoals Program Files is geïnstalleerd, vo
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>MO2 could not isolate WinRAR. Ask the mod author for a ZIP or 7z file and install it from disk in MO2.</source>
+      <translation>MO2 kon WinRAR niet isoleren. Vraag de maker van de mod om een ZIP- of 7z-bestand en installeer dit vanaf de schijf met MO2.</translation>
+    </message>
     <message>
       <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
       <translation>Onvoldoende vrije ruimte of de limiet voor uitpakken is overschreden. Je kunt maximaal 128 GiB uitpakken en er moet 512 MiB vrij blijven.</translation>

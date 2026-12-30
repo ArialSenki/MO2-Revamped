@@ -28113,6 +28113,10 @@ Pokud je MO2 Revamped nainstalován v chráněné složce, například Program F
   <context>
     <name>Wabbajack::DownloadQueue</name>
     <message>
+      <source>MO2 Revamped can't verify the server's public address. Download the file manually.</source>
+      <translation>MO2 Revamped nemůže ověřit veřejnou adresu serveru. Stáhněte soubor ručně.</translation>
+    </message>
+    <message>
       <source>The list has too many archives.</source>
       <translation>Seznam obsahuje příliš mnoho archivů.</translation>
     </message>
@@ -29839,6 +29843,10 @@ Pokud je MO2 Revamped nainstalován v chráněné složce, například Program F
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>MO2 could not isolate WinRAR. Ask the mod author for a ZIP or 7z file and install it from disk in MO2.</source>
+      <translation>MO2 nemohl izolovat WinRAR. Požádejte autora modu o soubor ZIP nebo 7z a nainstalujte ho v MO2 z disku.</translation>
+    </message>
     <message>
       <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
       <translation>Nedostatek volného místa nebo překročený limit pro rozbalení. Lze rozbalit nejvýše 128 GiB a musí zbýt 512 MiB volného místa.</translation>

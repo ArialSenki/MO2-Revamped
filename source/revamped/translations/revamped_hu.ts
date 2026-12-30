@@ -27999,6 +27999,10 @@ Ha az MO2 Revamped védett mappában, például a Program Files alatt van telep�
   <context>
     <name>Wabbajack::DownloadQueue</name>
     <message>
+      <source>MO2 Revamped can't verify the server's public address. Download the file manually.</source>
+      <translation>Az MO2 Revamped nem tudja ellenőrizni a kiszolgáló nyilvános címét. Töltsd le a fájlt kézzel.</translation>
+    </message>
+    <message>
       <source>The list has too many archives.</source>
       <translation>A lista túl sok archívumot tartalmaz.</translation>
     </message>
@@ -29643,6 +29647,10 @@ Ha az MO2 Revamped védett mappában, például a Program Files alatt van telep�
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>MO2 could not isolate WinRAR. Ask the mod author for a ZIP or 7z file and install it from disk in MO2.</source>
+      <translation>Az MO2 nem tudta elkülöníteni a WinRAR-t. Kérj a mod készítőjétől egy ZIP- vagy 7z-fájlt, majd telepítsd lemezről az MO2-ben.</translation>
+    </message>
     <message>
       <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
       <translation>Nincs elég szabad hely, vagy a kicsomagolt adatok mérete meghaladja a korlátot. Legfeljebb 128 GiB csomagolható ki, és 512 MiB szabad helynek kell maradnia.</translation>

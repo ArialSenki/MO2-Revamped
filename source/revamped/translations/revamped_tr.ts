@@ -23964,6 +23964,10 @@ MO2 Revamped Program Files gibi korumalı bir klasöre kuruluysa temaları oraya
   <context>
     <name>Wabbajack::DownloadQueue</name>
     <message>
+      <source>MO2 Revamped can't verify the server's public address. Download the file manually.</source>
+      <translation>MO2 Revamped sunucunun genel adresini doğrulayamıyor. Dosyayı elle indirin.</translation>
+    </message>
+    <message>
       <source>The list has too many archives.</source>
       <translation>Listede çok fazla arşiv var.</translation>
     </message>
@@ -25608,6 +25612,10 @@ MO2 Revamped Program Files gibi korumalı bir klasöre kuruluysa temaları oraya
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>MO2 could not isolate WinRAR. Ask the mod author for a ZIP or 7z file and install it from disk in MO2.</source>
+      <translation>MO2, WinRAR’ı yalıtamadı. Modun yapımcısından bir ZIP veya 7z dosyası isteyin ve dosyayı MO2 ile diskten kurun.</translation>
+    </message>
     <message>
       <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
       <translation>Yeterli boş alan yok veya arşiv çıkarma sınırı aşıldı. En fazla 128 GiB veri çıkarılabilir ve diskte 512 MiB boş alan kalmalıdır.</translation>
