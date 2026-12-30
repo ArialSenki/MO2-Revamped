@@ -4,26 +4,26 @@
 
 Manage mods for several games from one installation. Try a new load order in a separate profile, compare file conflicts and launch the game with the mods you choose.
 
-**[Windows x64 · 2.0.0 stable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** · **[Linux x86-64 · 1.0.0 RC.1 preview](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Get help](#help)
+**[Windows x64 · 2.0.1 stable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.1)** · **[Linux x86-64 · 1.0.0 RC.1 preview](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Get help](#help)
 
 ## Which version should I use?
 
 | Platform | Download | When to use it |
 | --- | --- | --- |
-| Windows x64 | **[2.0.0 stable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** · [What's new](docs/Windows-2.0.0.md) | New installations and updates, including RC.7. |
+| Windows x64 | **[2.0.1 stable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.1)** · [What's new](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.1/docs/Windows-2.0.1.md) | New installations and updates from 2.0.0 or a release candidate. |
 | Linux x86-64 | **[1.0.0 RC.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1)** · [Linux guide](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/linux-wine-proton.md) | Release candidate for testing with native Steam and Proton Experimental. Choose the Linux file under Main files on Nexus. |
-| Windows x64 | [RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Earlier builds](HISTORY.md) | If you need a specific older version. Back up your data first. |
+| Windows x64 | [2.0.0](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0) · [RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Earlier builds](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.1/HISTORY.md) | If you need a specific older version. Back up your data first. |
 
-### What's new in 2.0.0
+### What's new in Windows 2.0.1
 
-- Open Nexus collection links in the right game instance and keep the revision you chose.
-- Pause a collection or skip a mod before installation starts. Resume a paused download from where you left off if the server supports it.
-- Find a conflict by double-clicking its row. Keep saved category filters when you switch languages or reorder categories.
-- Turn on **All mods** or **Add to list** under **Settings → Appearance → Toolbar and panels**. Both menus start hidden.
+I recommend updating from 2.0.0. Back up your profiles, mods, downloads and saves first.
 
-I’ll follow up with security-focused patches and document each fix in the changelog.
+- Setup checks the files it copies and the uninstaller it opens. Use the same Windows account when you approve a data migration.
+- MO2 asks before running C# FOMOD scripts in collections. It checks archive paths and downloads, and handles ESP text more carefully.
+- Recover missing Nexus categories from matching downloads. Resume a collection after adding back a skipped mod.
+- Keep your latest settings when copying a profile. Transfer saves and their companion files together.
 
-[Full changelog](CHANGELOG.md) · [Installation and recovery](docs/user-guide/installing-and-updating.md) · [What we tested](docs/RELEASE-AUDIT.md)
+[Full changelog](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.1/CHANGELOG.md) · [Installation and recovery](docs/user-guide/installing-and-updating.md) · [Test results](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.1/docs/RELEASE-AUDIT.md) · [Previous Windows release](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)
 
 ## Games
 
@@ -47,7 +47,7 @@ You can also install [Nexus Collections and Wabbajack lists](docs/user-guide/col
 ### Windows
 
 1. Back up your profiles, mods, downloads and saves. Close MO2. For a new game, start it once from its usual launcher.
-2. On GitHub, download `MO2-Revamped-Setup-2.0.0.exe` and `SHA256SUMS.txt` under **Assets**. On Nexus, use **Manual download** and extract the ZIP first.
+2. On GitHub, download `MO2-Revamped-Setup-2.0.1.exe` and `SHA256SUMS.txt` under **Assets**. On Nexus, use **Manual download** and extract the ZIP first.
 3. Check the SHA-256, then run Setup. The installer is unsigned and needs administrator permission. Select **Update MO2 Revamped** and your existing folder, or **Install MO2 Revamped** for a new installation.
 4. Start MO2 normally. Create or select your game instance. For Nexus downloads, choose **Settings → Nexus → Enter API key manually**. Keep the key private. To open Nexus links in this installation, select **Register MO2 for Nexus download links**.
 5. Enable your mods, select the game or its required launcher and press **Run**.
@@ -96,17 +96,17 @@ Include the **Revamped version**, game and edition, operating system, installati
 
 ## Source
 
-The [2.0.0 tag](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0) contains the source for this Windows release. See the [release history](HISTORY.md) for older versions.
+The [2.0.1 tag](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.1) contains the source for this Windows release. See the [release history](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.1/HISTORY.md) for older versions.
 
 | Path | Contents |
 | --- | --- |
-| [source/modorganizer](source/modorganizer) | Application and UI |
-| [source/revamped](source/revamped) | Game plugins, installer, themes, translations and tests |
-| [source/mo2-python-plugins](source/mo2-python-plugins) | Python plugins |
-| [source/upstream](source/upstream) | Libraries and upstream plugin sources |
-| [source/usvfs](source/usvfs) and [source/nxmhandler](source/nxmhandler) | Virtual file system and Nexus link handler |
+| [source/modorganizer](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.1/source/modorganizer) | Application and UI |
+| [source/revamped](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.1/source/revamped) | Game plugins, installer, themes, translations and tests |
+| [source/mo2-python-plugins](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.1/source/mo2-python-plugins) | Python plugins |
+| [source/upstream](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.1/source/upstream) | Libraries and upstream plugin sources |
+| [source/usvfs](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.1/source/usvfs) and [source/nxmhandler](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.1/source/nxmhandler) | Virtual file system and Nexus link handler |
 
-[Build 2.0.0](docs/BUILDING.md) · [Build Windows RC.7](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.7/docs/BUILDING.md) · [Build RC.6](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.6/docs/BUILDING.md) · [Upstream sources](docs/UPSTREAMS.md) · [Release checklist](docs/RELEASING.md) · [Contributing](CONTRIBUTING.md)
+[Build 2.0.1](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.1/docs/BUILDING.md) · [Build Windows RC.7](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.7/docs/BUILDING.md) · [Build RC.6](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.6/docs/BUILDING.md) · [Upstream sources](docs/UPSTREAMS.md) · [Release checklist](docs/RELEASING.md) · [Contributing](CONTRIBUTING.md)
 
 ## Credits and license
 

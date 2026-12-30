@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.0.1 · Windows x64
+
+[Download](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.1) · [Detailed notes](docs/Windows-2.0.1.md) · [Novedades en español](docs/Windows-2.0.1.es.md) · [Previous release](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)
+
+### Security and installation
+
+- Added security checks to Windows setup and the uninstaller. Data migration requires the same Windows account you signed in with.
+- When you uninstall and keep your data, setup can save a local edit from the previous update without starting a data migration. It verifies the backup and keeps any different edit already saved.
+- Added an explicit prompt before running a C# FOMOD script, including during collection installs. Pressing Enter while naming a mod no longer runs a script.
+- Improved archive path checks and ESP text handling. If 7-Zip cannot open an archive, the optional WinRAR fallback requires version 7.13 or later.
+- Kept direct Wabbajack downloads for Nexus and Wabbajack servers. Double-click other supported links and download the file in your browser. MO2 checks its hash.
+
+### Categories, collections and saves
+
+- Improved recovery of missing Nexus categories from matching download information. Selected subcategories such as Overhauls stay visible.
+- Fixed resuming collections after you add a skipped mod back from the summary.
+- Kept recent settings when duplicating a profile. Save transfers now check for file conflicts before moving a save and its companion files together.
+
+## 1.0.0 RC.1 · Linux x86-64 preview
+
+[Release and known limitations](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1) · [Linux guide](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/linux-wine-proton.md) · [Guía en español](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/es/linux-wine-proton.md)
+
+- Use the native installer with Steam and Proton Experimental. Update a managed Dev Preview 1 installation or restore the previous program version.
+- Find Steam libraries and prepare missing game prefixes for Skyrim SE and Fallout New Vegas. Linux now checks for its own updates.
+- Use the bundled Inter fonts, new column widths and updated light and dark themes. Recover missing Nexus categories and keep selected subcategories visible.
+- Confirm C# installers in collections and use the browser when a Wabbajack download requires it.
+- Testing covered Arch Linux with 32-bit and 64-bit game profiles. Signed-in downloads, in-game saving and loading, Flatpak Steam and physical Steam Deck hardware still need testing.
+
 ## 2.0.0 · Windows x64
 
 [Download](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0) · [Detailed notes](docs/Windows-2.0.0.md) · [Novedades en español](docs/Windows-2.0.0.es.md) · [Installation and recovery](docs/user-guide/installing-and-updating.md)

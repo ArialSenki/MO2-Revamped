@@ -1,5 +1,27 @@
 # Release audit
 
+## MO2 Revamped 2.0.1 for Windows x64
+
+[Changes](Windows-2.0.1.md) · [Español](Windows-2.0.1.es.md) · [Release history](../HISTORY.md)
+
+The Windows installer is unsigned. The Nexus ZIP contains the same installer and checksum file as the GitHub download.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| MO2-Revamped-Setup-2.0.1.exe | 277,602,816 | `1194549452EC2CAC82005308464A42167A09A32368A0669973FDA6EF3EE256EA` |
+| MO2-Revamped-2.0.1-Windows-x64.zip | 277,603,170 | `EA569D7B326C5F1152D7CA544902C1D39FC42CCEBA30605FC6430167EAA5495F` |
+
+### What I checked
+
+- I built the editor and FOMOD C++/CLI plugin from [8924693](https://github.com/ArialSenki/MO2-Revamped/commit/89246930bf0a7072b33225d70c098a09dbf7a3e4). The final installer and both uninstallers use [f00d1d5](https://github.com/ArialSenki/MO2-Revamped/commit/f00d1d5c477fa2ffdd3220df7cea77ddafcc1052). Only the installer and its tests changed between the two revisions. I checked the complete and isolated editions against their manifests, including 1,807 and 1,521 files respectively.
+- The native tests passed 44 checks for ESP metadata, 261 for categories, 205 for save transfers, 87 for text editing and 238 for collections. The installer passed 280 checks with synthetic data and a private registry, plus 38 version checks.
+- In Windows Sandbox I installed both Visual C++ runtimes and tested the published 2.0.0 installer, updating to 2.0.1, restoring 2.0.0, updating again and uninstalling while keeping data. All 399 checks passed across both editions. I verified the registered versions and file hashes across the two restores.
+- In a separate offline Sandbox session I started the editor with a synthetic portable Skyrim SE instance and checked the version and loading of the FOMOD C# plugin. I verified the same editor and plugin hashes in the final packages.
+
+### Limits
+
+The elevated tests ran as SYSTEM. They did not exercise the interactive UAC prompt. These checks used synthetic data and did not run a real game, sign into Nexus or execute third-party C# scripts. The follow-up security review is pending. Keep a separate backup of your data.
+
 ## MO2 Revamped 2.0.0 for Windows x64
 
 [Release history](../HISTORY.md) · [Earlier reports](KNOWN-ISSUES.md) · [Changes from RC.7](Windows-2.0.0.md) · [Español](Windows-2.0.0.es.md)
