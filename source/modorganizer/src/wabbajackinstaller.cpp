@@ -553,8 +553,9 @@ bool Installer::extract(::Archive& archive, const QString& dir)
     if (!charge(batch, f->getSize(), copies)) {
       return false;
     }
-    // Archive reports each source stream once even when writing several copies.
-    expected += f->getSize();
+    // Progress counts the bytes written to each destination. charge() has
+    // already checked the product and the total against the batch budget.
+    expected += f->getSize() * copies;
     selected = true;
   }
   if (!selected) {

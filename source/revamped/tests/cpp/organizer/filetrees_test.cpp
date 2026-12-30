@@ -3,6 +3,7 @@
 // structure) and archivefiletree.cpp (an archive's entries and where they are extracted
 // to). The first two refuse every change; an archive's entries are made up here.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests filetrees_test
+#include "archivebudget.h"
 #include "archivefiletree.h"
 #include "qdirfiletree.h"
 #include "shared/directoryentry.h"
@@ -160,6 +161,30 @@ void virtualTrees(const QString& dir)
 
 void archiveTrees()
 {
+  // Check real tree admission at the depth limit. Reduce the remaining
+  // counters to exercise the other limits with only a few small strings.
+  Revamped::ArchiveBudget budget;
+  budget.remaining = 2;
+  budget.space = 5;
+  CHECK(budget.admit(QString::fromUtf8("\xc3\xa9")));
+  CHECK(budget.space == 3 && budget.remaining == 1);
+  CHECK(!budget.admit("abcd"));
+  CHECK(budget.admit("abc"));
+  CHECK(budget.space == 0 && budget.remaining == 0);
+  budget.space = 5;
+  CHECK(!budget.admit("a"));
+  Revamped::ArchiveBudget namesBudget;
+  CHECK(namesBudget.admit(QString(4096, QLatin1Char('a'))));
+  CHECK(!namesBudget.admit(QString(4097, QLatin1Char('a'))));
+  std::wstring depthPath = L"file";
+  for (int i = 1; i < 64; ++i)
+    depthPath = L"x/" + depthPath;
+  Entries atLimit, over;
+  atLimit.add(depthPath.c_str());
+  over.add((L"x/" + depthPath).c_str());
+  CHECK(ArchiveFileTree::makeTree(atLimit) != nullptr);
+  CHECK(ArchiveFileTree::makeTree(over) == nullptr);
+
   // The installer rejects the entire selection on an invalid path. Test each
   // rejection independently so the valid tree below can still be exercised.
   for (const wchar_t* name : {L".", L"..", L"/", L"./a.txt", L"x/../../outside.txt",

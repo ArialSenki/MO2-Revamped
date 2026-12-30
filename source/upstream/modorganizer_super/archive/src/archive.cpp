@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
 #include "propertyvariant.h"
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -604,8 +605,15 @@ bool ArchiveImpl::extract(std::wstring const& outputDirectory,
   for (std::size_t i = 0; i < m_FileList.size(); ++i) {
     FileDataImpl* fileData = static_cast<FileDataImpl*>(m_FileList[i]);
     if (!fileData->isEmpty()) {
+      // Progress reports physical output, including each requested copy.
+      const auto copies = fileData->getOutputFilePaths().size();
+      const auto size = fileData->getSize();
+      if (size > ((std::numeric_limits<UInt64>::max)() - totalSize) / copies) {
+        m_LastError = Error::ERROR_ARCHIVE_INVALID;
+        return false;
+      }
       indices.push_back(i);
-      totalSize += fileData->getSize();
+      totalSize += size * copies;
     }
   }
 

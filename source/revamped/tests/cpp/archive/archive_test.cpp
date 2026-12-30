@@ -34,13 +34,37 @@ int wmain(int argc, wchar_t** argv)
       if (wanted == L"open") {
         if (opened && archive->getFileList().size() == 1) {
           const auto out = path.parent_path() / (L"out" + std::to_wstring(i));
-          archive->getFileList()[0]->addOutputFilePath(L"payload.txt");
-          ok = archive->extract(out.native(), Archive::ErrorCallback{}) &&
-               std::filesystem::file_size(out / L"payload.txt") > 0;
+          auto* item = archive->getFileList()[0];
+          item->addOutputFilePath(L"payload.txt");
+          item->addOutputFilePath(L"copy.txt");
+          uint64_t written = 0;
+          int updates = 0;
+          bool consistent = true;
+          const auto progress = [&](Archive::ProgressType type, uint64_t current,
+                                    uint64_t total) {
+            if (type != Archive::ProgressType::EXTRACTION)
+              return;
+            consistent &= current >= written && current <= total &&
+                          total == 2 * item->getSize();
+            written = current;
+            ++updates;
+          };
+          ok = archive->extract(out.native(), progress, {}, {}) && consistent &&
+               item->getSize() > 0 && updates >= 2 && written == 2 * item->getSize() &&
+               std::filesystem::file_size(out / L"payload.txt") == item->getSize() &&
+               std::filesystem::file_size(out / L"copy.txt") == item->getSize();
         }
       } else {
-        ok = opened ||
-             archive->getLastError() == Archive::Error::ERROR_INVALID_ARCHIVE_FORMAT;
+        // Some readers recognize the plain-text fixture but provide no
+        // named entries. Reject that archive without exposing a partial list.
+        const auto error = archive->getLastError();
+        if (!opened) {
+          std::printf("refusal %ls: %d, entries: %zu\n", path.filename().c_str(),
+                      static_cast<int>(error), archive->getFileList().size());
+        }
+        ok = opened || (archive->getFileList().empty() &&
+                        (error == Archive::Error::ERROR_INVALID_ARCHIVE_FORMAT ||
+                         error == Archive::Error::ERROR_ARCHIVE_INVALID));
       }
     } catch (const std::exception& e) {
       std::printf("threw: %s\n", e.what());

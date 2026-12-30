@@ -54,7 +54,6 @@ HRESULT MultiOutputStream::Close()
 
 bool MultiOutputStream::Open(std::vector<std::filesystem::path> const& filepaths)
 {
-  m_ProcessedSize = 0;
   bool ok         = true;
   m_Files.clear();
   for (auto& path : filepaths) {
@@ -69,23 +68,21 @@ bool MultiOutputStream::Open(std::vector<std::filesystem::path> const& filepaths
 STDMETHODIMP MultiOutputStream::Write(const void* data, UInt32 size,
                                       UInt32* processedSize)
 {
-  bool update_processed(true);
+  if (processedSize != nullptr)
+    *processedSize = 0;
   for (auto& file : m_Files) {
     UInt32 realProcessedSize;
     if (!file.Write(data, size, realProcessedSize)) {
       return ConvertBoolToHRESULT(false);
     }
-    if (update_processed) {
-      m_ProcessedSize += realProcessedSize;
-      if (m_WriteCallback) {
-        m_WriteCallback(realProcessedSize, m_ProcessedSize);
-      }
-      update_processed = false;
-    }
-    if (processedSize != nullptr) {
-      *processedSize = realProcessedSize;
-    }
+    if (m_WriteCallback && !m_WriteCallback(realProcessedSize))
+      return E_ABORT;
+    if (realProcessedSize != size)
+      return E_FAIL;
   }
+  // 7-Zip needs the number of input bytes consumed, once per block.
+  if (processedSize != nullptr)
+    *processedSize = size;
   return S_OK;
 }
 

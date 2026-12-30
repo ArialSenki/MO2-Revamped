@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -235,12 +236,15 @@ STDMETHODIMP CArchiveExtractCallback::GetStream(UInt32 index,
         m_FullProcessedPaths.push_back(fullProcessedPath);
       }
 
-      m_OutputFileStream = new MultiOutputStream([this](UInt32 size, UInt64 totalSize) {
+      m_OutputFileStream = new MultiOutputStream([this](UInt32 size) {
+        if (size > (std::numeric_limits<UInt64>::max)() - m_ExtractedFileSize)
+          return false;
         m_ExtractedFileSize += size;
         if (m_ProgressCallback) {
           m_ProgressCallback(Archive::ProgressType::EXTRACTION, m_ExtractedFileSize,
                              m_TotalFileSize);
         }
+        return !m_Canceled.load();
       });
       CComPtr<MultiOutputStream> outStreamCom(m_OutputFileStream);
 

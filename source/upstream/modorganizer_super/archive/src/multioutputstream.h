@@ -44,10 +44,9 @@ class MultiOutputStream : public IOutStream
   UNKNOWN_1_INTERFACE(IOutStream);
 
 public:
-  // Callback for write. Args are: 1) number of bytes that have been
-  // written for this call, 2) number of bytes that have been written
-  // in total.
-  using WriteCallback = std::function<void(UInt32, UInt64)>;
+  // Called for each destination with the bytes written. Returning false
+  // stops the stream before the next copy.
+  using WriteCallback = std::function<bool(UInt32)>;
 
   MultiOutputStream(WriteCallback callback = {});
 
@@ -88,13 +87,6 @@ public:
 
 private:
   WriteCallback m_WriteCallback;
-
-  /** This is the amount of data written to *any one* file.
-   *
-   * If there are errors writing to one of the files, this might or might
-   * not match what was actually written to another of the files
-   */
-  UInt64 m_ProcessedSize;
 
   /** All the files opened for this 'stream'
    *
