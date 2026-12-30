@@ -53,6 +53,8 @@ bool isWabbajackCdnHost(const QUrl& url);
 // The gallery may also read GitHub's raw files. Its background requests
 // and the CDN's multipart replies may only redirect within their origin.
 bool isGallerySource(const QUrl& url);
+// Production requests verify the connected address before sending any GET.
+QNetworkReply* verifiedGet(QNetworkAccessManager& network, const QNetworkRequest& request);
 QNetworkReply* guardGalleryRedirects(QNetworkReply* reply, const QUrl& origin);
 // A user's explicit browser action is separate from an automatic GET.
 bool isManualWebLink(const QUrl& url);

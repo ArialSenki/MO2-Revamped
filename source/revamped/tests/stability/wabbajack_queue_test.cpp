@@ -1,11 +1,17 @@
-// Build and run with check_wabbajack_queue.sh. The fake host records every
-// request without opening sockets or launching an external browser.
+// Build and run with check_wabbajack_queue.sh. The queue uses a fake host.
+// The two production replies stop before proxy discovery, DNS or socket I/O.
 #include "wabbajackdownloadhost.h"
 #include "wabbajackdownloads.h"
+#include "wabbajackhttp.h"
+#include "wabbajacknetwork.h"
 
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
+#include <QHostAddress>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QTemporaryDir>
 #include <QThread>
@@ -130,11 +136,175 @@ bool waitForHash(DownloadQueue& queue)
   }
   return !queue.isChecking();
 }
+
+int checkOfflineReplies()
+{
+  // A proxy on this manager alone stops startHop before the async resolver.
+  // Use it on both replies, even the one cancelled before the pool runs.
+  QNetworkAccessManager manager;
+  const QNetworkProxy proxy(QNetworkProxy::HttpProxy, QStringLiteral("proxy.invalid"), 8080);
+  manager.setProxy(proxy);
+  const QNetworkRequest request{QUrl(QStringLiteral("https://downloads.invalid/a.zip"))};
+  CHECK(manager.proxy() == proxy && manager.proxyFactory() == nullptr);
+  CHECK(isHttpsServer(request.url()));
+
+  int cancelledFinished = 0, deniedFinished = 0, ready = 0;
+  auto* cancelled = verifiedGet(manager, request);
+  auto* denied    = verifiedGet(manager, request);
+  CHECK(cancelled && denied && cancelled != denied);
+  CHECK(!cancelled->isFinished() && !denied->isFinished());
+  QObject::connect(cancelled, &QNetworkReply::finished, cancelled,
+                   [&] { ++cancelledFinished; });
+  QObject::connect(denied, &QNetworkReply::finished, denied, [&] { ++deniedFinished; });
+  QObject::connect(cancelled, &QNetworkReply::readyRead, cancelled, [&] { ++ready; });
+  QObject::connect(denied, &QNetworkReply::readyRead, denied, [&] { ++ready; });
+  cancelled->abort();
+  CHECK(cancelled->isFinished() && cancelledFinished == 1);
+  CHECK(cancelled->error() == QNetworkReply::OperationCanceledError);
+  CHECK(!denied->isFinished() && deniedFinished == 0);
+
+  QCoreApplication::processEvents();
+  CHECK(denied->isFinished() && deniedFinished == 1);
+  CHECK(denied->error() == QNetworkReply::ContentAccessDenied);
+  CHECK(!cancelled->findChild<QFutureWatcherBase*>() &&
+        !denied->findChild<QFutureWatcherBase*>());
+  CHECK(ready == 0 && cancelled->bytesAvailable() == 0 && denied->bytesAvailable() == 0);
+  CHECK(!denied->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid());
+  // Neither draining the pool nor a second abort may signal completion twice.
+  cancelled->abort();
+  denied->abort();
+  QCoreApplication::processEvents();
+  CHECK(cancelledFinished == 1 && deniedFinished == 1);
+  CHECK(cancelled->error() == QNetworkReply::OperationCanceledError &&
+        denied->error() == QNetworkReply::ContentAccessDenied);
+  CHECK(manager.proxy() == proxy);
+  return 0;
+}
+
+int checkTransport()
+{
+  // Synthetic resolver and proxy results only. Never ask the OS for either.
+  const QHostAddress v4(QStringLiteral("1.1.1.1"));
+  const QHostAddress v6(QStringLiteral("2606:4700:4700::1111"));
+  const QHostAddress mapped(QStringLiteral("::ffff:1.1.1.1"));
+  const QHostAddress loopback(QHostAddress::LocalHost);
+  CHECK(isPublicDownloadAddress(v4));
+  CHECK(isPublicDownloadAddress(v6));
+  CHECK(!isPublicDownloadAddress(loopback));
+  CHECK(arePublicDownloadAddresses({v4, v6}));
+  CHECK(!arePublicDownloadAddresses({}));
+  CHECK(!arePublicDownloadAddresses({v4, loopback}));
+  CHECK(matchesDownloadPeer(v4, v4));
+  CHECK(matchesDownloadPeer(v6, v6));
+  CHECK(matchesDownloadPeer(v4, mapped));
+  CHECK(!matchesDownloadPeer(v4, QHostAddress(QStringLiteral("1.0.0.1"))));
+  const QNetworkProxy direct(QNetworkProxy::NoProxy);
+  const QNetworkProxy proxy(QNetworkProxy::HttpProxy, QStringLiteral("proxy.example.org"));
+  CHECK(allowsDirectDownload({direct}));
+  CHECK(!allowsDirectDownload({proxy}));
+  CHECK(!allowsDirectDownload({direct, proxy}));
+
+  {
+    // Keep an encoded download link and the resume offset intact on the wire.
+    const QUrl url = QUrl::fromEncoded("https://mirror.wabbajack.org/list%20files/a.zip"
+                                      "?part=2&name=a%2Bb%2Fc%3D#details");
+    QNetworkRequest request(url);
+    request.setRawHeader("Range", "bytes=2-");
+    request.setRawHeader("Accept-Encoding", "identity");
+    const QByteArray get = downloadGetBytes(request, url);
+    CHECK(get.startsWith("GET /list%20files/a.zip?part=2&name=a%2Bb%2Fc%3D HTTP/1.1\r\n"));
+    CHECK(get.contains("\r\nHost: mirror.wabbajack.org\r\n"));
+    CHECK(get.toLower().contains("\r\nrange: bytes=2-\r\n"));
+    CHECK(get.contains("\r\nAccept-Encoding: identity\r\n"));
+    CHECK(get.toLower().count("\r\naccept-encoding:") == 1);
+    CHECK(get.endsWith("\r\n\r\n"));
+  }
+
+  using Event = DownloadResponse::Event;
+  QByteArray wire, chunk;
+  {
+    DownloadResponse reply;
+    wire = "HTTP/1.1 200 OK\r\nContent-Len";
+    CHECK(reply.next(wire, chunk) == Event::NeedMore);
+    wire += "gth: 4\r\n\r\n";
+    wire.append("A\0", 2);
+    CHECK(reply.next(wire, chunk) == Event::Headers);
+    CHECK(reply.status() == 200 && reply.length() == 4);
+    CHECK(reply.next(wire, chunk) == Event::Body && chunk == QByteArray("A\0", 2));
+    CHECK(reply.next(wire, chunk) == Event::NeedMore);
+    wire += "CD";
+    CHECK(reply.next(wire, chunk) == Event::Body && chunk == "CD");
+    CHECK(reply.next(wire, chunk) == Event::End && wire.isEmpty());
+  }
+  {
+    DownloadResponse reply;
+    wire = "HTTP/1.1 206 Partial Content\r\nContent-Length: 2\r\n"
+           "Content-Range: bytes 2-3/4\r\n\r\nCD";
+    CHECK(reply.next(wire, chunk) == Event::Headers);
+    CHECK(reply.status() == 206 && reply.length() == 2);
+    CHECK(reply.header("content-range") == "bytes 2-3/4");
+    CHECK(reply.next(wire, chunk) == Event::Body && chunk == "CD");
+    CHECK(reply.next(wire, chunk) == Event::End && wire.isEmpty());
+  }
+  {
+    DownloadResponse reply;
+    wire = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nAB\r";
+    CHECK(reply.next(wire, chunk) == Event::Headers && reply.length() == -1);
+    CHECK(reply.next(wire, chunk) == Event::Body && chunk == "AB");
+    CHECK(reply.next(wire, chunk) == Event::NeedMore);
+    wire += "\n2\r\nCD\r\n0\r\nX-Note: complete\r\n\r\n";
+    CHECK(reply.next(wire, chunk) == Event::Body && chunk == "CD");
+    CHECK(reply.next(wire, chunk) == Event::End && wire.isEmpty());
+  }
+  {
+    DownloadResponse reply;
+    wire = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nABCD";
+    CHECK(reply.next(wire, chunk) == Event::Headers && reply.length() == -1);
+    CHECK(reply.next(wire, chunk) == Event::Body && chunk == "ABCD");
+    CHECK(reply.next(wire, chunk) == Event::NeedMore);
+    CHECK(reply.next(wire, chunk, true) == Event::End);
+  }
+  {
+    DownloadResponse reply;
+    wire = "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+    CHECK(reply.next(wire, chunk) == Event::Headers && reply.status() == 200);
+    CHECK(reply.length() == 0 && reply.next(wire, chunk) == Event::End);
+  }
+  {
+    DownloadResponse reply;
+    wire = "HTTP/1.1 302 Found\r\nLocation: /archive\r\nContent-Length: 4\r\n\r\nmove";
+    CHECK(reply.next(wire, chunk) == Event::Headers);
+    CHECK(reply.status() == 302 && reply.header("location") == "/archive");
+    CHECK(reply.next(wire, chunk) == Event::End);
+  }
+  {
+    // A transfer interrupted after two bytes must not complete the download.
+    DownloadResponse reply;
+    wire = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nAB";
+    CHECK(reply.next(wire, chunk) == Event::Headers);
+    CHECK(reply.next(wire, chunk) == Event::Body && chunk == "AB");
+    CHECK(reply.next(wire, chunk, true) == Event::Invalid);
+  }
+  {
+    DownloadResponse reply;
+    wire = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nAB\r\n";
+    CHECK(reply.next(wire, chunk) == Event::Headers);
+    CHECK(reply.next(wire, chunk) == Event::Body && chunk == "AB");
+    CHECK(reply.next(wire, chunk, true) == Event::Invalid);
+  }
+  return 0;
+}
 }  // namespace
 
 int main(int argc, char** argv)
 {
   QCoreApplication app(argc, argv);
+  if (checkTransport() != 0) {
+    return 1;
+  }
+  if (checkOfflineReplies() != 0) {
+    return 1;
+  }
   QTemporaryDir tmp;
   CHECK(tmp.isValid());
   {

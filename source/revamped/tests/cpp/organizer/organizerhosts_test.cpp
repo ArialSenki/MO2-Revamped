@@ -709,9 +709,11 @@ void testWabbajackDownload()
 {
   auto& nexus = NexusInterface::instance();
   OrganizerWabbajackDownloadHost host;
+  const int requests = Wabbajack::verifiedRequests;
   // a data: address, which needs no network
   std::unique_ptr<QNetworkReply> reply(
       host.get(QNetworkRequest(QUrl("data:text/plain,hi"))));
+  CHECK(Wabbajack::verifiedRequests == requests + 1);
   CHECK(reply != nullptr);
   CHECK(waitFor([&] {
     return reply->isFinished();

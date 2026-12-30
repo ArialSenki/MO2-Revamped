@@ -15,7 +15,7 @@ OrganizerWabbajackDownloadHost::OrganizerWabbajackDownloadHost()
 
 QNetworkReply* OrganizerWabbajackDownloadHost::get(const QNetworkRequest& request)
 {
-  return m_network.get(request);
+  return Wabbajack::verifiedGet(m_network, request);
 }
 
 void OrganizerWabbajackDownloadHost::connectApi(QObject* context, ApiResult result,

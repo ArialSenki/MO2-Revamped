@@ -1,6 +1,7 @@
 #include "wabbajackdownloads.h"
 
 #include "wabbajackdownloadhost.h"
+#include "wabbajackreply.h"
 
 #include <log.h>
 #include <utility.h>
@@ -127,11 +128,8 @@ QUrl cdnUrl(const QString& url)
   return u;
 }
 
-namespace
-{
-
-// Keep the original URL for Qt's TLS, proxy and redirect handling. This is
-// a check on the supplied name, not a check on the remote socket address.
+// The name policy also applies to the links supplied by Nexus. DownloadReply
+// separately verifies DNS candidates and the peer on the actual TLS socket.
 bool isHttpsServer(const QUrl& url)
 {
   if (!url.isValid() || url.scheme() != u"https" || url.port(443) != 443 ||
@@ -143,8 +141,6 @@ bool isHttpsServer(const QUrl& url)
   return host.contains(u'.') && !host.endsWith(u'.') && !literal.setAddress(host);
 }
 
-}  // namespace
-
 bool isWabbajackCdnHost(const QUrl& url)
 {
   return isHttpsServer(url) && (url.host() == u"authored-files.wabbajack.org" ||
@@ -155,6 +151,22 @@ bool isGallerySource(const QUrl& url)
 {
   return url.host() == u"raw.githubusercontent.com" ? isHttpsServer(url)
                                                    : isWabbajackCdnHost(url);
+}
+
+QNetworkReply* verifiedGet(QNetworkAccessManager& network, const QNetworkRequest& request)
+{
+  DownloadPool* pool = nullptr;
+  for (auto* child : network.children()) {
+    if ((pool = dynamic_cast<DownloadPool*>(child))) {
+      break;
+    }
+  }
+  if (!pool) {
+    pool = new DownloadPool(network);
+  }
+  auto* reply = new DownloadReply(network, request);
+  pool->enqueue(reply);
+  return reply;
 }
 
 QNetworkReply* guardGalleryRedirects(QNetworkReply* reply, const QUrl& origin)
@@ -247,6 +259,12 @@ QString networkErrorText(int httpStatus, QNetworkReply::NetworkError error,
 
 QString networkErrorText(const QNetworkReply* reply)
 {
+  if (reply->error() == QNetworkReply::ContentAccessDenied &&
+      !reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid()) {
+    return QCoreApplication::translate(
+        "Wabbajack::DownloadQueue",
+        "MO2 Revamped can't verify the server's public address. Download the file manually.");
+  }
   return networkErrorText(
       reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), reply->error(),
       reply->errorString());
@@ -277,9 +295,8 @@ bool isAllowedHeader(const QString& name)
          !lower.startsWith(u"proxy-");
 }
 
-// Reject visibly local targets even for links opened by hand. This is a
-// spelling check only. Qt resolves the name at connection time, so a separate
-// DNS lookup cannot establish that a list-supplied address is safe to fetch.
+// Reject visibly local targets even for links opened by hand. Automatic
+// downloads also check DNS and the connected peer in DownloadReply.
 bool isLocalAddressImpl(const QUrl& url);
 
 bool isLocalAddress(const QUrl& url)
@@ -1630,7 +1647,8 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
         return;
       }
       failDownload(i, networkErrorText(reply),
-                   code != 401 && code != 403 && code != 404 && code != 410);
+                   reply->error() != QNetworkReply::ContentAccessDenied &&
+                       code != 401 && code != 403 && code != 404 && code != 410);
       return;
     }
     // the last of the data is written as the file closes: a full drive shows
@@ -1719,7 +1737,8 @@ void DownloadQueue::downloadCdn(int i)
       return;  // cov-exclude: cancelJob() disconnects the reply from the queue before its job goes, so no signal comes for a job that is gone or replaced
     }
     if (reply->error() != QNetworkReply::NoError) {
-      failDownload(i, networkErrorText(reply));
+      failDownload(i, networkErrorText(reply),
+                   reply->error() != QNetworkReply::ContentAccessDenied);
       return;
     }
     const auto json     = gunzip(reply->readAll());
@@ -1931,6 +1950,10 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
     if (!good) {
       e.received -= j->partData.size();
       j->partData.clear();
+      if (reply->error() == QNetworkReply::ContentAccessDenied) {
+        failDownload(i, networkErrorText(reply), false);
+        return;
+      }
       j->partFailed = true;
       if (++j->partRetries > MaxPartRetries) {
         j->file.close();

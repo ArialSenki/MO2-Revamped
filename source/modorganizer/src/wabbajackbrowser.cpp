@@ -135,7 +135,7 @@ QNetworkReply* getGallery(QNetworkAccessManager& network, const QUrl& url)
   r.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
   r.setRawHeader("Accept-Encoding", "identity");
   r.setTransferTimeout(60000);
-  return guardGalleryRedirects(network.get(r), url);
+  return guardGalleryRedirects(verifiedGet(network, r), url);
 }
 
 bool isWebAddress(const QString& text)
@@ -940,6 +940,7 @@ void ListBrowser::startDownload(const Entry& e, const QString& target)
   QUrl definition = m_download->base;
   definition.setPath(definition.path() + QStringLiteral("/definition.json.gz"));
   QNetworkReply* reply = getGallery(m_network, definition);
+  limitReply(reply, 16 * 1024 * 1024);
   m_download->reply    = reply;
   connect(reply, &QNetworkReply::finished, this, [this, reply] {
     reply->deleteLater();
@@ -1065,6 +1066,7 @@ void ListBrowser::nextPart()
   url.setPath(url.path() + QStringLiteral("/parts/%1").arg(part.value("Index").toInt()));
   QNetworkReply* reply = getGallery(m_network, url);
   d.reply              = reply;
+  limitReply(reply, part.value("Size").toVariant().toLongLong());
   connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64) {
     if (m_download && m_download->total > 0) {
       m_progress->setValue(int((m_download->done + received) * 1000 / m_download->total));
@@ -1083,7 +1085,7 @@ void ListBrowser::nextPart()
     const qint64 size   = part.value("Size").toVariant().toLongLong();
     if (data.size() != size || !ok ||
         XxHash64::of(data.constData(), std::size_t(data.size())) != hash) {
-      if (++d.tries > PartTries) {
+      if (reply->error() == QNetworkReply::ContentAccessDenied || ++d.tries > PartTries) {
         finishDownload(false, reply->error() != QNetworkReply::NoError
                                   ? networkErrorText(reply)
                                   : tr("A part of the list's file kept arriving damaged."));

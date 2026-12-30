@@ -1168,6 +1168,19 @@ bool prepareLaunch(OrganizerCore& core, const QFileInfo& binary);
 
 namespace Wabbajack
 {
+// This host test exercises only delegation. The network policy has its
+// own offline tests, and the adapter must never contact a server.
+inline int verifiedRequests = 0;
+inline QNetworkReply* verifiedGet(QNetworkAccessManager& network,
+                                  const QNetworkRequest& request)
+{
+  ++verifiedRequests;
+  if (request.url().scheme() != QStringLiteral("data")) {
+    return nullptr;
+  }
+  return network.get(request);
+}
+
 void showListNotice(QWidget* parent, IWabbajackInstanceHost& host);
 bool confirmGameVersion(QWidget* parent, IWabbajackInstanceHost& host,
                         const QFileInfo& binary);
