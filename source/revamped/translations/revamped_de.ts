@@ -2298,8 +2298,40 @@ Installiere die Mod neu, um das zu ändern.</translation>
       <translation>MO2 hat eine frühere Spielstand-Isolations-Sitzung gefunden, die es nicht automatisch wiederherstellen konnte. Die Originalspielstände liegen im Wiederherstellungsordner von MO2 Revamped. Starte Elden Ring oder Steam erst, wenn die gespeicherten Ordner wiederhergestellt sind.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Lädt DLLs aktiver Mods über MO2. Manche Mods benötigen eine Erweiterungs-API, die dieses Plugin nicht bietet.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Lädt jede Mod-DLL erst, wenn du die Datei freigegeben hast. Deaktiviere diese Option, um alle Freigaben zu widerrufen. Manche Mods benötigen eine Erweiterungs-API, die dieses Plugin nicht bietet.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Mod-DLL freigeben?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Diese DLL führt Code auf deinem Computer aus. Gib sie nur frei, wenn du der Mod und ihrer Quelle vertraust. MO2 fragt erneut nach, wenn sich die Datei ändert.
+
+Mod: {0}
+Datei: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Freigaben für Mod-DLLs</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 hat deine Freigaben gespeichert. Das Spiel wurde noch nicht gestartet. Starte es erneut, um die freigegebenen DLLs zu laden.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 konnte diese DLL nicht überprüfen. Das Spiel wurde nicht gestartet.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -16486,6 +16518,14 @@ Verwende dies, wenn du Mod Organizer verschoben oder die zuvor registrierte Mod-
     <context>
     <name>InstallationManager</name>
     <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>Die Metadaten oder die Vorschau des Installers überschreiten die zulässige Größe.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Nicht genug freier Speicherplatz oder das Limit beim Entpacken wurde überschritten. Maximal 128 GiB können entpackt werden. 512 MiB müssen frei bleiben.</translation>
+    </message>
+    <message>
       <source>unknown</source>
       <translation>unbekannt</translation>
     </message>
@@ -17255,6 +17295,14 @@ Datei %3:	%4</translation>
   <context>
     <name>WinRARFallback</name>
     <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Nicht genug freier Speicherplatz oder das Limit beim Entpacken wurde überschritten. Maximal 128 GiB können entpackt werden. 512 MiB müssen frei bleiben.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 konnte nicht überwachen, wie viele Daten WinRAR geschrieben hat.</translation>
+    </message>
+    <message>
       <source>The folder to extract to could not be created.</source>
       <translation>Der Ordner zum Entpacken konnte nicht erstellt werden.</translation>
     </message>
@@ -17815,6 +17863,10 @@ Datei %3:	%4</translation>
   </context>
   <context>
     <name>FomodInstallerDialog</name>
+    <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Die Datei konnte innerhalb des Limits von %1 MiB nicht gelesen werden.</translation>
+    </message>
     <message>
       <source>FOMOD Installer</source>
       <translation>FOMOD-Installer</translation>
@@ -20643,6 +20695,14 @@ Installiere die .NET Desktop Runtime {1} für Windows x64 von {0} und starte BG3
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection's mod list is too large.</source>
+      <translation>Die Modliste der Sammlung ist zu groß.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Nicht genug freier Speicherplatz oder das Limit beim Entpacken wurde überschritten. Maximal 128 GiB können entpackt werden. 512 MiB müssen frei bleiben.</translation>
+    </message>
+    <message>
       <source>Continuing the collection &quot;%1&quot;: %2 of %3 mods are done. Its window shows the progress.</source>
       <translation>Die Sammlung „%1“ geht weiter: %2 von %3 Mods sind fertig. Ihr Fenster zeigt den Fortschritt.</translation>
     </message>
@@ -23211,6 +23271,14 @@ Wenn MO2 Revamped in einem geschützten Ordner wie Program Files installiert ist
 <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>Die Liste enthält zu viele Archive.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>Die Liste enthält zu viele Installationsanweisungen.</translation>
+    </message>
+    <message>
       <source>its modlist is too large</source>
       <translation>ihre Mod-Liste ist zu groß</translation>
     </message>
@@ -23249,6 +23317,10 @@ Wenn MO2 Revamped in einem geschützten Ordner wie Program Files installiert ist
 </context>
 <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>Die Liste enthält zu viele Archive.</translation>
+    </message>
     <message>
       <source>The download is larger than %1 and the list doesn't give its size.</source>
       <translation>Der Download ist größer als %1, und die Liste gibt seine Größe nicht an.</translation>

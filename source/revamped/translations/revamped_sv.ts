@@ -2553,6 +2553,14 @@ Nexus-kategorier kopplar en kategori till de kategorier som moddar har på Nexus
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>Samlingens moddlista är för stor.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Det finns för lite ledigt utrymme eller så har gränsen för uppackning överskridits. Du kan packa upp högst 128 GiB och 512 MiB måste vara lediga efteråt.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Väntar på Nexus-inloggningen. Om Mod Organizer inte är inloggad loggar du in under Inställningar &gt; Nexus.</translation>
     </message>
@@ -6000,8 +6008,40 @@ Installera moden igen för att ändra detta.</translation>
       <translation>MO2 hittade en tidigare sparisoleringssession som det inte kunde återställa automatiskt. De ursprungliga sparfilerna finns kvar i MO2 Revamped återställningsmapp. Starta inte Elden Ring eller Steam förrän de sparade mapparna har återställts.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Läs in aktiverade mod-DLL-filer via MO2. Vissa moddar kräver ett tilläggs-API som det här pluginet inte tillhandahåller.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Läs bara in DLL-filer från moddar när du har godkänt varje fil. Stäng av det här alternativet för att återkalla alla godkännanden. Vissa moddar kräver ett tilläggs-API som det här pluginet inte tillhandahåller.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Vill du godkänna moddens DLL-fil?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Den här DLL-filen kör kod på din dator. Godkänn den bara om du litar på modden och dess källa. MO2 frågar igen om filen ändras.
+
+Modd: {0}
+Fil: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Godkännanden för moddars DLL-filer</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 har sparat dina godkännanden. Spelet har inte startat än. Starta det igen för att läsa in de godkända DLL-filerna.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 kunde inte verifiera den här DLL-filen. Spelet startades inte.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -9834,6 +9874,10 @@ Vill du starta det ändå?</translation>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Det gick inte att läsa filen inom gränsen på %1 MiB.</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>Version %1</translation>
     </message>
@@ -11333,6 +11377,14 @@ För att öppna dem i ett annat program, slå på Använd en extern redigerare u
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>Installationsprogrammets metadata eller förhandsvisning överskrider den tillåtna storleken.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Det finns för lite ledigt utrymme eller så har gränsen för uppackning överskridits. Du kan packa upp högst 128 GiB och 512 MiB måste vara lediga efteråt.</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>okänd</translation>
@@ -27825,6 +27877,14 @@ Om MO2 Revamped är installerat i en skyddad mapp som Program Files, kör det so
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>Listan innehåller för många arkiv.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>Listan innehåller för många installationsanvisningar.</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>arkivbiblioteket kunde inte läsas in</translation>
     </message>
@@ -27863,6 +27923,10 @@ Om MO2 Revamped är installerat i en skyddad mapp som Program Files, kör det so
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>Listan innehåller för många arkiv.</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>Laddar ned %1%</translation>
@@ -29545,6 +29609,14 @@ Om MO2 Revamped är installerat i en skyddad mapp som Program Files, kör det so
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Det finns för lite ledigt utrymme eller så har gränsen för uppackning överskridits. Du kan packa upp högst 128 GiB och 512 MiB måste vara lediga efteråt.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 kunde inte övervaka hur mycket data WinRAR skrev.</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>Avbryt</translation>

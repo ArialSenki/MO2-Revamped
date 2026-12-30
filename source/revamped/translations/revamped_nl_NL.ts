@@ -2441,6 +2441,14 @@ Wijzigingen worden opgeslagen als je OK kiest.</translation>
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>De modlijst van de collectie is te groot.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Onvoldoende vrije ruimte of de limiet voor uitpakken is overschreden. Je kunt maximaal 128 GiB uitpakken en er moet 512 MiB vrij blijven.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Wachten op de Nexus-aanmelding. Als Mod Organizer niet is aangemeld, meld je dan aan via Instellingen &gt; Nexus.</translation>
     </message>
@@ -5556,8 +5564,40 @@ Installeer de mod opnieuw om dit te wijzigen.</translation>
       <translation>MO2 vond een eerdere save-isolatiesessie die het niet automatisch kon herstellen. De originele saves staan nog in de herstelmap van MO2 Revamped. Start Elden Ring of Steam niet voordat de opgeslagen mappen zijn hersteld.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>DLL&apos;s van ingeschakelde mods laden via MO2. Sommige mods vereisen een extensie-API die deze plugin niet biedt.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Laad elke mod-DLL pas nadat je het bestand hebt goedgekeurd. Schakel deze optie uit om alle goedkeuringen in te trekken. Sommige mods vereisen een extensie-API die deze plugin niet biedt.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Mod-DLL goedkeuren?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Deze DLL voert code uit op je computer. Keur het bestand alleen goed als je de mod en de bron ervan vertrouwt. MO2 vraagt opnieuw om toestemming als het bestand verandert.
+
+Mod: {0}
+Bestand: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Goedkeuringen voor mod-DLL’s</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 heeft je goedkeuringen opgeslagen. Het spel is nog niet gestart. Start het opnieuw om de goedgekeurde DLL’s te laden.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 kon deze DLL niet verifiëren. Het spel is niet gestart.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -9254,6 +9294,10 @@ Toch starten?</translation>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Het bestand kon niet binnen de limiet van %1 MiB worden gelezen.</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>Versie %1</translation>
     </message>
@@ -10713,6 +10757,14 @@ Om ze in een ander programma te openen, schakel je Een externe editor gebruiken 
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>De metagegevens of de voorbeeldweergave van het installatieprogramma overschrijden de toegestane grootte.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Onvoldoende vrije ruimte of de limiet voor uitpakken is overschreden. Je kunt maximaal 128 GiB uitpakken en er moet 512 MiB vrij blijven.</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>onbekend</translation>
@@ -25312,6 +25364,14 @@ Als MO2 Revamped in een beschermde map zoals Program Files is geïnstalleerd, vo
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>De lijst bevat te veel archieven.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>De lijst bevat te veel installatie-instructies.</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>de archiefbibliotheek kon niet worden geladen</translation>
     </message>
@@ -25350,6 +25410,10 @@ Als MO2 Revamped in een beschermde map zoals Program Files is geïnstalleerd, vo
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>De lijst bevat te veel archieven.</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>%1% downloaden</translation>
@@ -27032,6 +27096,14 @@ Als MO2 Revamped in een beschermde map zoals Program Files is geïnstalleerd, vo
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Onvoldoende vrije ruimte of de limiet voor uitpakken is overschreden. Je kunt maximaal 128 GiB uitpakken en er moet 512 MiB vrij blijven.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 kon niet bijhouden hoeveel gegevens WinRAR heeft geschreven.</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>Annuleren</translation>

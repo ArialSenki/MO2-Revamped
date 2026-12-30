@@ -2279,8 +2279,40 @@ Reinstall the mod to change this.</source>
       <translation>MO2 обнаружил предыдущий сеанс изоляции сохранений, который не удалось восстановить автоматически. Исходные сохранения остались в папке восстановления MO2 Revamped. Не запускайте Elden Ring и Steam, пока сохранённые папки не будут восстановлены.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Загружать DLL включённых модов через MO2. Некоторым модам нужен программный интерфейс расширений, которого этот плагин не предоставляет.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Загружать DLL модов только после того, как вы разрешите загрузку каждого файла. Отключите эту настройку, чтобы отозвать все разрешения. Некоторым модам нужен программный интерфейс расширений, которого этот плагин не предоставляет.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Разрешить загрузку DLL мода?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Эта DLL выполняет код на вашем компьютере. Разрешайте её загрузку, только если доверяете моду и его источнику. Если файл изменится, MO2 снова запросит разрешение.
+
+Мод: {0}
+Файл: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Разрешения на загрузку DLL модов</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 сохранил ваши разрешения. Игра ещё не запущена. Запустите её ещё раз, чтобы загрузить разрешённые DLL.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 не удалось проверить эту DLL. Игра не запущена.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -15957,6 +15989,14 @@ Use this if you moved Mod Organizer or if you uninstalled the Mod Organizer inst
   <context>
     <name>InstallationManager</name>
     <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>Метаданные или предпросмотр установщика превышают допустимый размер.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Недостаточно свободного места или превышен лимит распаковки. Можно распаковать до 128 GiB, при этом должно остаться 512 MiB свободного места.</translation>
+    </message>
+    <message>
       <source>unknown</source>
       <translation>неизвестно</translation>
     </message>
@@ -16916,6 +16956,14 @@ Check the game's options before you play.</source>
   <context>
     <name>WinRARFallback</name>
     <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Недостаточно свободного места или превышен лимит распаковки. Можно распаковать до 128 GiB, при этом должно остаться 512 MiB свободного места.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 не удалось отследить объём данных, записанных WinRAR.</translation>
+    </message>
+    <message>
       <source>The folder to extract to could not be created.</source>
       <translation>Не удалось создать папку для распаковки.</translation>
     </message>
@@ -17476,6 +17524,10 @@ Check the game's options before you play.</source>
   </context>
   <context>
     <name>FomodInstallerDialog</name>
+    <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Не удалось прочитать файл в пределах лимита в %1 MiB.</translation>
+    </message>
     <message>
       <source>Mod name</source>
       <translation>Название мода</translation>
@@ -20011,6 +20063,14 @@ Install the .NET Desktop Runtime {1} for Windows x64 from {0}, then run BG3 Mod 
   </context>
   <context>
     <name>CollectionSession</name>
+    <message>
+      <source>The collection's mod list is too large.</source>
+      <translation>Список модов коллекции слишком велик.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Недостаточно свободного места или превышен лимит распаковки. Можно распаковать до 128 GiB, при этом должно остаться 512 MiB свободного места.</translation>
+    </message>
     <message>
       <source>Continuing the collection "%1": %2 of %3 mods are done. Its window shows the progress.</source>
       <translation>Продолжение коллекции «%1»: готово модов: %2 из %3. Ход выполнения показан в её окне.</translation>
@@ -22619,6 +22679,14 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>В списке слишком много архивов.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>В списке слишком много инструкций по установке.</translation>
+    </message>
+    <message>
       <source>its modlist is too large</source>
       <translation>его список модов слишком велик</translation>
     </message>
@@ -22657,6 +22725,10 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>В списке слишком много архивов.</translation>
+    </message>
     <message>
       <source>The download is larger than %1 and the list doesn't give its size.</source>
       <translation>Загрузка больше %1, а список не указывает её размер.</translation>

@@ -2346,6 +2346,14 @@ Nexus 类别将一个类别与模组在 Nexus Mods 上所属的类别关联，�
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>合集的模组列表过大。</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>可用空间不足或已超出解压上限。最多可解压 128 GiB，解压后需保留 512 MiB 可用空间。</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>正在等待 Nexus 登录。如果 Mod Organizer 尚未登录，请在“设置 &gt; Nexus”下登录。</translation>
     </message>
@@ -5176,8 +5184,40 @@ Reinstall the mod to change this.</source>
       <translation>MO2 发现之前的存档隔离会话，无法自动还原。原始存档仍保留在 MO2 Revamped 的恢复文件夹中。在保存的文件夹还原之前，请勿启动 Elden Ring 或 Steam。</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>通过 MO2 加载已启用模组的 DLL。部分模组需要此插件未提供的扩展 API。</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>只有您逐一授权后，才会加载相应的模组 DLL。关闭此选项可撤销所有授权。部分模组需要此插件未提供的扩展 API。</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>允许加载此模组的 DLL 吗？</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>此 DLL 会在您的计算机上运行代码。请仅在您信任该模组及其来源时允许加载。如果文件发生变化，MO2 会再次询问您。
+
+模组：{0}
+文件：{1}
+SHA-256：{2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>模组 DLL 加载授权</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 已保存您的授权。游戏尚未启动。请再次启动游戏以加载已获授权的 DLL。</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 无法验证此 DLL。游戏未启动。
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -8858,6 +8898,10 @@ Start it anyway?</source>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>无法在 %1 MiB 的限制内读取文件。</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>版本 %1</translation>
     </message>
@@ -10225,6 +10269,14 @@ To open them in another program, turn on Use an external editor in Settings &gt;
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>安装程序的元数据或预览超出了允许的大小。</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>可用空间不足或已超出解压上限。最多可解压 128 GiB，解压后需保留 512 MiB 可用空间。</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>未知</translation>
@@ -23671,6 +23723,14 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>列表中的压缩包过多。</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>列表中的安装指令过多。</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>无法加载压缩包库</translation>
     </message>
@@ -23709,6 +23769,10 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>列表中的压缩包过多。</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>正在下载 %1%</translation>
@@ -25350,6 +25414,14 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>可用空间不足或已超出解压上限。最多可解压 128 GiB，解压后需保留 512 MiB 可用空间。</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 无法监控 WinRAR 写入的数据量。</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>取消</translation>

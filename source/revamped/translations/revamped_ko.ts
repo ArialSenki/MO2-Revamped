@@ -2418,6 +2418,14 @@ Nexus 카테고리는 카테고리를 Nexus Mods에서 모드가 가진 카테�
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>컬렉션의 모드 목록이 너무 큽니다.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>여유 공간이 부족하거나 압축 해제 한도를 초과했습니다. 최대 128 GiB까지 압축을 해제할 수 있으며, 해제 후에는 512 MiB의 여유 공간이 남아야 합니다.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Nexus 로그인을 기다리는 중입니다. Mod Organizer에 로그인되어 있지 않다면 설정 &gt; Nexus에서 로그인하세요.</translation>
     </message>
@@ -5414,8 +5422,40 @@ Reinstall the mod to change this.</source>
       <translation>MO2가 자동으로 복원할 수 없는 이전 세이브 격리 세션을 발견했습니다. 원본 세이브는 MO2 Revamped 복구 폴더에 남아 있습니다. 저장된 폴더가 복원되기 전에는 Elden Ring이나 Steam을 실행하지 마세요.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>활성화된 모드의 DLL을 MO2를 통해 로드합니다. 일부 모드는 이 플러그인이 제공하지 않는 확장 API가 필요합니다.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>모드 DLL은 각 파일을 승인한 후에만 로드합니다. 모든 승인을 취소하려면 이 옵션을 끄세요. 일부 모드는 이 플러그인이 제공하지 않는 확장 API가 필요합니다.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>모드 DLL을 승인하시겠습니까?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>이 DLL은 컴퓨터에서 코드를 실행합니다. 모드와 그 출처를 모두 신뢰할 수 있을 때만 승인하세요. 파일이 변경되면 MO2가 다시 승인을 요청합니다.
+
+모드: {0}
+파일: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>모드 DLL 승인</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2가 승인 내역을 저장했습니다. 게임은 아직 시작되지 않았습니다. 승인한 DLL을 로드하려면 게임을 다시 시작하세요.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2가 이 DLL을 검증할 수 없어 게임을 시작하지 않았습니다.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -9100,6 +9140,10 @@ Start it anyway?</source>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>%1 MiB 한도 내에서 파일을 읽을 수 없었습니다.</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>버전 %1</translation>
     </message>
@@ -10539,6 +10583,14 @@ To open them in another program, turn on Use an external editor in Settings &gt;
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>설치 프로그램의 메타데이터 또는 미리 보기가 허용 크기를 초과합니다.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>여유 공간이 부족하거나 압축 해제 한도를 초과했습니다. 최대 128 GiB까지 압축을 해제할 수 있으며, 해제 후에는 512 MiB의 여유 공간이 남아야 합니다.</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>알 수 없음</translation>
@@ -25474,6 +25526,14 @@ MO2 Revamped가 Program Files 같은 보호된 폴더에 설치되어 있다면 
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>목록에 압축 파일이 너무 많습니다.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>목록에 설치 지시 사항이 너무 많습니다.</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>압축 파일 라이브러리를 불러올 수 없습니다</translation>
     </message>
@@ -25512,6 +25572,10 @@ MO2 Revamped가 Program Files 같은 보호된 폴더에 설치되어 있다면 
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>목록에 압축 파일이 너무 많습니다.</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>%1% 다운로드 중</translation>
@@ -27153,6 +27217,14 @@ MO2 Revamped가 Program Files 같은 보호된 폴더에 설치되어 있다면 
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>여유 공간이 부족하거나 압축 해제 한도를 초과했습니다. 최대 128 GiB까지 압축을 해제할 수 있으며, 해제 후에는 512 MiB의 여유 공간이 남아야 합니다.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2에서 WinRAR이 기록한 데이터 양을 모니터링할 수 없었습니다.</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>취소</translation>

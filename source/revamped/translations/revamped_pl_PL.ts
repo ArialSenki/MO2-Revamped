@@ -2448,6 +2448,14 @@ Zmiany są zapisywane po wybraniu OK.</translation>
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>Lista modów w kolekcji jest zbyt duża.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Za mało wolnego miejsca lub przekroczono limit rozpakowywania. Można rozpakować do 128 GiB, pozostawiając 512 MiB wolnego miejsca.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Oczekiwanie na zalogowanie do Nexus. Jeśli Mod Organizer nie jest zalogowany, zaloguj się w Ustawienia &gt; Nexus.</translation>
     </message>
@@ -5392,8 +5400,40 @@ Zainstaluj mod ponownie, aby to zmienić.</translation>
       <translation>MO2 znalazł poprzednią sesję izolacji zapisów, której nie mógł automatycznie przywrócić. Oryginalne zapisy pozostają w folderze odzyskiwania MO2 Revamped. Nie uruchamiaj Elden Ring ani Steam, dopóki zapisane foldery nie zostaną przywrócone.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Wczytuj DLL włączonych modów przez MO2. Niektóre mody wymagają API rozszerzeń, którego ta wtyczka nie udostępnia.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Wczytuj biblioteki DLL modów dopiero po zatwierdzeniu każdego pliku. Wyłącz tę opcję, aby cofnąć wszystkie zgody. Niektóre mody wymagają API rozszerzeń, którego ta wtyczka nie udostępnia.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Zatwierdzić bibliotekę DLL moda?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Ta biblioteka DLL wykonuje kod na Twoim komputerze. Zatwierdź ją tylko wtedy, gdy ufasz modowi i jego źródłu. Jeśli plik się zmieni, MO2 zapyta ponownie.
+
+Mod: {0}
+Plik: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Zgody na wczytanie bibliotek DLL modów</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 zapisał twoje zgody. Gra jeszcze się nie uruchomiła. Uruchom ją ponownie, aby wczytać zatwierdzone biblioteki DLL.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 nie mógł zweryfikować tej biblioteki DLL. Gra się nie uruchomiła.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -9071,6 +9111,10 @@ Uruchomić mimo to?</translation>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Nie udało się odczytać pliku w ramach limitu %1 MiB.</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>Wersja %1</translation>
     </message>
@@ -10467,6 +10511,14 @@ Aby otworzyć je w innym programie, włącz Użyj zewnętrznego edytora w Ustawi
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>Metadane lub podgląd instalatora przekraczają dozwolony rozmiar.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Za mało wolnego miejsca lub przekroczono limit rozpakowywania. Można rozpakować do 128 GiB, pozostawiając 512 MiB wolnego miejsca.</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>nieznana</translation>
@@ -24917,6 +24969,14 @@ Jeśli MO2 Revamped jest zainstalowany w chronionym folderze, takim jak Program 
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>Lista zawiera zbyt wiele archiwów.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>Lista zawiera zbyt wiele instrukcji instalacji.</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>nie można było wczytać biblioteki archiwów</translation>
     </message>
@@ -24955,6 +25015,10 @@ Jeśli MO2 Revamped jest zainstalowany w chronionym folderze, takim jak Program 
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>Lista zawiera zbyt wiele archiwów.</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>Pobieranie %1%</translation>
@@ -26678,6 +26742,14 @@ Jeśli MO2 Revamped jest zainstalowany w chronionym folderze, takim jak Program 
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Za mało wolnego miejsca lub przekroczono limit rozpakowywania. Można rozpakować do 128 GiB, pozostawiając 512 MiB wolnego miejsca.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 nie mógł monitorować ilości danych zapisanych przez program WinRAR.</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>Anuluj</translation>

@@ -2420,6 +2420,14 @@ Changes are saved when you choose OK.</source>
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>Список модифікацій колекції завеликий.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Недостатньо вільного місця або перевищено обмеження на розпакування. Можна розпакувати до 128 GiB, залишивши 512 MiB вільного місця.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Очікування входу в Nexus. Якщо Mod Organizer не ввійшов, увійдіть через Налаштування &gt; Nexus.</translation>
     </message>
@@ -5424,8 +5432,40 @@ Reinstall the mod to change this.</source>
       <translation>MO2 знайшов попередній сеанс ізоляції збережень, який не зміг відновити автоматично. Оригінальні збереження залишаються в теці відновлення MO2 Revamped. Не запускайте Elden Ring чи Steam, доки збережені теки не буде відновлено.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Завантажувати DLL увімкнених модифікацій через MO2. Деяким модифікаціям потрібен API розширення, якого цей плаґін не надає.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Завантажувати DLL модифікацій лише після того, як ви дозволите завантаження кожного файлу. Вимкніть цей параметр, щоб відкликати всі дозволи. Деяким модифікаціям потрібен API розширення, якого цей плаґін не надає.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Дозволити завантаження DLL модифікації?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Ця DLL виконує код на вашому комп’ютері. Дозволяйте її завантаження, лише якщо довіряєте модифікації та її джерелу. Якщо файл зміниться, MO2 знову запитає дозволу.
+
+Модифікація: {0}
+Файл: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Дозволи на завантаження DLL модифікацій</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 зберіг ваші дозволи. Гру ще не запущено. Запустіть її ще раз, щоб завантажити дозволені DLL.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 не вдалося перевірити цю DLL. Гру не запущено.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -9091,6 +9131,10 @@ Start it anyway?</source>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Не вдалося прочитати файл, не перевищивши ліміт у %1 MiB.</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>Версія %1</translation>
     </message>
@@ -10539,6 +10583,14 @@ To open them in another program, turn on Use an external editor in Settings &gt;
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>Метадані або попередній перегляд інсталятора перевищують дозволений розмір.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Недостатньо вільного місця або перевищено обмеження на розпакування. Можна розпакувати до 128 GiB, залишивши 512 MiB вільного місця.</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>невідома</translation>
@@ -24759,6 +24811,14 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>У списку забагато архівів.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>У списку забагато інструкцій зі встановлення.</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>не вдалося завантажити бібліотеку архівів</translation>
     </message>
@@ -24797,6 +24857,10 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>У списку забагато архівів.</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>Завантаження %1%</translation>
@@ -26520,6 +26584,14 @@ If MO2 Revamped is installed in a protected folder such as Program Files, run it
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Недостатньо вільного місця або перевищено обмеження на розпакування. Можна розпакувати до 128 GiB, залишивши 512 MiB вільного місця.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 не вдалося відстежити обсяг даних, записаних програмою WinRAR.</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>Скасувати</translation>

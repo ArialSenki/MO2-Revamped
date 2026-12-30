@@ -2362,6 +2362,14 @@ Değişiklikler Tamam&apos;ı seçtiğinizde kaydedilir.</translation>
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>Koleksiyonun mod listesi çok büyük.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Yeterli boş alan yok veya arşiv çıkarma sınırı aşıldı. En fazla 128 GiB veri çıkarılabilir ve diskte 512 MiB boş alan kalmalıdır.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Nexus oturum açması bekleniyor. Mod Organizer oturum açmamışsa Ayarlar &gt; Nexus bölümünden oturum açın.</translation>
     </message>
@@ -5222,8 +5230,40 @@ Bunu değiştirmek için modu yeniden yükleyin.</translation>
       <translation>MO2, otomatik olarak geri yükleyemediği önceki bir kayıt yalıtımı oturumu buldu. Özgün kayıtlar MO2 Revamped kurtarma klasöründe duruyor. Kaydedilen klasörler geri yüklenene kadar Elden Ring&apos;i veya Steam&apos;i başlatmayın.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Etkin mod DLL&apos;lerini MO2 üzerinden yükle. Bazı modlar bu eklentinin sağlamadığı bir uzantı API&apos;si gerektirir.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Mod DLL’lerini yalnızca her dosyayı onayladıktan sonra yükleyin. Tüm onayları geri çekmek için bu seçeneği kapatın. Bazı modlar bu eklentinin sağlamadığı bir uzantı API’si gerektirir.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Modun DLL dosyası onaylansın mı?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Bu DLL bilgisayarınızda kod çalıştırır. Yalnızca moda ve kaynağına güveniyorsanız onaylayın. Dosya değişirse MO2 yeniden onay isteyecektir.
+
+Mod: {0}
+Dosya: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Mod DLL’leri için onaylar</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 onaylarınızı kaydetti. Oyun henüz başlamadı. Onaylanan DLL’leri yüklemek için oyunu tekrar başlatın.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 bu DLL’yi doğrulayamadı. Oyun başlatılmadı.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -8880,6 +8920,10 @@ Yine de başlatılsın mı?</translation>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Dosya %1 MiB sınırı içinde okunamadı.</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>Sürüm %1</translation>
     </message>
@@ -10271,6 +10315,14 @@ Onları başka bir programda açmak için Ayarlar &gt; Eklentiler &gt; INI Düze
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>Yükleyicinin meta verileri veya önizlemesi izin verilen boyutu aşıyor.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Yeterli boş alan yok veya arşiv çıkarma sınırı aşıldı. En fazla 128 GiB veri çıkarılabilir ve diskte 512 MiB boş alan kalmalıdır.</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>bilinmiyor</translation>
@@ -23861,6 +23913,14 @@ MO2 Revamped Program Files gibi korumalı bir klasöre kuruluysa temaları oraya
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>Listede çok fazla arşiv var.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>Listede çok fazla kurulum talimatı var.</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>arşiv kitaplığı yüklenemedi</translation>
     </message>
@@ -23899,6 +23959,10 @@ MO2 Revamped Program Files gibi korumalı bir klasöre kuruluysa temaları oraya
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>Listede çok fazla arşiv var.</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>%1% indiriliyor</translation>
@@ -25540,6 +25604,14 @@ MO2 Revamped Program Files gibi korumalı bir klasöre kuruluysa temaları oraya
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Yeterli boş alan yok veya arşiv çıkarma sınırı aşıldı. En fazla 128 GiB veri çıkarılabilir ve diskte 512 MiB boş alan kalmalıdır.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2, WinRAR’ın yazdığı veri miktarını izleyemedi.</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>İptal Et</translation>

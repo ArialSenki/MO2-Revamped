@@ -2576,6 +2576,14 @@ Změny se uloží po volbě OK.</translation>
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>Seznam modů v kolekci je příliš velký.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Nedostatek volného místa nebo překročený limit pro rozbalení. Lze rozbalit nejvýše 128 GiB a musí zbýt 512 MiB volného místa.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Čeká se na přihlášení k Nexusu. Pokud Mod Organizer není přihlášen, přihlaste se v Nastavení &gt; Nexus.</translation>
     </message>
@@ -6058,8 +6066,40 @@ Chcete-li to změnit, přeinstalujte mod.</translation>
       <translation>MO2 našel předchozí relaci izolace uložení, kterou nemohl obnovit automaticky. Původní uložení zůstávají ve složce obnovy MO2 Revamped. Nespouštějte Elden Ring ani Steam, dokud nebudou uložené složky obnoveny.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Načítá DLL zapnutých modů přes MO2. Některé mody vyžadují rozšiřující API, které tento plugin neposkytuje.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Každou knihovnu DLL z modu načte až po schválení příslušného souboru. Vypnutím této možnosti zrušíte všechna schválení. Některé mody vyžadují rozšiřující API, které tento plugin neposkytuje.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Schválit knihovnu DLL modu?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Tato knihovna DLL spouští kód na vašem počítači. Schvalte ji, pouze pokud důvěřujete modu i jeho zdroji. Pokud se soubor změní, MO2 se vás zeptá znovu.
+
+Mod: {0}
+Soubor: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Schvalování knihoven DLL modů</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 uložilo vaše schválení. Hra se zatím nespustila. Spusťte ji znovu, aby se načetly schválené knihovny DLL.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 nemohlo ověřit tuto knihovnu DLL. Hra se nespustila.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -9893,6 +9933,10 @@ Přesto jej spustit?</translation>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Soubor se nepodařilo přečíst v rámci limitu %1 MiB.</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>Verze %1</translation>
     </message>
@@ -11465,6 +11509,14 @@ Chcete-li je otevřít v jiném programu, zapněte Použít externí editor v Na
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>Metadata nebo náhled instalačního programu překračují povolenou velikost.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Nedostatek volného místa nebo překročený limit pro rozbalení. Lze rozbalit nejvýše 128 GiB a musí zbýt 512 MiB volného místa.</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>neznámá</translation>
@@ -28010,6 +28062,14 @@ Pokud je MO2 Revamped nainstalován v chráněné složce, například Program F
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>Seznam obsahuje příliš mnoho archivů.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>Seznam obsahuje příliš mnoho instalačních pokynů.</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>knihovnu pro archivy se nepodařilo načíst</translation>
     </message>
@@ -28048,6 +28108,10 @@ Pokud je MO2 Revamped nainstalován v chráněné složce, například Program F
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>Seznam obsahuje příliš mnoho archivů.</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>Stahování %1 %</translation>
@@ -29771,6 +29835,14 @@ Pokud je MO2 Revamped nainstalován v chráněné složce, například Program F
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Nedostatek volného místa nebo překročený limit pro rozbalení. Lze rozbalit nejvýše 128 GiB a musí zbýt 512 MiB volného místa.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 nemohlo sledovat množství dat zapsaných programem WinRAR.</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>Zrušit</translation>

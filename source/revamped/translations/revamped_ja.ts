@@ -2406,6 +2406,14 @@ Nexus カテゴリーは、カテゴリーを Nexus Mods 上の Mod のカテゴ
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>コレクションの Mod リストが大きすぎます。</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>空き容量が不足しているか、展開の上限を超えています。展開できるのは最大 128 GiB で、展開後に 512 MiB の空き容量が必要です。</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Nexus のサインインを待っています。Mod Organizer がサインインしていない場合は、設定 &gt; Nexus でサインインしてください。</translation>
     </message>
@@ -5392,8 +5400,40 @@ Reinstall the mod to change this.</source>
       <translation>MO2 は、自動で復元できなかった以前のセーブ分離セッションを見つけました。元のセーブは、MO2 Revamped の復旧フォルダに残っています。保存されたフォルダが復元されるまで、Elden Ring や Steam を起動しないでください。</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>有効な Mod の DLL を、MO2 経由で読み込みます。Mod によっては、このプラグインが提供しない拡張 API を必要とします。</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Mod の DLL はファイルごとに承認した場合にのみ読み込みます。この設定をオフにすると、すべての承認が取り消されます。Mod によっては、このプラグインが提供しない拡張 API を必要とします。</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Mod の DLL を承認しますか？</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>この DLL はお使いのコンピューターでコードを実行します。Mod とその入手先の両方を信頼できる場合にのみ承認してください。ファイルが変更されると、MO2 は再度承認を求めます。
+
+Mod：{0}
+ファイル：{1}
+SHA-256：{2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Mod の DLL の承認</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 が承認内容を保存しました。ゲームはまだ起動していません。承認した DLL を読み込むには、もう一度ゲームを起動してください。</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 はこの DLL を検証できませんでした。ゲームは起動していません。
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -9074,6 +9114,10 @@ Start it anyway?</source>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>%1 MiB の上限内でファイルを読み込めませんでした。</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>バージョン %1</translation>
     </message>
@@ -10496,6 +10540,14 @@ To open them in another program, turn on Use an external editor in Settings &gt;
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>インストーラーのメタデータまたはプレビューが許容サイズを超えています。</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>空き容量が不足しているか、展開の上限を超えています。展開できるのは最大 128 GiB で、展開後に 512 MiB の空き容量が必要です。</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>不明</translation>
@@ -25008,6 +25060,14 @@ MO2 Revamped が Program Files などの保護されたフォルダにインス�
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>リストに含まれるアーカイブが多すぎます。</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>リストに含まれるインストール指示が多すぎます。</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>アーカイブライブラリを読み込めませんでした</translation>
     </message>
@@ -25046,6 +25106,10 @@ MO2 Revamped が Program Files などの保護されたフォルダにインス�
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>リストに含まれるアーカイブが多すぎます。</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>%1% をダウンロード中</translation>
@@ -26687,6 +26751,14 @@ MO2 Revamped が Program Files などの保護されたフォルダにインス�
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>空き容量が不足しているか、展開の上限を超えています。展開できるのは最大 128 GiB で、展開後に 512 MiB の空き容量が必要です。</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 は WinRAR が書き込んだデータ量を監視できませんでした。</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>キャンセル</translation>

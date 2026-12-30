@@ -2294,8 +2294,40 @@ Reinstala el mod para cambiarlo.</translation>
       <translation>MO2 encontró una sesión anterior de aislamiento de partidas que no pudo restaurar automáticamente. Las partidas originales siguen en la carpeta de recuperación de MO2 Revamped. No inicies Elden Ring ni Steam hasta restaurar las carpetas guardadas.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Carga las DLL de los mods activos mediante MO2. Algunos mods requieren una API de extensión que este plugin no proporciona.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Carga cada DLL de los mods solo con tu autorización. Desactiva esta opción para revocar todas las autorizaciones. Algunos mods requieren una API de extensión que este plugin no proporciona.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>¿Autorizas la carga de esta DLL del mod?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Esta DLL ejecuta código en tu equipo. Autorízala solo si confías en el mod y en su procedencia. MO2 volverá a preguntarte si el archivo cambia.
+
+Mod: {0}
+Archivo: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Autorización de DLL de mods</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>MO2 ha guardado tus autorizaciones. El juego aún no se ha iniciado. Vuelve a iniciarlo para cargar las DLL autorizadas.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>MO2 no ha podido verificar esta DLL. El juego no se ha iniciado.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -16155,6 +16187,14 @@ Esto no cambia de inmediato cómo se gestionan los enlaces.
     <context>
     <name>InstallationManager</name>
     <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>Los metadatos o la vista previa del instalador superan el tamaño permitido.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Falta espacio libre o se ha superado el límite de extracción. El máximo es de 128 GiB y deben quedar 512 MiB libres.</translation>
+    </message>
+    <message>
       <source>unknown</source>
       <translation>desconocida</translation>
     </message>
@@ -17329,6 +17369,14 @@ Revisa las opciones del juego antes de jugar.</translation>
   <context>
     <name>WinRARFallback</name>
     <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Falta espacio libre o se ha superado el límite de extracción. El máximo es de 128 GiB y deben quedar 512 MiB libres.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>MO2 no ha podido comprobar cuántos datos ha escrito WinRAR.</translation>
+    </message>
+    <message>
       <source>The folder to extract to could not be created.</source>
       <translation>No se pudo crear la carpeta donde extraer.</translation>
     </message>
@@ -17889,6 +17937,10 @@ Revisa las opciones del juego antes de jugar.</translation>
   </context>
   <context>
     <name>FomodInstallerDialog</name>
+    <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>No se ha podido leer el archivo dentro del límite de %1 MiB.</translation>
+    </message>
     <message>
       <source>FOMOD Installer</source>
       <translation>Instalador FOMOD</translation>
@@ -20446,6 +20498,14 @@ Instala .NET Desktop Runtime {1} para Windows x64 desde {0} y vuelve a abrir BG3
   </context>
   <context>
     <name>CollectionSession</name>
+    <message>
+      <source>The collection's mod list is too large.</source>
+      <translation>La lista de mods de la colección es demasiado grande.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Falta espacio libre o se ha superado el límite de extracción. El máximo es de 128 GiB y deben quedar 512 MiB libres.</translation>
+    </message>
     <message>
       <source>Continuing the collection &quot;%1&quot;: %2 of %3 mods are done. Its window shows the progress.</source>
       <translation>Continuando la colección «%1»: %2 de %3 mods hechos. Su ventana muestra el progreso.</translation>
@@ -23015,6 +23075,14 @@ Si MO2 Revamped está instalado en una carpeta protegida como Program Files, áb
 <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>La lista contiene demasiados archivos comprimidos.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>La lista contiene demasiadas instrucciones de instalación.</translation>
+    </message>
+    <message>
       <source>its modlist is too large</source>
       <translation>su modlist es demasiado grande</translation>
     </message>
@@ -23053,6 +23121,10 @@ Si MO2 Revamped está instalado en una carpeta protegida como Program Files, áb
 </context>
 <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>La lista contiene demasiados archivos comprimidos.</translation>
+    </message>
     <message>
       <source>The download is larger than %1 and the list doesn't give its size.</source>
       <translation>La descarga supera %1 y la lista no indica su tamaño.</translation>

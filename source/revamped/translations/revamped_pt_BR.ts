@@ -2234,8 +2234,40 @@ Reinstale o mod para alterar isso.</translation>
       <translation>O MO2 encontrou uma sessão anterior de isolamento de saves que não conseguiu restaurar automaticamente. Os saves originais continuam na pasta de recuperação do MO2 Revamped. Não inicie o Elden Ring nem a Steam até restaurar as pastas salvas.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Carrega as DLLs dos mods ativos pelo MO2. Alguns mods exigem uma API de extensão que este plugin não fornece.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>Carrega as DLLs dos mods só depois que você aprovar cada arquivo. Desative esta opção para revogar todas as aprovações. Alguns mods exigem uma API de extensão que este plugin não fornece.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Aprovar a DLL do mod?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Esta DLL executa código no seu computador. Aprove a DLL somente se você confiar no mod e na sua origem. O MO2 pedirá sua aprovação novamente se o arquivo mudar.
+
+Mod: {0}
+Arquivo: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>Aprovações de DLLs de mods</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>O MO2 salvou suas aprovações. O jogo ainda não foi iniciado. Inicie o jogo novamente para carregar as DLLs aprovadas.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>O MO2 não conseguiu verificar esta DLL. O jogo não foi iniciado.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -16078,6 +16110,14 @@ Use esta opção se você moveu o Mod Organizer ou desinstalou a instalação do
     <context>
     <name>InstallationManager</name>
     <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>Os metadados ou a prévia do instalador excedem o tamanho permitido.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Falta espaço livre ou o limite de extração foi excedido. É possível extrair até 128 GiB, desde que restem 512 MiB livres.</translation>
+    </message>
+    <message>
       <source>unknown</source>
       <translation>desconhecida</translation>
     </message>
@@ -16791,6 +16831,14 @@ Arquivo %3:	%4</translation>
   <context>
     <name>WinRARFallback</name>
     <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Falta espaço livre ou o limite de extração foi excedido. É possível extrair até 128 GiB, desde que restem 512 MiB livres.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>O MO2 não conseguiu monitorar a quantidade de dados gravados pelo WinRAR.</translation>
+    </message>
+    <message>
       <source>The folder to extract to could not be created.</source>
       <translation>Não foi possível criar a pasta onde extrair.</translation>
     </message>
@@ -17351,6 +17399,10 @@ Arquivo %3:	%4</translation>
   </context>
   <context>
     <name>FomodInstallerDialog</name>
+    <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Não foi possível ler o arquivo dentro do limite de %1 MiB.</translation>
+    </message>
     <message>
       <source>FOMOD Installer</source>
       <translation>Instalador FOMOD</translation>
@@ -20191,6 +20243,14 @@ Instale o .NET Desktop Runtime {1} para Windows x64 em {0} e depois abra o BG3 M
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection's mod list is too large.</source>
+      <translation>A lista de mods da coleção é grande demais.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Falta espaço livre ou o limite de extração foi excedido. É possível extrair até 128 GiB, desde que restem 512 MiB livres.</translation>
+    </message>
+    <message>
       <source>Continuing the collection &quot;%1&quot;: %2 of %3 mods are done. Its window shows the progress.</source>
       <translation>Continuando a coleção “%1”: %2 de %3 mods prontos. A janela dela mostra o progresso.</translation>
     </message>
@@ -22759,6 +22819,14 @@ Se o MO2 Revamped estiver instalado em uma pasta protegida como Program Files, a
 <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>O número de arquivos compactados na lista é excessivo.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>O número de instruções de instalação na lista é excessivo.</translation>
+    </message>
+    <message>
       <source>its modlist is too large</source>
       <translation>a modlist dela é grande demais</translation>
     </message>
@@ -22797,6 +22865,10 @@ Se o MO2 Revamped estiver instalado em uma pasta protegida como Program Files, a
 </context>
 <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>O número de arquivos compactados na lista é excessivo.</translation>
+    </message>
     <message>
       <source>The download is larger than %1 and the list doesn't give its size.</source>
       <translation>O download passa de %1 e a lista não informa o tamanho dele.</translation>

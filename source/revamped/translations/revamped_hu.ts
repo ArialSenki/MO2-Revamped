@@ -2546,6 +2546,14 @@ A módosítások az OK gombbal mentődnek.</translation>
   <context>
     <name>CollectionSession</name>
     <message>
+      <source>The collection&apos;s mod list is too large.</source>
+      <translation>A gyűjtemény modlistája túl nagy.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Nincs elég szabad hely, vagy a kicsomagolt adatok mérete meghaladja a korlátot. Legfeljebb 128 GiB csomagolható ki, és 512 MiB szabad helynek kell maradnia.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn&apos;t signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Várakozás a Nexus-bejelentkezésre. Ha a Mod Organizer nincs bejelentkezve, jelentkezzen be a Beállítások &gt; Nexus alatt.</translation>
     </message>
@@ -6006,8 +6014,40 @@ A módosításhoz telepítse újra a modot.</translation>
       <translation>Az MO2 egy korábbi mentéselkülönítési munkamenetet talált, amelyet nem tudott automatikusan visszaállítani. Az eredeti mentések az MO2 Revamped helyreállítási mappájában maradtak. Ne indítsa az Elden Ringet vagy a Steamet, amíg a mentett mappák vissza nem lettek állítva.</translation>
     </message>
     <message>
-      <source>Load enabled mod DLLs through MO2. Some mods require an extension API that this plugin does not provide.</source>
-      <translation>Az engedélyezett mod DLL-jeit az MO2-n keresztül tölti be. Egyes modokhoz olyan bővítő API kell, amelyet ez a plugin nem nyújt.</translation>
+      <source>Load mod DLLs only after you approve each file. Turn this off to revoke all approvals. Some mods need an extension API that this plugin does not provide.</source>
+      <translation>A modok DLL-fájljait csak az egyes fájlok jóváhagyása után tölti be. Az összes jóváhagyás visszavonásához kapcsold ki ezt a beállítást. Egyes modokhoz olyan bővítő API kell, amelyet ez a plugin nem nyújt.</translation>
+    </message>
+    <message>
+      <source>Approve mod DLL?</source>
+      <translation>Jóváhagyod a mod DLL-fájlját?</translation>
+    </message>
+    <message>
+      <source>This DLL runs code on your computer. Approve it only if you trust the mod and its source. MO2 will ask again if the file changes.
+
+Mod: {0}
+File: {1}
+SHA-256: {2}</source>
+      <translation>Ez a DLL-fájl kódot futtat a számítógépeden. Csak akkor hagyd jóvá, ha megbízol a modban és a forrásában is. Ha a fájl megváltozik, az MO2 ismét jóváhagyást kér.
+
+Mod: {0}
+Fájl: {1}
+SHA-256: {2}</translation>
+    </message>
+    <message>
+      <source>Mod DLL approvals</source>
+      <translation>A modok DLL-fájljainak jóváhagyása</translation>
+    </message>
+    <message>
+      <source>MO2 saved your approvals. The game has not started yet. Start it again to load the approved DLLs.</source>
+      <translation>Az MO2 mentette a jóváhagyásaidat. A játék még nem indult el. A jóváhagyott DLL-fájlok betöltéséhez indítsd el újra a játékot.</translation>
+    </message>
+    <message>
+      <source>MO2 could not verify this DLL. The game was not started.
+
+{0}</source>
+      <translation>Az MO2 nem tudta ellenőrizni ezt a DLL-fájlt. A játék nem indult el.
+
+{0}</translation>
     </message>
     <message>
       <source>Revamped native profile could not be prepared</source>
@@ -9839,6 +9879,10 @@ Mégis elindítja?</translation>
   <context>
     <name>FomodInstallerDialog</name>
     <message>
+      <source>The file could not be read within the %1 MiB limit.</source>
+      <translation>Nem sikerült beolvasni a fájlt a megadott korláton (%1 MiB) belül.</translation>
+    </message>
+    <message>
       <source>Version %1</source>
       <translation>%1 verzió</translation>
     </message>
@@ -11409,6 +11453,14 @@ Más programban való megnyitásukhoz kapcsolja be a Külső szerkesztő haszná
   </context>
   <context>
     <name>InstallationManager</name>
+    <message>
+      <source>The installer metadata or preview exceeds the allowed size.</source>
+      <translation>A telepítő metaadatai vagy előnézete meghaladják a megengedett méretet.</translation>
+    </message>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Nincs elég szabad hely, vagy a kicsomagolt adatok mérete meghaladja a korlátot. Legfeljebb 128 GiB csomagolható ki, és 512 MiB szabad helynek kell maradnia.</translation>
+    </message>
     <message>
       <source>unknown</source>
       <translation>ismeretlen</translation>
@@ -27896,6 +27948,14 @@ Ha az MO2 Revamped védett mappában, például a Program Files alatt van telep�
   <context>
     <name>Wabbajack</name>
     <message>
+      <source>The list has too many archives.</source>
+      <translation>A lista túl sok archívumot tartalmaz.</translation>
+    </message>
+    <message>
+      <source>The list has too many directives.</source>
+      <translation>A lista túl sok telepítési utasítást tartalmaz.</translation>
+    </message>
+    <message>
       <source>the archive library couldn&apos;t be loaded</source>
       <translation>az archívumkönyvtár nem tölthető be</translation>
     </message>
@@ -27934,6 +27994,10 @@ Ha az MO2 Revamped védett mappában, például a Program Files alatt van telep�
   </context>
   <context>
     <name>Wabbajack::DownloadQueue</name>
+    <message>
+      <source>The list has too many archives.</source>
+      <translation>A lista túl sok archívumot tartalmaz.</translation>
+    </message>
     <message>
       <source>Downloading %1%</source>
       <translation>Letöltés: %1%</translation>
@@ -29575,6 +29639,14 @@ Ha az MO2 Revamped védett mappában, például a Program Files alatt van telep�
   </context>
   <context>
     <name>WinRARFallback</name>
+    <message>
+      <source>Not enough free space or extraction limit exceeded (128 GiB, with 512 MiB left free).</source>
+      <translation>Nincs elég szabad hely, vagy a kicsomagolt adatok mérete meghaladja a korlátot. Legfeljebb 128 GiB csomagolható ki, és 512 MiB szabad helynek kell maradnia.</translation>
+    </message>
+    <message>
+      <source>MO2 could not monitor the amount of data written by WinRAR.</source>
+      <translation>Az MO2 nem tudta nyomon követni, hogy a WinRAR mennyi adatot írt ki.</translation>
+    </message>
     <message>
       <source>Cancel</source>
       <translation>Mégse</translation>
