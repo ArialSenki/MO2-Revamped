@@ -16,6 +16,7 @@
 #include <QSet>
 #include <QTemporaryDir>
 
+#include <array>
 #include <cstring>
 #include <limits>
 
@@ -112,10 +113,24 @@ Source sourceType(const QString& t)
 class StreamHandler
 {
 public:
-  static constexpr std::size_t max_array_size  = std::size_t(-1);
-  static constexpr std::size_t max_object_size = std::size_t(-1);
-  static constexpr std::size_t max_string_size = std::size_t(-1);
-  static constexpr std::size_t max_key_size    = std::size_t(-1);
+  static constexpr std::size_t maxDepth        = 256;
+  static constexpr std::size_t max_array_size  = ListReadLimits{}.maxDirectives;
+  static constexpr std::size_t max_object_size = ListReadLimits{}.maxObjectMembers;
+  static constexpr std::size_t max_string_size = ListReadLimits{}.maxStringBytes;
+  static constexpr std::size_t max_key_size    = ListReadLimits{}.maxKeyBytes;
+
+  StreamHandler(const ListReadLimits& limits, QString& error)
+      : m_limits(limits), m_error(error),
+        m_directivesLeft(qMin(limits.maxDirectives, max_array_size)),
+        m_metadataLeft(qMin(limits.maxMetadataBytes, ListReadLimits{}.maxMetadataBytes))
+  {
+    // Boost applies the hard string, key and object limits above directly.
+    m_limits.maxArrayElements =
+        qMin(limits.maxArrayElements, ListReadLimits{}.maxArrayElements);
+    m_limits.maxElementBytes =
+        qMin(limits.maxElementBytes, ListReadLimits{}.maxElementBytes);
+    m_elementLeft = m_limits.maxElementBytes;
+  }
 
   std::function<void(std::string_view key, json::value&&)> onTop;
   std::function<void(json::value&&)> onArchive;
@@ -124,16 +139,21 @@ public:
   bool on_document_begin(json::error_code&) { return true; }
   bool on_document_end(json::error_code&) { return true; }
 
-  bool on_object_begin(json::error_code&) { return begin(); }
+  bool on_object_begin(json::error_code& ec)
+  {
+    return begin(m_limits.maxObjectMembers, ec);
+  }
   bool on_array_begin(json::error_code& ec)
   {
-    // Archives: [ ... ] and Directives: [ ... ] are walked, not built
-    if (m_depth == 1 && (m_key == "Archives" || m_key == "Directives")) {
-      m_list = m_key == "Archives" ? List::Archives : List::Directives;
-      ++m_depth;
-      return true;
+    if (!begin(m_limits.maxArrayElements, ec)) {
+      return false;
     }
-    return begin();
+    // Archives: [ ... ] and Directives: [ ... ] are walked, not built
+    if (m_depth == 2 && (m_key == "Archives" || m_key == "Directives")) {
+      m_list        = m_key == "Archives" ? List::Archives : List::Directives;
+      m_elementLeft = m_limits.maxElementBytes;
+    }
+    return true;
   }
 
   bool on_object_end(std::size_t n, json::error_code&)
@@ -156,8 +176,11 @@ public:
     });
   }
 
-  bool on_key_part(json::string_view s, std::size_t, json::error_code&)
+  bool on_key_part(json::string_view s, std::size_t total, json::error_code& ec)
   {
+    if (!text(s, total, m_limits.maxKeyBytes, ec)) {
+      return false;
+    }
     if (m_depth == 1) {
       newKey();
       m_key.append(s.data(), s.size());
@@ -167,8 +190,11 @@ public:
     return true;
   }
 
-  bool on_key(json::string_view s, std::size_t, json::error_code&)
+  bool on_key(json::string_view s, std::size_t total, json::error_code& ec)
   {
+    if (!text(s, total, m_limits.maxKeyBytes, ec)) {
+      return false;
+    }
     if (m_depth == 1) {
       newKey();
       m_key.append(s.data(), s.size());
@@ -179,53 +205,57 @@ public:
     return true;
   }
 
-  bool on_string_part(json::string_view s, std::size_t, json::error_code&)
+  bool on_string_part(json::string_view s, std::size_t total, json::error_code& ec)
   {
+    if ((!m_scalarStarted && !startValue(ec)) ||
+        !text(s, total, m_limits.maxStringBytes, ec)) {
+      return false;
+    }
+    m_scalarStarted = true;
     if (building() || topScalar()) {
-      if (topScalar() && !m_scalarStarted) {
-        m_stack.reset();
-        m_scalarStarted = true;
-      }
       m_stack.push_chars(s);
     }
     return true;
   }
 
-  bool on_string(json::string_view s, std::size_t, json::error_code&)
+  bool on_string(json::string_view s, std::size_t total, json::error_code& ec)
   {
-    return scalar([&] {
+    if (!text(s, total, m_limits.maxStringBytes, ec)) {
+      return false;
+    }
+    return scalar(ec, [&] {
       m_stack.push_string(s);
     });
   }
 
   bool on_number_part(json::string_view, json::error_code&) { return true; }
-  bool on_int64(int64_t i, json::string_view, json::error_code&)
+  bool on_int64(int64_t i, json::string_view, json::error_code& ec)
   {
-    return scalar([&] {
+    return scalar(ec, [&] {
       m_stack.push_int64(i);
     });
   }
-  bool on_uint64(uint64_t u, json::string_view, json::error_code&)
+  bool on_uint64(uint64_t u, json::string_view, json::error_code& ec)
   {
-    return scalar([&] {
+    return scalar(ec, [&] {
       m_stack.push_uint64(u);
     });
   }
-  bool on_double(double d, json::string_view, json::error_code&)
+  bool on_double(double d, json::string_view, json::error_code& ec)
   {
-    return scalar([&] {
+    return scalar(ec, [&] {
       m_stack.push_double(d);
     });
   }
-  bool on_bool(bool b, json::error_code&)
+  bool on_bool(bool b, json::error_code& ec)
   {
-    return scalar([&] {
+    return scalar(ec, [&] {
       m_stack.push_bool(b);
     });
   }
-  bool on_null(json::error_code&)
+  bool on_null(json::error_code& ec)
   {
-    return scalar([&] {
+    return scalar(ec, [&] {
       m_stack.push_null();
     });
   }
@@ -242,6 +272,13 @@ private:
     Directives
   };
 
+  ListReadLimits m_limits;
+  QString& m_error;
+  std::size_t m_directivesLeft;
+  std::size_t m_archivesLeft = DownloadLimits::maxArchives;
+  std::size_t m_metadataLeft;
+  std::size_t m_elementLeft;
+  std::array<std::size_t, maxDepth> m_membersLeft{};
   json::value_stack m_stack;
   std::size_t m_depth = 0;  // containers open
   std::string m_key;        // the key at the top of the list
@@ -263,17 +300,79 @@ private:
   bool building() const { return m_depth > baseDepth(); }
   bool topScalar() const { return m_depth == baseDepth() && m_depth >= 1; }
 
-  bool begin()
+  static bool tooLarge(json::error_code& ec)
   {
-    if (m_depth == 0) {
-      // the list itself
-      m_depth = 1;
-      return true;
+    ec = json::error::input_error;
+    return false;
+  }
+
+  bool charge(std::size_t bytes, json::error_code& ec)
+  {
+    if (bytes > m_metadataLeft || bytes > m_elementLeft) {
+      return tooLarge(ec);
+    }
+    m_metadataLeft -= bytes;
+    m_elementLeft -= bytes;
+    return true;
+  }
+
+  // Boost supplies a running decoded length, including earlier fragments.
+  // Charge just this fragment, allowing for conversion to UTF-16.
+  bool text(json::string_view part, std::size_t total, std::size_t limit,
+            json::error_code& ec)
+  {
+    if (total > limit) {
+      return tooLarge(ec);
+    }
+    return charge(2 * part.size(), ec);
+  }
+
+  // Reserve a slot and a minimum metadata cost before pushing anything.
+  // Count streamed entries across repeated keys, even ignored non-objects.
+  // Size describes disk output and cannot pay for these in-memory records.
+  bool startValue(json::error_code& ec)
+  {
+    if (m_depth == baseDepth() && !m_error.isEmpty()) {
+      return tooLarge(ec);
+    }
+    std::size_t cost = 32;  // one JSON value, including empty containers
+    if (m_depth == 2 && m_list != List::None) {
+      const bool archive = m_list == List::Archives;
+      auto& left         = archive ? m_archivesLeft : m_directivesLeft;
+      if (!left) {
+        m_error = archive ? QCoreApplication::translate(
+                                "Wabbajack", "The list has too many archives.")
+                          : QCoreApplication::translate(
+                                "Wabbajack", "The list has too many directives.");
+        return tooLarge(ec);
+      }
+      --left;
+      cost = archive ? 512 : 256;  // record and its summary/index entries
+    } else if (m_depth) {
+      auto& left = m_membersLeft[m_depth - 1];
+      if (!left) {
+        return tooLarge(ec);
+      }
+      --left;
+    }
+    if (!charge(cost, ec)) {
+      return false;
     }
     if (m_depth == baseDepth()) {
       m_stack.reset();
     }
-    ++m_depth;
+    return true;
+  }
+
+  bool begin(std::size_t members, json::error_code& ec)
+  {
+    if (!startValue(ec)) {
+      return false;
+    }
+    m_membersLeft[m_depth++] = members;  // parser stops at maxDepth
+    if (m_depth == 1) {
+      m_elementLeft = m_limits.maxElementBytes;  // first top-level value
+    }
     return true;
   }
 
@@ -294,16 +393,16 @@ private:
   }
 
   template <class Push>
-  bool scalar(Push push)
+  bool scalar(json::error_code& ec, Push push)
   {
+    if (!m_scalarStarted && !startValue(ec)) {
+      return false;
+    }
+    m_scalarStarted = false;
     if (building()) {
       push();
     } else if (topScalar()) {
-      if (!m_scalarStarted) {
-        m_stack.reset();
-      }
       push();
-      m_scalarStarted = false;
       deliver();
     }
     return true;
@@ -312,6 +411,7 @@ private:
   void deliver()
   {
     json::value v = m_stack.release();
+    m_elementLeft = m_limits.maxElementBytes;
     if (m_list == List::Archives) {
       if (onArchive) {
         onArchive(std::move(v));
@@ -650,7 +750,8 @@ bool isListFile(const QString& path)
 }
 
 std::optional<ModList> readModList(const QString& path, QString* error,
-                                   bool keepDirectives, const std::atomic_bool* cancel)
+                                   bool keepDirectives, const std::atomic_bool* cancel,
+                                   const ListReadLimits& limits)
 {
   QString dummy;
   if (error == nullptr) {
@@ -691,12 +792,12 @@ std::optional<ModList> readModList(const QString& path, QString* error,
   // lower case -> as the list spells it (QMap: sorted, and one per file)
   QMap<QString, QString> gamePrograms;
 
-  StreamHandler* handler = nullptr;
+  QString limitError;
   json::parse_options options;
-  options.max_depth          = 256;
+  options.max_depth          = StreamHandler::maxDepth;
   options.allow_invalid_utf8 = true;
-  json::basic_parser<StreamHandler> parser(options);
-  handler = &parser.handler();
+  json::basic_parser<StreamHandler> parser(options, limits, limitError);
+  auto* handler = &parser.handler();
 
   handler->onTop = [&](std::string_view key, json::value&& v) {
     auto text = [&] {
@@ -729,15 +830,10 @@ std::optional<ModList> readModList(const QString& path, QString* error,
     }
   };
 
-  QString limitError;
   qint64 archiveBytes   = 0;
   qint64 directiveBytes = 0;
   handler->onArchive = [&](json::value&& v) {
     if (!limitError.isEmpty() || !v.is_object()) {
-      return;
-    }
-    if (list.archives.size() >= DownloadLimits::maxArchives) {
-      limitError = QCoreApplication::translate("Wabbajack", "The list has too many archives.");
       return;
     }
     Archive a = toArchive(v.get_object());
@@ -856,6 +952,12 @@ std::optional<ModList> readModList(const QString& path, QString* error,
     parser.write_some(more, data, size, ec);
     if (!limitError.isEmpty()) {
       *error = limitError;
+      return std::nullopt;
+    }
+    if (ec == json::error::input_error || ec == json::error::string_too_large ||
+        ec == json::error::key_too_large || ec == json::error::object_too_large ||
+        ec == json::error::array_too_large) {
+      *error = QCoreApplication::translate("Wabbajack", "its modlist is too large");
       return std::nullopt;
     }
     if (ec) {

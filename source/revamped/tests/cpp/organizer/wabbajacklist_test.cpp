@@ -77,12 +77,13 @@ public:
 };
 
 std::optional<wj::ModList> readRaw(const QByteArray& json, QString* error, bool keep = true,
-                                   const std::atomic_bool* cancel = nullptr)
+                                   const std::atomic_bool* cancel = nullptr,
+                                   const wj::ListReadLimits& limits = {})
 {
   Spec s;
   s.useRaw     = true;
   s.rawModlist = json;
-  return wj::readModList(s.write(at("raw.wabbajack")), error, keep, cancel);
+  return wj::readModList(s.write(at("raw.wabbajack")), error, keep, cancel, limits);
 }
 
 // ---- the files ---------------------------------------------------------------------------
@@ -337,6 +338,74 @@ void testListLimits()
                      QByteArray("{},").repeated(wj::DownloadLimits::maxArchives) + "{}]}",
                  &error, false));
   CHECK(error.contains("too many archives"));
+
+  // Use smaller ceilings with the same reader and zip path as a real list.
+  wj::ListReadLimits limits;
+  auto bounded = [&](const QByteArray& json, bool keep = true) {
+    error.clear();
+    return readRaw(json, &error, keep, nullptr, limits);
+  };
+
+  // Escapes split a token into parser callbacks. Count decoded bytes once.
+  limits.maxKeyBytes = limits.maxStringBytes = 4;
+  const auto escaped = bounded(R"({"Na\u006de":"a\u0062cd"})");
+  CHECK(escaped && escaped->name == "abcd");
+  CHECK(!bounded(R"({"Na\u006dex":"a"})"));
+  CHECK(!bounded(R"({"Name":"a\u0062cde"})"));
+  CHECK(!bounded(R"({"X":{"abcde":0}})"));
+  CHECK(!bounded(R"({"X":["abcde"]})"));
+  // Two value slots (32 each) plus four decoded key and four value bytes.
+  limits.maxMetadataBytes = 80;
+  CHECK(bounded(R"({"Na\u006de":"a\u0062cd"})").has_value());
+  --limits.maxMetadataBytes;
+  CHECK(!bounded(R"({"Na\u006de":"a\u0062cd"})"));
+
+  limits = {};
+  limits.maxArrayElements = limits.maxObjectMembers = 2;
+  const auto streamed = bounded(
+      R"({"Archives":[{},{},{}],"Directives":[{"FileStates":[{},{}],"Size":0},{},{}]})");
+  CHECK(streamed && streamed->archives.size() == 3 && streamed->directiveCount == 3);
+  CHECK(!bounded(R"({"Directives":[{"FileStates":[{},{},{}]}]})"));
+  CHECK(!bounded(R"({"Archives":[{"State":{"Headers":["x",null,[]]}}]})"));
+  CHECK(!bounded(R"({"Extra":[1,2,3]})"));
+  CHECK(!bounded(R"({"Archives":[{"State":{"A":0,"B":0,"C":0}}]})"));
+  CHECK(!bounded(R"({"A":[],"B":[],"C":[]})"));
+
+  limits = {};
+  limits.maxDirectives  = 2;
+  limits.maxStringBytes = 3;
+  for (const bool keep : {false, true}) {
+    const auto atLimit = bounded(R"({"Directives":[{},{"Size":0}]})", keep);
+    CHECK(atLimit && atLimit->directiveCount == 2 && atLimit->installSize == 0 &&
+          atLimit->directives.size() == (keep ? 2u : 0u));
+    // The third entry must be refused before its fields are materialized.
+    CHECK(!bounded(R"({"Directives":[{},{}],"Directives":[{"To":"long"}]})", keep));
+    CHECK(error.contains("too many directives"));
+    CHECK(!bounded(R"({"Directives":[null,"a\u0062",{}]})", keep));
+    CHECK(error.contains("too many directives"));
+  }
+
+  // A fresh per-element budget for each record, shared by its entire subtree.
+  limits = {};
+  limits.maxElementBytes = 256;
+  CHECK(bounded(R"({"Directives":[{},{},{}]})").has_value());
+  CHECK(!bounded(R"({"Directives":[{"To":"x"}]})"));
+  CHECK(error.contains("too large"));
+  CHECK(!bounded(R"({"Extra":[[1,2,3],[4,5,6]]})"));
+
+  // The list-wide budget includes the records themselves, even in preview,
+  // without Size, or with a zero Size. Archives and directives share it.
+  limits = {};
+  limits.maxMetadataBytes = 1024;
+  for (const bool keep : {false, true}) {
+    CHECK(bounded(R"({"Directives":[{},{"Size":0},{"Size":null}]})", keep).has_value());
+    CHECK(!bounded(R"({"Directives":[{},{},{},{}]})", keep));
+    CHECK(!bounded(R"({"Directives":[{"Size":0},{"Size":0},{"Size":0},{"Size":0}]})",
+                   keep));
+    CHECK(bounded(R"({"Archives":[{}],"Directives":[{}]})", keep).has_value());
+    CHECK(!bounded(R"({"Archives":[{}],"Directives":[{},{}]})", keep));
+    CHECK(error.contains("too large"));
+  }
 }
 
 void testTop()

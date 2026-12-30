@@ -272,13 +272,29 @@ struct ModList
 
 };
 
+// The two large arrays are streamed. Other arrays, including a BSA's
+// FileStates, must fit in one element of the stream. Metadata is budgeted
+// separately from download and installation sizes, also in preview mode.
+// Callers can request tighter limits. The defaults are hard ceilings.
+struct ListReadLimits
+{
+  std::size_t maxDirectives    = 2 * 1024 * 1024;
+  std::size_t maxArrayElements = 256 * 1024;
+  std::size_t maxObjectMembers = 64 * 1024;
+  std::size_t maxStringBytes   = 8 * 1024 * 1024;
+  std::size_t maxKeyBytes      = 8 * 1024 * 1024;
+  std::size_t maxElementBytes  = 128 * 1024 * 1024;
+  std::size_t maxMetadataBytes = std::size_t(2) << 30;
+};
+
 // reads a .wabbajack; nullopt and the reason in *error when it can't.
 // The directives are kept only when keepDirectives (the installer needs them;
 // showing the list needs only the counts)
 // setting cancel stops it at the next block of the JSON
 std::optional<ModList> readModList(const QString& path, QString* error,
                                    bool keepDirectives            = false,
-                                   const std::atomic_bool* cancel = nullptr);
+                                   const std::atomic_bool* cancel = nullptr,
+                                   const ListReadLimits& limits   = {});
 
 // ---- games ----------------------------------------------------------------
 
