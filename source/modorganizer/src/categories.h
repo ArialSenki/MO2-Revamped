@@ -135,16 +135,18 @@ public:
   bool categoriesReadable() const { return m_Unreadable.isEmpty(); }
 
   /**
-   * @brief save the categories to the categories.dat file
+   * @brief return true only after the categories and their Nexus mappings are saved
    **/
-  void saveCategories();
+  bool saveCategories();
 
   // createMissing is for an explicit import, never a background refresh.
-  void setNexusCategories(const std::vector<CategoryFactory::NexusCategory>& nexusCats,
+  bool setNexusCategories(const std::vector<CategoryFactory::NexusCategory>& nexusCats,
                           bool matchNames = true, bool createMissing = false);
 
   static std::vector<NexusCategory>
   uniqueNexusCategories(const std::vector<NexusCategory>& nexusCats);
+
+  static QString cleanCategoryName(QString name);
 
   /**
    * @brief identify invalid or game-root entries returned with Nexus categories
@@ -154,6 +156,7 @@ public:
 
   void refreshNexusCategories(CategoriesDialog* dialog);
 
+  // Returns the persisted category ID or -1 on failure.
   int addCategory(const QString& name, const std::vector<NexusCategory>& nexusCats,
                   int parentID);
 
@@ -265,6 +268,7 @@ public:
 signals:
   void nexusCategoryRefresh(CategoriesDialog*);
   void categoriesSaved();
+  void modCategoriesChanged(const QString& modName);
 
 private:
   explicit CategoryFactory();
@@ -282,6 +286,15 @@ private:
   };
 
   void loadDefaultCategories();
+
+  // Only copy/swap the catalogue, never the object's signal connections or
+  // the protection against overwriting a file that could not be read.
+  void copyCatalog(const CategoryFactory& source);
+  void swapCatalog(CategoryFactory& other) noexcept;
+  bool saveCatalog(CategoryFactory& pending);
+  bool writeCategories() const;
+  void mergeNexusCategories(const std::vector<NexusCategory>& candidates,
+                            bool matchNames, bool createMissing);
 
   int nextCategoryID(int start = 1) const;
   void addCategory(int id, const QString& name,

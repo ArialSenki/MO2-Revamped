@@ -50,7 +50,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QListWidgetItem>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QRegularExpressionValidator>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -212,6 +214,27 @@ int CategoriesDialog::exec()
   return QDialog::exec();
 }
 
+void CategoriesDialog::done(int result)
+{
+  // OK, Return and an explicit done(Accepted) must all allow a retry.
+  // Reporting a save error can itself enter a nested dialog event loop.
+  if (m_committing) {
+    return;
+  }
+  m_savedOnAccept = false;
+  if (result == QDialog::Accepted) {
+    const QPointer<QWidget> focus = focusWidget();
+    if (!commitChanges()) {
+      if (focus && focus->isVisible() && focus->isEnabled()) {
+        focus->setFocus(Qt::OtherFocusReason);
+      }
+      return;
+    }
+    m_savedOnAccept = true;
+  }
+  QDialog::done(result);
+}
+
 void CategoriesDialog::cellChanged(int row, int column)
 {
   if (column == 0 && row >= 0 && row < ui->categoriesTable->rowCount()) {
@@ -219,25 +242,28 @@ void CategoriesDialog::cellChanged(int row, int column)
   }
 }
 
-void CategoriesDialog::commitChanges()
+bool CategoriesDialog::commitChanges()
 {
+  // Existing callers also call commitChanges after exec() returns Accepted.
+  if (m_savedOnAccept) {
+    return true;
+  }
+  if (m_committing) {
+    return false;
+  }
+  const QScopedValueRollback<bool> saving(m_committing, true);
   CategoryFactory& categories = CategoryFactory::instance();
   if (!categories.categoriesReadable()) {
     // The factory reports the read error once. Do not reset the catalogue
     // or remove mod assignments based on incomplete input.
     categories.saveCategories();
-    return;
+    return false;
   }
 
-  struct PendingCategory
-  {
-    int id;
-    QString name;
-    int parentID;
-    std::vector<CategoryFactory::NexusCategory> nexusCategories;
-  };
-
-  std::vector<PendingCategory> pendingCategories;
+  // Leave the live catalogue untouched even while a save error is on screen.
+  CategoryFactory pending;
+  pending.blockSignals(true);
+  pending.reset();
   QTableWidget* table = ui->categoriesTable;
   for (int visualRow = 0; visualRow < table->rowCount(); ++visualRow) {
     const int row = table->verticalHeader()->logicalIndex(visualRow);
@@ -266,13 +292,12 @@ void CategoriesDialog::commitChanges()
 
     // categories.dat is separated by '|'; a name holding one would break the
     // line, and an empty one could not be picked anywhere
-    QString categoryName = nameItem->text();
-    categoryName.remove(QLatin1Char('|'));
+    QString categoryName = CategoryFactory::cleanCategoryName(nameItem->text());
     if (categoryName.trimmed().isEmpty()) {
       categoryName = tr("New category");
     }
 
-    PendingCategory pending{id, categoryName, parentID, {}};
+    std::vector<CategoryFactory::NexusCategory> mappings;
     const auto* mappingItem = table->item(row, 3);
     const QVariantList nexusData = mappingItem
                                        ? mappingItem->data(Qt::UserRole).toList()
@@ -283,24 +308,19 @@ void CategoriesDialog::commitChanges()
         continue;
       }
 
-      const QString nexusName = mapping.at(0).toString().trimmed();
+      const auto nexusName =
+          CategoryFactory::cleanCategoryName(mapping.at(0).toString()).trimmed();
       bool nexusIDValid = false;
       const int nexusID = mapping.at(1).toInt(&nexusIDValid);
       if (nexusName.isEmpty() || !nexusIDValid || nexusID <= 0) {
         continue;
       }
-      pending.nexusCategories.emplace_back(nexusName, nexusID);
+      mappings.emplace_back(nexusName, nexusID);
     }
-    pendingCategories.push_back(std::move(pending));
+    pending.addCategory(id, categoryName, mappings, parentID);
   }
 
-  categories.reset();
-  for (const auto& category : pendingCategories) {
-    categories.addCategory(category.id, category.name, category.nexusCategories,
-                           category.parentID);
-  }
-
-  categories.setParents();
+  pending.setParents();
 
   std::vector<CategoryFactory::NexusCategory> nexusCats;
   for (int i = 0; i < ui->nexusCategoryList->count(); ++i) {
@@ -310,7 +330,7 @@ void CategoriesDialog::commitChanges()
     }
     bool nexusIDValid = false;
     const int nexusID = item->data(Qt::UserRole).toInt(&nexusIDValid);
-    const QString name = item->data(Qt::DisplayRole).toString().trimmed();
+    const auto name = CategoryFactory::cleanCategoryName(item->text()).trimmed();
     if (nexusIDValid && nexusID > 0 && !name.isEmpty()) {
       nexusCats.emplace_back(name, nexusID);
     }
@@ -318,7 +338,10 @@ void CategoriesDialog::commitChanges()
 
   // The table already contains the user's choices, including removals and
   // imports without linking. Do not infer more assignments while saving.
-  categories.setNexusCategories(nexusCats, false);
+  if (!pending.setNexusCategories(nexusCats, false)) {
+    return false;
+  }
+  categories.swapCatalog(pending);
 
   // mods lose the categories that are gone; a lookup of their old IDs would throw
   for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
@@ -331,6 +354,8 @@ void CategoriesDialog::commitChanges()
       }
     }
   }
+  emit categories.categoriesSaved();
+  return true;
 }
 
 void CategoriesDialog::refreshIDs()
@@ -1370,12 +1395,11 @@ QWidget* CategoriesDialog::createFluentDetails()
                            tr("Shown in the mod list, its filters and the mod's menu"),
                            {m_fluentNameEdit});
   connect(m_fluentNameEdit, &QLineEdit::textEdited, this, [this](const QString& edited) {
-    // categories.dat separates its fields with '|'; a pasted one just goes
-    QString text = edited;
-    if (text.contains(QLatin1Char('|'))) {
+    // Display exactly what can be stored, keeping the caret at the edit.
+    const auto text = CategoryFactory::cleanCategoryName(edited);
+    if (text != edited) {
       const int cursor = m_fluentNameEdit->cursorPosition();
-      const int before = text.left(cursor).count(QLatin1Char('|'));
-      text.remove(QLatin1Char('|'));
+      const int before = edited.left(cursor).count(QLatin1Char('|'));
       m_fluentNameEdit->setText(text);
       m_fluentNameEdit->setCursorPosition(cursor - before);
     }

@@ -118,6 +118,7 @@ class Driver : public QObject
 {
 public:
   std::deque<QMessageBox::StandardButton> answers;
+  std::function<void()> beforeAnswer;
   // the import window: "merge" or "replace", then "noassign", "remap"; "cancel"
   std::deque<QString> imports;
   std::deque<QString> menu;
@@ -140,6 +141,7 @@ public:
   void clear()
   {
     answers.clear();
+    beforeAnswer = {};
     imports.clear();
     menu.clear();
     texts.clear();
@@ -189,6 +191,9 @@ private:
     QWidget* w = QApplication::activeModalWidget();
     if (auto* box = qobject_cast<QMessageBox*>(w)) {
       texts << box->text();
+      if (beforeAnswer) {
+        beforeAnswer();
+      }
       QAbstractButton* target = nullptr;
       if (!answers.empty()) {
         target = box->button(answers.front());
@@ -450,11 +455,16 @@ struct Rig
     settle();
   }
 
-  void ok()
+  void clickOK()
   {
     dialog->findChild<QDialogButtonBox*>("buttonBox")->button(QDialogButtonBox::Ok)->click();
+  }
+
+  void ok()
+  {
+    clickOK();
     CHECK(dialog->result() == QDialog::Accepted);
-    dialog->commitChanges();
+    CHECK(dialog->commitChanges());
   }
 
   bool filesUnchanged()
@@ -1305,12 +1315,106 @@ void brokenRows()
     locked.choose("Boots");
     locked.press("Remove");
     locked.driver.answers = {QMessageBox::Ok};
-    locked.ok();
+    locked.clickOK();
+    CHECK(locked.dialog->isVisible() && locked.dialog->result() != QDialog::Accepted);
+    QTest::keyClick(locked.dialog.get(), Qt::Key_Escape);
+    CHECK(!locked.dialog->isVisible() && locked.dialog->result() == QDialog::Rejected);
     CHECK(locked.factory.categoryExists(2));
     CHECK(locked.categoriesOf("B") == std::set<int>({2}));
     CHECK(locked.filesUnchanged());
     locked.factory.loadCategories();
   }
+}
+
+// A file can become locked after both were loaded successfully. Keep the edits
+// open on failure and the original catalogue visible even in the error loop.
+void saveRetry()
+{
+  for (const auto& path : {datPath(), mapPath()}) {
+    Rig r;
+    r.open();
+    r.choose("Armour");
+    r.press("Remove");
+    r.choose("Mine");
+    r.type("Renamed");
+    int saves = 0;
+    QObject::connect(&r.factory, &CategoryFactory::categoriesSaved, r.dialog.get(), [&] {
+      ++saves;
+      CHECK(!r.factory.categoryExists(1));
+      CHECK(r.factory.resolveNexusID(54) == 0);
+      CHECK(r.categoriesOf("A") == std::set<int>({2}));
+    });
+    const auto unchanged = [&] {
+      CHECK(saves == 0);
+      CHECK(r.factory.categoryExists(1) && r.factory.isDescendantOf(2, 1));
+      CHECK(r.factory.getCategoryNameByID(4) == "Mine");
+      CHECK(r.factory.resolveNexusID(54) == 1);
+      CHECK(r.categoriesOf("A") == std::set<int>({1, 2}));
+      CHECK(r.categoriesOf("B") == std::set<int>({2}));
+    };
+    const auto held = ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(),
+                                    GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    if (held == INVALID_HANDLE_VALUE) {
+      continue;
+    }
+    r.driver.answers = {QMessageBox::Ok};
+    r.driver.beforeAnswer = unchanged;
+    if (path == datPath()) {
+      auto* ok = r.dialog->findChild<QDialogButtonBox*>("buttonBox")->button(QDialogButtonBox::Ok);
+      ok->setFocus();
+      QTest::keyClick(ok, Qt::Key_Return);
+      CHECK(r.dialog->focusWidget() == ok);
+    } else {
+      QDialog* base = r.dialog.get();
+      base->done(QDialog::Accepted);
+      CHECK(r.dialog->focusWidget() == r.nameEdit());
+    }
+    ::CloseHandle(held);
+    r.driver.beforeAnswer = {};
+    CHECK(r.driver.texts.size() == 1);
+    CHECK(r.dialog->isVisible() && r.dialog->result() != QDialog::Accepted);
+    CHECK(r.shape() == "Boots Renamed Weapons" && r.nameEdit()->text() == "Renamed");
+    unchanged();
+    CHECK(r.filesUnchanged());
+
+    r.ok();
+    CHECK(saves == 1 && !r.dialog->isVisible());
+    CHECK(lines(datPath()) == QStringList({"2|Boots|0", "3|Weapons|0", "4|Renamed|0"}));
+    CHECK(lines(mapPath()).contains("-1|Armour|54"));
+    r.factory.loadCategories();
+    CHECK(!r.factory.categoryExists(1) && r.factory.resolveNexusID(54) == 0);
+    CHECK(r.factory.getCategoryNameByID(4) == "Renamed");
+    CHECK(r.categoriesOf("A") == std::set<int>({2}));
+  }
+}
+
+void storedNames()
+{
+  Rig r;
+  r.open();
+  r.choose("Boots");
+  r.nameEdit()->selectAll();
+  r.nameEdit()->insert("Foot|wear\nItems");
+  r.settle();
+  CHECK(r.nameEdit()->text() == "Footwear Items");
+  r.choose("Mine");
+  r.type("| |");
+  auto* table = tableOf(r);
+  setMappings(table, rowOf(table, "Weapons"),
+              {mapping({"| |", 88}), mapping({"Good|\rName", 89})});
+  r.ok();
+  CHECK(lines(datPath()).contains("2|Footwear Items|1"));
+  CHECK(lines(datPath()).contains("4|New category|0"));
+  CHECK(lines(mapPath()).filter("|88").isEmpty());
+  CHECK(lines(mapPath()).contains("3|Good Name|89"));
+  CHECK(r.factory.resolveNexusID(88) == 0);
+  CHECK(r.factory.getCategoryNameByID(2) == "Footwear Items");
+  r.factory.loadCategories();
+  CHECK(r.factory.getCategoryNameByID(2) == "Footwear Items");
+  CHECK(r.factory.getCategoryNameByID(4) == "New category");
+  CHECK(r.factory.resolveNexusID(89) == 3);
 }
 
 // a Nexus answer over such rows: assignments are kept by number, name or the one letter
@@ -1488,6 +1592,7 @@ int main(int argc, char** argv)
       {"menus", menus},       {"tableCommands", tableCommands},
       {"mappings", mappings}, {"nexusAnswer", nexusAnswer}, {"importing", importing},
       {"oddFiles", oddFiles}, {"parentColumn", parentColumn}, {"brokenRows", brokenRows},
+      {"saveRetry", saveRetry}, {"storedNames", storedNames},
       {"oddRefresh", oddRefresh}, {"oddImport", oddImport}, {"staleCards", staleCards},
       {"interfaceMappings", interfaceMappings}, {"importWindow", importWindow}};
   const QByteArray only = qgetenv("MO2R_CD_ONLY");

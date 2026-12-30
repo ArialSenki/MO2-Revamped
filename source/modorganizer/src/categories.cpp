@@ -41,11 +41,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 using namespace MOBase;
 
-namespace
-{
 // MO2 Revamped: categories.dat and nexuscatmap.dat are one entry per line with
 // '|' between the fields, so a name can't hold either
-QString cleanCategoryName(QString name)
+QString CategoryFactory::cleanCategoryName(QString name)
 {
   name.remove(QLatin1Char('|'));
   name.replace(QLatin1Char('\r'), QLatin1Char(' '));
@@ -53,6 +51,8 @@ QString cleanCategoryName(QString name)
   return name;
 }
 
+namespace
+{
 enum class Read
 {
   Missing,
@@ -361,7 +361,26 @@ void CategoryFactory::setParents()
   }
 }
 
-void CategoryFactory::saveCategories()
+void CategoryFactory::copyCatalog(const CategoryFactory& source)
+{
+  m_Categories = source.m_Categories;
+  m_IDMap      = source.m_IDMap;
+  m_NexusMap   = source.m_NexusMap;
+}
+
+void CategoryFactory::swapCatalog(CategoryFactory& other) noexcept
+{
+  m_Categories.swap(other.m_Categories);
+  m_IDMap.swap(other.m_IDMap);
+  m_NexusMap.swap(other.m_NexusMap);
+}
+
+bool CategoryFactory::saveCategories()
+{
+  return saveCatalog(*this);
+}
+
+bool CategoryFactory::saveCatalog(CategoryFactory& pending)
 {
   if (!m_Unreadable.isEmpty()) {
     // said once, not at every change
@@ -372,9 +391,22 @@ void CategoryFactory::saveCategories()
                      "Mod Organizer.")
                       .arg(QDir::toNativeSeparators(m_Unreadable)));
     }
-    return;
+    return false;
   }
+  // A failure message may dispatch events. Keep the active catalogue intact
+  // until both files are in place, even while the message is on screen.
+  if (!pending.writeCategories()) {
+    return false;
+  }
+  if (&pending != this) {
+    swapCatalog(pending);
+  }
+  emit categoriesSaved();
+  return true;
+}
 
+bool CategoryFactory::writeCategories() const
+{
   // Stage both files before replacing either. If the second replacement
   // fails, restore the previous local IDs so they still match the old map.
   const QString path = categoriesFilePath();
@@ -382,7 +414,7 @@ void CategoryFactory::saveCategories()
   const Read old = readWhole(path, previous, false);
   if (old == Read::Unreadable) {
     reportError(tr("Failed to save custom categories"));
-    return;
+    return false;
   }
   bool savingMap = false;
   try {
@@ -401,7 +433,7 @@ void CategoryFactory::saveCategories()
     }
     if (categoryFile->write(next) != next.size() || !categoryFile->flush()) {
       reportError(tr("Failed to save custom categories"));
-      return;
+      return false;
     }
 
     savingMap = true;
@@ -413,12 +445,12 @@ void CategoryFactory::saveCategories()
       line.append(QByteArray::number(nexMap.second.ID())).append("\n");
       if (nexusMapFile->write(line) != line.size()) {
         reportError(tr("Failed to save nexus category mappings"));
-        return;
+        return false;
       }
     }
     if (!nexusMapFile->flush()) {
       reportError(tr("Failed to save nexus category mappings"));
-      return;
+      return false;
     }
 
     savingMap = false;
@@ -427,7 +459,7 @@ void CategoryFactory::saveCategories()
         (!rollback.open(QIODevice::WriteOnly) ||
          rollback.write(previous) != previous.size() || !rollback.flush())) {
       reportError(tr("Failed to save custom categories"));
-      return;
+      return false;
     }
     categoryFile.commit();
     savingMap = true;
@@ -447,10 +479,9 @@ void CategoryFactory::saveCategories()
   } catch (const std::exception&) {
     reportError(savingMap ? tr("Failed to save nexus category mappings")
                           : tr("Failed to save custom categories"));
-    return;
+    return false;
   }
-
-  emit categoriesSaved();
+  return true;
 }
 
 int CategoryFactory::nextCategoryID(int id) const
@@ -465,12 +496,15 @@ int CategoryFactory::addCategory(const QString& name,
                                  const std::vector<NexusCategory>& nexusCats,
                                  int parentID)
 {
-  const int id = nextCategoryID();
-  addCategory(id, name, nexusCats, categoryExists(parentID) ? parentID : 0);
-  setParents();
-
-  saveCategories();
-  return id;
+  CategoryFactory pending;
+  pending.copyCatalog(*this);
+  if (pending.m_Categories.empty()) {
+    pending.reset();
+  }
+  const int id = pending.nextCategoryID();
+  pending.addCategory(id, name, nexusCats, categoryExists(parentID) ? parentID : 0);
+  pending.setParents();
+  return saveCatalog(pending) ? id : -1;
 }
 
 void CategoryFactory::addCategory(int id, const QString& name, int parentID)
@@ -557,18 +591,24 @@ CategoryFactory::uniqueNexusCategories(const std::vector<NexusCategory>& nexusCa
   return candidates;
 }
 
-void CategoryFactory::setNexusCategories(
+bool CategoryFactory::setNexusCategories(
     const std::vector<CategoryFactory::NexusCategory>& nexusCats, bool matchNames,
     bool createMissing)
 {
-  if (!categoriesReadable()) {
-    saveCategories();  // give the same one-time read error as a manual save
-    return;
-  }
   const auto candidates = uniqueNexusCategories(nexusCats);
   if (createMissing && candidates.empty()) {
-    return;
+    return false;
   }
+  CategoryFactory pending;
+  pending.copyCatalog(*this);
+  pending.mergeNexusCategories(candidates, matchNames, createMissing);
+  return saveCatalog(pending);
+}
+
+void CategoryFactory::mergeNexusCategories(
+    const std::vector<CategoryFactory::NexusCategory>& candidates, bool matchNames,
+    bool createMissing)
+{
   if (m_Categories.empty()) {
     reset();
   }
@@ -659,7 +699,6 @@ void CategoryFactory::setNexusCategories(
   }
 
   m_NexusMap = std::move(refreshed);
-  saveCategories();
 }
 
 bool CategoryFactory::isNexusGameRootCategory(const QString& name, int nexusID,

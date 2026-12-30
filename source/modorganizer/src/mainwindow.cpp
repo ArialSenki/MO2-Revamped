@@ -7922,7 +7922,12 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
 
   // Import is also offered to existing instances. Keep their IDs and mappings
   // and publish a single complete list before checking mods for deleted IDs.
-  m_CategoryFactory.setNexusCategories(categories, true, true);
+  if (!m_CategoryFactory.setNexusCategories(categories, true, true)) {
+    // The factory kept the previous catalogue and reported the write
+    // error. Keep the existing filter selection and mod assignments too.
+    return;
+  }
+  ui->modList->refreshFilters();
 }
 
 void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVariant,
@@ -8448,14 +8453,20 @@ void MainWindow::askFirstStartQuestions()
 
     const int categoryChoice = setup.exec();
     if (categoryChoice == ImportNexus) {
+      // The reply commits both files. Saving the old list here would announce
+      // a successful change even if the request or the subsequent write fails.
       importCategories(false);
-    } else if (categoryChoice == DoNothing) {
-      m_CategoryFactory.reset();
-    } else if (categoryChoice == OldDefaults) {
-      m_CategoryFactory.loadCategories();
+    } else {
+      if (categoryChoice == DoNothing) {
+        m_CategoryFactory.reset();
+      } else if (categoryChoice == OldDefaults) {
+        m_CategoryFactory.loadCategories();
+      }
+      m_CategoryFactory.saveCategories();
     }
-    m_CategoryFactory.saveCategories();
 
+    // This flag gates the guide and pending collections. It records that the
+    // user answered the question, independently of the asynchronous request.
     m_OrganizerCore.settings().setFirstStart(false);
   } else {
     if (m_LastVersion < QVersionNumber(2, 5) &&

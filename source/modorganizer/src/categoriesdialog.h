@@ -55,12 +55,13 @@ public:
   // also saves and restores geometry
   //
   int exec() override;
+  void done(int result) override;
 
   /**
-   * @brief store changes here to the global categories store (categories.h)
-   *
+   * @brief Save edits. After an accepted dialog the changes are already saved.
+   * @return false if the files couldn't be written, leaving the old data intact.
    **/
-  void commitChanges();
+  bool commitChanges();
 
   // the id of the Nexus request the dialog waits for; replies to any other
   // request (an update check, the main window's own import) aren't its own
@@ -105,6 +106,8 @@ private:
 private:
   Ui::CategoriesDialog* ui;
   int m_ContextRow;
+  bool m_committing    = false;
+  bool m_savedOnAccept = false;
 
   std::set<int> m_IDs;
   std::set<int> m_reservedIDs;

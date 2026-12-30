@@ -550,11 +550,12 @@ void unreadable(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved
       }
       CHECK(kit::logHas("can't be read"));
       const int closed = closer.closed;
-      cf.addCategory("Three", {}, 0);  // a save: refused, and said
+      CHECK(cf.addCategory("Three", {}, 0) == -1);
+      CHECK(cf.getCategoryID("Three") == -1);
       CHECK(closer.closed == closed + 1);
       CHECK(closer.texts.back().contains("can't be read"));
       const auto count = cf.numCategories();
-      cf.setNexusCategories({Nexus("Unsaved", 100)}, true, true);
+      CHECK(!cf.setNexusCategories({Nexus("Unsaved", 100)}, true, true));
       CHECK(cf.numCategories() == count && cf.resolveNexusID(100) == 0);
       CHECK(closer.closed == closed + 1);
       if (whole != INVALID_HANDLE_VALUE) {
@@ -564,8 +565,9 @@ void unreadable(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved
     // free again, but what was read is still a part: a save is still refused, and not
     // said again at every change
     const int told = closer.closed;
-    cf.saveCategories();
-    cf.addCategory("Four", {}, 0);
+    CHECK(!cf.saveCategories());
+    CHECK(cf.addCategory("Four", {}, 0) == -1);
+    CHECK(cf.getCategoryID("Four") == -1);
     CHECK(closer.closed == told);
     CHECK(saved == savedBefore);
     CHECK(kit::read(g_dir + "/categories.dat") == cats);
@@ -573,7 +575,7 @@ void unreadable(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved
     // read again: saved as usual
     cf.loadCategories();
     CHECK(cf.categoriesReadable());
-    cf.addCategory("Three", {}, 0);
+    CHECK(cf.addCategory("Three", {}, 0) == 3);
     CHECK(saved == savedBefore + 1);
     CHECK(kit::read(g_dir + "/categories.dat").contains("|Three|"));
     CHECK(kit::read(g_dir + "/categories.dat").contains("2|Two|1"));
@@ -610,7 +612,7 @@ void fullDisk(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved)
     {
       // the small file written in one go fits; the long one doesn't
       faultseam::FailWrites full(L"Qt6Core.dll", L"full-temp", ERROR_DISK_FULL, 4096);
-      cf.saveCategories();
+      CHECK(!cf.saveCategories());
       CHECK(full.failed() > 0);
     }
     qputenv("TMP", tmp);
@@ -632,7 +634,7 @@ void fullDisk(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved)
   qputenv("TEMP", QDir::toNativeSeparators(temp).toLocal8Bit());
   {
     faultseam::FailWrites full(L"Qt6Core.dll", L"full-temp");
-    cf.saveCategories();
+    CHECK(!cf.saveCategories());
     CHECK(full.failed() > 0);
   }
   qputenv("TMP", tmp);
@@ -640,6 +642,48 @@ void fullDisk(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved)
   CHECK(closer.closed == closed + 1);
   CHECK(kit::read(g_dir + "/categories.dat") == "1|One|0\n2|Two|1\n");
   CHECK(kit::read(g_dir + "/nexuscatmap.dat") == "1|Nexus One|5\n");
+}
+
+// A Nexus refresh must not expose new local IDs while the previous mappings
+// remain on disk. Retrying after the lock is released needs no reload.
+void blockedImport(CategoryFactory& cf, kit::DialogCloser& closer)
+{
+  data("9|Gameplay|0\n48|Overhauls|9\n17|UI|0\n", "48|Custom|65\n");
+  cf.loadCategories();
+  const auto originalList = kit::read(g_dir + "/categories.dat");
+  const auto originalMap = kit::read(g_dir + "/nexuscatmap.dat");
+  const auto count = cf.numCategories();
+  const auto localID = [&](int id) { return cf.getCategoryID(cf.resolveNexusID(id)); };
+  const std::vector<Nexus> incoming{
+      Nexus("User Interface", 42), Nexus("New entry", 81), Nexus("Renamed", 65)};
+  int saved = 0;
+  const auto conn = QObject::connect(&cf, &CategoryFactory::categoriesSaved, [&] {
+    ++saved;
+    CHECK(localID(42) == 17 && localID(81) == 1 && localID(65) == 48);
+    CHECK(cf.getCategoryID("New entry") == 1);
+  });
+  const int closed = closer.closed;
+  HANDLE held = ::CreateFileW(
+      QDir::toNativeSeparators(g_dir + "/nexuscatmap.dat").toStdWString().c_str(),
+      GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+      nullptr);
+  CHECK(held != INVALID_HANDLE_VALUE);
+  CHECK(!cf.setNexusCategories(incoming, true, true));
+  ::CloseHandle(held);
+  CHECK(closer.closed == closed + 1 && saved == 0);
+  CHECK(cf.categoriesReadable() && cf.numCategories() == count);
+  CHECK(cf.getCategoryID("New entry") == -1 && !cf.categoryExists(1));
+  CHECK(localID(42) == 0 && localID(81) == 0 && localID(65) == 48);
+  CHECK(cf.isDescendantOf(48, 9) && cf.hasChildren(cf.getCategoryIndex(9)));
+  CHECK(kit::read(g_dir + "/categories.dat") == originalList);
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat") == originalMap);
+
+  CHECK(cf.setNexusCategories(incoming, true, true));
+  QObject::disconnect(conn);
+  CHECK(saved == 1 && cf.numCategories() == count + 1);
+  cf.loadCategories();
+  CHECK(localID(42) == 17 && localID(81) == 1 && localID(65) == 48);
+  CHECK(cf.isDescendantOf(48, 9) && cf.getCategoryID("New entry") == 1);
 }
 
 }  // namespace
@@ -669,6 +713,7 @@ int main(int argc, char** argv)
   importCategories(cf);
   cycles(cf);
   gameRoots();
+  blockedImport(cf, closer);
 
   // saving when the temporary file can't be made: a box says so and nothing is announced
   int saved = 0;
@@ -681,12 +726,12 @@ int main(int argc, char** argv)
   const QByteArray oldTemp = qgetenv("TEMP");
   qputenv("TMP", "Q:\\no\\such\\temp");
   qputenv("TEMP", "Q:\\no\\such\\temp");
-  cf.saveCategories();
+  CHECK(!cf.saveCategories());
   qputenv("TMP", oldTmp);
   qputenv("TEMP", oldTemp);
   CHECK(closer.closed >= 1);
   CHECK(saved == 0);
-  cf.saveCategories();
+  CHECK(cf.saveCategories());
   CHECK(saved == 1);
 
   // the mappings can't be replaced (another program holds the file and doesn't let it
@@ -701,17 +746,22 @@ int main(int argc, char** argv)
       GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
       nullptr);
   CHECK(held != INVALID_HANDLE_VALUE);
-  cf.addCategory("Two", {}, 0);  // adds and saves
+  CHECK(cf.addCategory("Two", {Nexus("Second", 88)}, 1) == -1);
   ::CloseHandle(held);
   CHECK(closer.closed == closed + 1);
   CHECK(closer.texts.back().contains("nexus category mappings"));
   CHECK(saved == 1);
   CHECK(kit::read(g_dir + "/nexuscatmap.dat") == oldMap);
   CHECK(kit::read(g_dir + "/categories.dat") == oldCategories);
-  cf.saveCategories();
+  CHECK(cf.numCategories() == 2 && cf.getCategoryID("Two") == -1);
+  CHECK(!cf.categoryExists(2) && !cf.hasChildren(cf.getCategoryIndex(1)));
+  CHECK(cf.resolveNexusID(88) == 0);
+  CHECK(cf.addCategory("Two", {Nexus("Second", 88)}, 1) == 2);
   CHECK(saved == 2);
+  CHECK(cf.hasChildren(cf.getCategoryIndex(1)));
+  CHECK(cf.getCategoryID(cf.resolveNexusID(88)) == 2);
   CHECK(kit::read(g_dir + "/categories.dat").contains("|Two|"));
-  CHECK(kit::read(g_dir + "/nexuscatmap.dat") == oldMap);
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat") == oldMap + "2|Second|88\n");
 
   // There was no local file to restore on this failed first save.
   data(nullptr, "1|Nexus One|5\n");
@@ -721,7 +771,7 @@ int main(int argc, char** argv)
       GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
       nullptr);
   CHECK(held != INVALID_HANDLE_VALUE);
-  cf.saveCategories();
+  CHECK(!cf.saveCategories());
   ::CloseHandle(held);
   CHECK(saved == 2);
   CHECK(!QFile::exists(g_dir + "/categories.dat"));

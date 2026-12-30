@@ -63,6 +63,15 @@ ModList::ModList(IModListHost& host, QObject* parent)
     : QAbstractItemModel(parent), m_Host(host), m_InNotifyChange(false)
 {
   m_LastCheck.start();
+  // Plugin edits bypass the list's actions. Resolve the name when the event
+  // arrives, since a refresh can renumber the rows in the meantime.
+  connect(&CategoryFactory::instance(), &CategoryFactory::modCategoriesChanged, this,
+          [this](const QString& name) {
+            const auto row = ModInfo::getIndex(name);
+            if (row < ModInfo::getNumMods()) {
+              notifyChange(static_cast<int>(row));
+            }
+          }, Qt::QueuedConnection);
 }
 
 ModList::~ModList()

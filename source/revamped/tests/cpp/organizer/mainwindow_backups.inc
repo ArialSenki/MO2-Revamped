@@ -1039,6 +1039,7 @@ void firstStartQuestions()
     w.settings->setFirstStart(true);
     MainWindow& win = w.open();
     // a question already open: asked once it is answered
+    QSignalSpy saved(&factory, &CategoryFactory::categoriesSaved);
     QDialog other;
     other.setModal(true);
     other.show();
@@ -1063,7 +1064,12 @@ void firstStartQuestions()
     } else if (choice == "Use old category defaults") {
       CHECK(factory.numCategories() > 1);
     }
-    CHECK(QFileInfo::exists(categories));
+    if (choice == "Import Nexus categories") {
+      // The stub has queued the request but has not supplied a reply.
+      CHECK(saved.count() == 0);
+    } else {
+      CHECK(QFileInfo::exists(categories));
+    }
   }
   // not connected to Nexus: no import offered
   {

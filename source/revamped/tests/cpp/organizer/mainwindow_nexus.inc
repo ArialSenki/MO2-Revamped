@@ -950,14 +950,51 @@ void nexusCategoryImport()
   // nothing was asked: an answer is someone else's
   gameInfoAnswer(win, "skyrimspecialedition", answer, -1);
   CHECK(names() == mine);
+  // Both files read correctly at startup. A lock imposed before the reply
+  // can still prevent the first write or the second replacement.
+  const QString localFile = data + "/categories.dat";
+  const QString mapFile   = data + "/nexuscatmap.dat";
+  const auto localBefore  = kit::read(localFile);
+  const auto mapBefore    = kit::read(mapFile);
+  for (const auto& path : {localFile, mapFile}) {
+    importFromNexus(win);
+    const int blocked = nexus.nextRequest - 1;
+    mw::calls.clear();
+    {
+      Held held(path);
+      Dialogs d({[&](QDialog* dlg) {
+        // The modal error itself processes events, including timers which
+        // can save mod metadata. Only the original list may be visible.
+        CHECK(names() == mine && factory.resolveNexusID(42) == 0);
+        CHECK(factory.getCategoryID(factory.resolveNexusID(77)) == 29);
+        CHECK(mod("Existing")->primaryCategory() == 29);
+        dlg->accept();
+      }});
+      gameInfoAnswer(win, "skyrimspecialedition", answer, blocked);
+      CHECK(d.done() && d.extra == 0 && d.saw("Failed to save"));
+    }
+    CHECK(saved.count() == 0 && !mw::called("modlist filters"));
+    CHECK(mw::count("modlist change") == 0);
+    CHECK(names() == mine && factory.resolveNexusID(42) == 0);
+    CHECK(factory.getCategoryID(factory.resolveNexusID(77)) == 29);
+    CHECK(factory.getCategoryID(factory.resolveNexusID(78)) == 5);
+    CHECK(mod("Existing")->getCategories() == std::set<int>({5, 29}));
+    CHECK(mod("Existing")->primaryCategory() == 29);
+    CHECK(kit::read(localFile) == localBefore && kit::read(mapFile) == mapBefore);
+    // The failure consumes the reply. A retry needs a new request.
+    gameInfoAnswer(win, "skyrimspecialedition", answer, blocked);
+    CHECK(saved.count() == 0 && names() == mine);
+  }
   importFromNexus(win);
   const int request = nexus.nextRequest - 1;
   gameInfoAnswer(win, "skyrimspecialedition", answer, request + 100);
   CHECK(names() == mine);
   CHECK(saved.count() == 0);
+  mw::calls.clear();
   gameInfoAnswer(win, "skyrimspecialedition", answer, request);
   const QStringList imported{"Armour", "Mine", "Nested", "None", "UI", "Weapons"};
   CHECK(saved.count() == 1);
+  CHECK(mw::count("modlist filters") == 1);
   CHECK(names() == imported);
   const auto linked = [&](int id) {
     return factory.getCategoryID(factory.resolveNexusID(id));

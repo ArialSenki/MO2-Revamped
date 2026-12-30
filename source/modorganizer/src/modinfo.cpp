@@ -71,6 +71,23 @@ namespace
 {
 // the tests' stand-in for MOShared::shellRemove(); null in the program
 ModInfo::Remover g_remover = nullptr;
+
+// A plugin must be able to use the exact same name after a save and reload.
+// Silently cleaning it could target another category or create a duplicate.
+bool validPluginCategoryName(const QString& name)
+{
+  return !name.trimmed().isEmpty() && name.isValidUtf16() &&
+         !name.contains(QChar::Null) && CategoryFactory::cleanCategoryName(name) == name;
+}
+
+void notifyPluginCategoryChange(const ModInfo& mod)
+{
+  // A plugin can still hold the previous object after a mod list refresh.
+  const auto name = mod.internalName();
+  if (ModInfo::getByName(name).data() == &mod) {
+    emit CategoryFactory::instance().modCategoriesChanged(name);
+  }
+}
 }  // namespace
 
 void ModInfo::setRemoveForTest(Remover remover)
@@ -668,7 +685,7 @@ void ModInfo::setVersion(const VersionInfo& version)
 void ModInfo::addCategory(const QString& categoryName)
 {
   auto& catalog = CategoryFactory::instance();
-  if (!catalog.categoriesReadable()) {
+  if (!catalog.categoriesReadable() || !validPluginCategoryName(categoryName)) {
     return;
   }
   // Plugins pass just the name. Two branches with the same label cannot
@@ -677,14 +694,23 @@ void ModInfo::addCategory(const QString& categoryName)
   if (!id || *id == 0) {
     return;
   }
-  setCategory(*id == -1 ? catalog.addCategory(categoryName, {}, 0) : *id, true);
+  const int assigned = *id == -1 ? catalog.addCategory(categoryName, {}, 0) : *id;
+  if (assigned > 0 && !m_Categories.contains(assigned)) {
+    setCategory(assigned, true);
+    if (m_Categories.contains(assigned)) {
+      notifyPluginCategoryChange(*this);
+    }
+  }
 }
 
 bool ModInfo::removeCategory(const QString& categoryName)
 {
   const auto& catalog = CategoryFactory::instance();
-  const auto id       = catalog.uniqueCategoryID(categoryName);
-  if (!catalog.categoriesReadable() || !id || *id <= 0) {
+  if (!catalog.categoriesReadable() || !validPluginCategoryName(categoryName)) {
+    return false;
+  }
+  const auto id = catalog.uniqueCategoryID(categoryName);
+  if (!id || *id <= 0) {
     return false;
   }
   // categorySet also includes a parent inherited through a child, which
@@ -693,7 +719,11 @@ bool ModInfo::removeCategory(const QString& categoryName)
     return false;
   }
   setCategory(*id, false);
-  return !m_Categories.contains(*id);
+  if (m_Categories.contains(*id)) {
+    return false;
+  }
+  notifyPluginCategoryChange(*this);
+  return true;
 }
 
 QStringList ModInfo::categories() const

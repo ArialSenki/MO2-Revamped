@@ -1105,6 +1105,19 @@ void testSetData()
   QSignalSpy before(r.list.get(), &ModList::aboutToChangeData);
   QSignalSpy after(r.list.get(), &ModList::postDataChanged);
   QSignalSpy renamed(r.list.get(), &ModList::modRenamed);
+  // A plugin edit invalidates only the affected row. An obsolete name must
+  // never turn into a model reset or an update for row zero.
+  QSignalSpy resetByCategory(r.list.get(), &QAbstractItemModel::modelReset);
+  CategoryFactory::instance().modCategoriesChanged("C");
+  CategoryFactory::instance().modCategoriesChanged("Missing");
+  QCoreApplication::sendPostedEvents(r.list.get(), QEvent::MetaCall);
+  CHECK(changed.count() == 1 && resetByCategory.isEmpty());
+  if (changed.count() == 1) {
+    CHECK(changed.first().at(0).toModelIndex() == r.ix("C", 0));
+    CHECK(changed.first().at(1).toModelIndex() ==
+          r.ix("C", r.list->columnCount() - 1));
+  }
+  changed.clear();
   const auto set = [&](const QString& n, int column, const QVariant& v, int role = Qt::EditRole) {
     return r.list->setData(r.ix(n, column), v, role);
   };

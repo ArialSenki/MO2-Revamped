@@ -759,6 +759,73 @@ void categories()
   CHECK(metaValue("FromNexus", "category").toString() == "10,");
 }
 
+void pluginCategories()
+{
+  auto& factory       = CategoryFactory::instance();
+  const auto original = qApp->property("dataPath").toString();
+  const auto path     = g_root + "/pluginCategories";
+  const auto file     = path + "/categories.dat";
+  kit::write(file, "10|AB|0\n20|A B|0\n30|Other|0\n40|Duplicate|10\n50|Duplicate|20\n");
+  kit::write(path + "/nexuscatmap.dat", "");
+  qApp->setProperty("dataPath", path);
+  factory.loadCategories();
+  const auto count = factory.numCategories();
+  const auto bytes = kit::read(file);
+  auto mod         = only("PluginCategories", {{"category", "10,20,40"}});
+  const auto ids   = mod->getCategories();
+  QSignalSpy changed(&factory, &CategoryFactory::modCategoriesChanged);
+  QSignalSpy saved(&factory, &CategoryFactory::categoriesSaved);
+
+  // Neither create a duplicate nor silently address AB or A B by another name.
+  const QStringList invalid{"A|B", "A|B", "|", "A\rB", "A\nB", "", "  \t ",
+                            QStringLiteral("A\0B"), QString(1, QChar(0xd800)),
+                            "Duplicate"};
+  for (const auto& name : invalid) {
+    mod->addCategory(name);
+    CHECK(!mod->removeCategory(name));
+  }
+  CHECK(factory.numCategories() == count && kit::read(file) == bytes);
+  CHECK(mod->getCategories() == ids && mod->primaryCategory() == 10);
+  CHECK(changed.isEmpty() && saved.isEmpty());
+
+  // Existing categories do not save the catalog. Notify the mod list once
+  // for each real change, even when the plugin repeats its request.
+  mod->addCategory("Other");
+  mod->addCategory("Other");
+  CHECK(mod->categorySet(30) && changed.count() == 1);
+  CHECK(!changed.isEmpty() && changed.first().first().toString() == mod->internalName());
+  CHECK(mod->removeCategory("Other"));
+  CHECK(!mod->removeCategory("Other"));
+  CHECK(mod->getCategories() == ids && changed.count() == 2 && saved.isEmpty());
+
+  // The catalog became unwritable after it was loaded. Only a successful
+  // retry may assign the new ID or announce it to the filters.
+  {
+    Hold locked(file);
+    CHECK(locked.ok());
+    kit::DialogCloser closer;
+    mod->addCategory("Retry");
+    CHECK(closer.closed == 1);
+  }
+  CHECK(factory.getCategoryID("Retry") == -1 && kit::read(file) == bytes);
+  CHECK(mod->getCategories() == ids && changed.count() == 2 && saved.isEmpty());
+  mod->addCategory("Retry");
+  mod->addCategory("Retry");
+  CHECK(factory.numCategories() == count + 1 && mod->categories().contains("Retry"));
+  CHECK(changed.count() == 3 && saved.count() == 1);
+  CHECK(mod->removeCategory("Retry") && changed.count() == 4);
+  mod->saveMeta();
+  CHECK(metaValue("PluginCategories", "category").toString() == "10,20,40");
+
+  // An old plugin reference must not update a replacement with the same name.
+  const auto current = only("PluginCategories");
+  mod->addCategory("Other");
+  CHECK(mod->removeCategory("Other"));
+  CHECK(current->getCategories() == ids && changed.count() == 4);
+  qApp->setProperty("dataPath", original);
+  factory.loadCategories();
+}
+
 void categoryPersistence()
 {
   // An unquoted INI list is returned by QSettings as a QStringList.
@@ -1929,6 +1996,7 @@ int main(int argc, char** argv)
       {"saving", saving},
       {"updates", updates},
       {"categories", categories},
+      {"pluginCategories", pluginCategories},
       {"categoryPersistence", categoryPersistence},
       {"categorySourceChanges", categorySourceChanges},
       {"descriptionsAndContents", descriptionsAndContents},
