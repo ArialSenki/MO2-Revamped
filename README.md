@@ -11,7 +11,7 @@ Manage mods for several games from one installation. Try a new load order in a s
 | Platform | Download | When to use it |
 | --- | --- | --- |
 | Windows x64 | **[2.0.0 stable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** · [What's new](docs/Windows-2.0.0.md) | New installations and updates, including RC.7. |
-| Linux x86-64 | **[1.0.0 RC.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1)** · [Linux guide](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/linux-wine-proton.md) | Release candidate for testing with native Steam and Proton Experimental. Look under Optional files on Nexus. |
+| Linux x86-64 | **[1.0.0 RC.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1)** · [Linux guide](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/linux-wine-proton.md) | Release candidate for testing with native Steam and Proton Experimental. Choose the Linux file under Main files on Nexus. |
 | Windows x64 | [RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Earlier builds](HISTORY.md) | If you need a specific older version. Back up your data first. |
 
 ### What's new in 2.0.0
