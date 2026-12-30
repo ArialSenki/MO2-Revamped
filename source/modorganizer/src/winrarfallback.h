@@ -36,8 +36,15 @@ bool canHandle(const QString& archivePath);
 QString version(const QString& winrar);
 bool isPatched(const QString& winrar);
 
-// Extract into a fresh destination with a write-restricted Windows token and
-// a one-process job. Never reuse an existing folder or run without isolation.
+namespace detail
+{
+// The selected archive and its consecutive local volumes, in staging order.
+QStringList archiveInputs(const QString& archive);
+}
+
+// Use a one-process job with a private AppContainer for signed WinRAR or a
+// write-restricted token for the console and legacy paths. Never reuse an
+// existing destination or retry outside the chosen isolation mode.
 // Only verified WinRAR versions >= 7.13 are allowed. On failure the extractor
 // removes its own partial tree and sets error (empty for user cancellation).
 // On success the caller owns the folder. incomplete indicates non-fatal errors.

@@ -137,6 +137,26 @@ void versions()
 void isolation(QWidget& parent)
 {
   const QString base = g_root + "/isolated extraction";
+  // Split volumes keep their complete names. Stop at a gap and leave
+  // similarly named archives alone.
+  const QDir pieces(base + "/pieces");
+  const auto part = [&pieces](const QString& name) { return pieces.absoluteFilePath(name); };
+  for (const auto* name : {"set.7z.001", "set.7z.002", "set.7z.004", "other.7z.003",
+                           "set.part01.rar", "set.part02.rar", "set.zip", "set.z01",
+                           "single.7z", "set.rar", "set.r00", "set.r01"}) {
+    kit::write(part(name), "part");
+  }
+  const auto inputs = [&part](const QString& name) {
+    return WinRARFallback::detail::archiveInputs(part(name));
+  };
+  CHECK((inputs("set.7z.001") == QStringList{part("set.7z.001"), part("set.7z.002")}));
+  CHECK((inputs("set.part01.rar") ==
+         QStringList{part("set.part01.rar"), part("set.part02.rar")}));
+  CHECK((inputs("set.zip") == QStringList{part("set.zip"), part("set.z01")}));
+  CHECK((inputs("set.rar") ==
+         QStringList{part("set.rar"), part("set.r00"), part("set.r01")}));
+  CHECK(inputs("single.7z") == QStringList{part("single.7z")});
+
   const QString archive = base + "/input/isolated input.rar";
   const QString dest = base + "/output folder";
   kit::write(archive, "sample");

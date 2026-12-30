@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QUuid>
 #include <QVersionNumber>
 #include <QProgressDialog>
@@ -26,6 +27,8 @@
 
 #include <windows.h>
 #include <aclapi.h>
+#include <userenv.h>
+#pragma comment(lib, "userenv.lib")
 #include <wincrypt.h>
 #include <wintrust.h>
 #include <softpub.h>
@@ -69,24 +72,11 @@ bool grantPrivateObjects(HANDLE token, PSID sid)
   return ::SetTokenInformation(token, TokenDefaultDacl, &updated, sizeof(updated));
 }
 
-// Windows checks writes against both the user's normal rights and the
-// restricting SIDs. Give a fresh SID access only to a newly created tree.
-// Never add an ACE to the user's archive, WinRAR installation or temp folder.
-env::HandlePtr createExtractionFolder(const std::wstring& path, PSID sid)
+// The console extractor works with a write-restricted token. The desktop
+// build needs system services that do not start with that kind of token.
+env::HandlePtr restrictWrites(HANDLE source, PSID sid)
 {
-  HANDLE source = nullptr;
-  constexpr DWORD access = TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY |
-                           TOKEN_ADJUST_DEFAULT;
-  if (!::OpenProcessToken(::GetCurrentProcess(), access, &source)) {
-    return {};
-  }
-  const env::HandlePtr token(source);
-  alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
   DWORD size = 0;
-  if (!::GetTokenInformation(source, TokenUser, user, sizeof(user), &size)) {
-    return {};
-  }
-
   SID_IDENTIFIER_AUTHORITY authority = SECURITY_NT_AUTHORITY;
   if (!::InitializeSid(sid, &authority, 5)) {
     return {};
@@ -129,18 +119,49 @@ env::HandlePtr createExtractionFolder(const std::wstring& path, PSID sid)
     return {};
   }
 
-  constexpr DWORD inherit = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
-  // Set low integrity on the child token and on the new directory, without
-  // changing an existing object's label or requesting elevated privileges.
   alignas(SID) BYTE low[SECURITY_MAX_SID_SIZE]{};
   size = sizeof(low);
   TOKEN_MANDATORY_LABEL label{{low, SE_GROUP_INTEGRITY}};
+  if (!::CreateWellKnownSid(WinLowLabelSid, nullptr, low, &size) ||
+      !::SetTokenInformation(limited, TokenIntegrityLevel, &label,
+                             sizeof(label) + ::GetLengthSid(low))) {
+    return {};
+  }
+  return restricted;
+}
+
+// Windows checks writes against both the user's normal rights and the
+// restricting SIDs. Give a fresh SID access only to a newly created tree.
+// Never add an ACE to the user's archive, WinRAR installation or temp folder.
+env::HandlePtr createExtractionFolder(const std::wstring& path, PSID sid,
+                                      bool container, bool readOnly = false)
+{
+  HANDLE source = nullptr;
+  constexpr DWORD access = TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY |
+                           TOKEN_ADJUST_DEFAULT;
+  if (!::OpenProcessToken(::GetCurrentProcess(), container ? TOKEN_QUERY : access, &source)) {
+    return {};
+  }
+  env::HandlePtr token(source);
+  alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+  DWORD size = 0;
+  if (!::GetTokenInformation(source, TokenUser, user, sizeof(user), &size)) {
+    return {};
+  }
+
+  if (!container) {
+    token = restrictWrites(source, sid);
+    if (!token) {
+      return {};
+    }
+  }
+  constexpr DWORD inherit = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+  alignas(SID) BYTE low[SECURITY_MAX_SID_SIZE]{};
+  size = sizeof(low);
   alignas(ACL) BYTE labelBuffer[sizeof(ACL) + sizeof(SYSTEM_MANDATORY_LABEL_ACE) +
                                 SECURITY_MAX_SID_SIZE]{};
   PACL labels = reinterpret_cast<PACL>(labelBuffer);
   if (!::CreateWellKnownSid(WinLowLabelSid, nullptr, low, &size) ||
-      !::SetTokenInformation(limited, TokenIntegrityLevel, &label,
-                             sizeof(label) + ::GetLengthSid(low)) ||
       !::InitializeAcl(labels, sizeof(labelBuffer), ACL_REVISION) ||
       !::AddMandatoryAce(labels, ACL_REVISION, inherit,
                          SYSTEM_MANDATORY_LABEL_NO_WRITE_UP, low)) {
@@ -157,9 +178,10 @@ env::HandlePtr createExtractionFolder(const std::wstring& path, PSID sid)
   if (!::InitializeAcl(acl, sizeof(buffer), ACL_REVISION) ||
       !::AddAccessAllowedAceEx(acl, ACL_REVISION, inherit, FILE_ALL_ACCESS,
                                reinterpret_cast<TOKEN_USER*>(user)->User.Sid) ||
-      !::AddAccessAllowedAceEx(acl, ACL_REVISION, inherit, modify, sid) ||
-      !::AddAccessAllowedAceEx(acl, ACL_REVISION, inherit | INHERIT_ONLY_ACE,
-                               DELETE, sid) ||
+      !::AddAccessAllowedAceEx(acl, ACL_REVISION, inherit,
+                               readOnly ? FILE_GENERIC_READ | FILE_GENERIC_EXECUTE : modify, sid) ||
+      (!readOnly && !::AddAccessAllowedAceEx(acl, ACL_REVISION, inherit | INHERIT_ONLY_ACE,
+                                             DELETE, sid)) ||
       !::InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION) ||
       !::SetSecurityDescriptorDacl(&descriptor, TRUE, acl, FALSE) ||
       !::SetSecurityDescriptorSacl(&descriptor, TRUE, labels, FALSE) ||
@@ -168,7 +190,7 @@ env::HandlePtr createExtractionFolder(const std::wstring& path, PSID sid)
       !::CreateDirectoryW(path.c_str(), &attributes)) {
     return {};
   }
-  return restricted;
+  return token;
 }
 
 // Pin the directory until the extractor has exited. Require a local volume
@@ -348,7 +370,7 @@ bool winrarPublisher(HANDLE file, const std::wstring& path)
 
 // Keep the local directories and files pinned until CreateProcessAsUserW.
 // Never accept a junction, symlink or multiply linked executable.
-struct ConsoleCandidate
+struct ExtractorFiles
 {
   std::vector<env::HandlePtr> pins;
 
@@ -382,6 +404,14 @@ struct ConsoleCandidate
     }
   }
 
+  bool signedFile(const QString& path, bool extractor = true)
+  {
+    HANDLE file = pin(path);
+    const auto full = QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
+    return file && winrarPublisher(file, full.toStdWString()) &&
+           (!extractor || WinRARFallback::isPatched(path));
+  }
+
   bool eligible(const QString& gui, const QString& console, const QString& archive)
   {
     if (QFileInfo(archive).suffix().compare("rar", Qt::CaseInsensitive) != 0 ||
@@ -396,20 +426,107 @@ struct ConsoleCandidate
         !(magic[6] == 0 || (bytes == 8 && magic[6] == 1 && magic[7] == 0))) {
       return false;
     }
-    const auto signedFile = [&](const QString& path) {
-      HANDLE file = pin(path);
-      return file && winrarPublisher(file, QDir::toNativeSeparators(
-                                              QFileInfo(path).absoluteFilePath()).toStdWString()) &&
-             WinRARFallback::isPatched(path);
-    };
     return signedFile(gui) && signedFile(console) &&
            MOBase::getFileVersion(gui) == MOBase::getFileVersion(console);
   }
 };
 
+// No capabilities. The scoped profile is never reused across archives, and
+// is removed only if this invocation successfully created it.
+class ExtractionProfile
+{
+public:
+  bool create(PSID sid)
+  {
+    m_name = L"MO2.WinRAR." + QUuid::createUuid().toString(QUuid::Id128).toStdWString();
+    PSID identity = nullptr;
+    const HRESULT hr = ::CreateAppContainerProfile(
+        m_name.c_str(), m_name.c_str(), L"MO2 WinRAR", nullptr, 0, &identity);
+    if (FAILED(hr)) {
+      log::warn("could not create WinRAR AppContainer ({})", static_cast<long>(hr));
+      return false;
+    }
+    m_created = true;
+    const auto release = qScopeGuard([&] { ::FreeSid(identity); });
+    return ::CopySid(SECURITY_MAX_SID_SIZE, sid, identity);
+  }
+
+  ~ExtractionProfile()
+  {
+    if (!m_created) {
+      return;
+    }
+    HRESULT hr = E_FAIL;
+    for (int attempt = 0; attempt < 10; ++attempt) {
+      hr = ::DeleteAppContainerProfile(m_name.c_str());
+      if (SUCCEEDED(hr)) {
+        return;
+      }
+      ::Sleep(50);
+    }
+    log::warn("could not retire WinRAR AppContainer {} ({})",
+              QString::fromStdWString(m_name), static_cast<long>(hr));
+  }
+
+  ExtractionProfile() = default;
+  ExtractionProfile(const ExtractionProfile&) = delete;
+  ExtractionProfile& operator=(const ExtractionProfile&) = delete;
+
+private:
+  std::wstring m_name;
+  bool m_created = false;
+};
+
+// New files inherit the private directory's ACL. Copy in bounded chunks so
+// a slow or large archive can be cancelled before the worker starts.
+bool copyInput(const QString& from, const QString& to, QProgressDialog& progress,
+               const std::function<qint64()>& available, bool& lowSpace)
+{
+  QFile input(from);
+  QFile output(to);
+  if (!input.open(QIODevice::ReadOnly) ||
+      !output.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+    return false;
+  }
+  const auto enough = [&](qint64 bytes) {
+    const auto free = available();
+    lowSpace = free < qint64(Revamped::ExtractionBudget::reserve) ||
+               free - qint64(Revamped::ExtractionBudget::reserve) < bytes;
+    return !lowSpace;
+  };
+  qint64 left = input.size();
+  QByteArray block(1024 * 1024, Qt::Uninitialized);
+  qint64 checkIn = 0;
+  while (left > 0) {
+    QCoreApplication::processEvents();
+    if (progress.wasCanceled()) {
+      return false;
+    }
+    if (checkIn <= 0) {
+      if (!enough(left)) {
+        return false;
+      }
+      checkIn = 64 * 1024 * 1024;
+    }
+    const auto n = input.read(block.data(), qMin<qint64>(left, block.size()));
+    if (n <= 0 || output.write(block.constData(), n) != n) {
+      lowSpace = output.error() == QFileDevice::ResourceError;
+      return false;
+    }
+    left -= n;
+    checkIn -= n;
+  }
+  if (!output.flush()) {
+    lowSpace = output.error() == QFileDevice::ResourceError;
+    return false;
+  }
+  return input.atEnd() && enough(4096);
+}
+
 // Assign the job at process creation. WinRAR must not run even briefly
 // outside the one-process job or outlive MO2 if the parent exits abruptly.
-env::HandlePtr startExtractor(HANDLE token, HANDLE job, std::wstring desktop,
+env::HandlePtr startExtractor(HANDLE token, PSID package, HANDLE job, bool console,
+                              std::wstring desktop,
                               const QString& winrar,
                               const QString& archivePath, const std::wstring& folder)
 {
@@ -423,11 +540,14 @@ env::HandlePtr startExtractor(HANDLE token, HANDLE job, std::wstring desktop,
     return {};
   }
 
+  SECURITY_CAPABILITIES capabilities{};
+  capabilities.AppContainerSid = package;
+  const DWORD count = package ? 2 : 1;
   SIZE_T size = 0;
-  ::InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+  ::InitializeProcThreadAttributeList(nullptr, count, 0, &size);
   std::vector<BYTE> storage(size);
   auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
-  if (!size || !::InitializeProcThreadAttributeList(attributes, 1, 0, &size)) {
+  if (!size || !::InitializeProcThreadAttributeList(attributes, count, 0, &size)) {
     return {};
   }
   const auto release = qScopeGuard([&] { ::DeleteProcThreadAttributeList(attributes); });
@@ -436,20 +556,23 @@ env::HandlePtr startExtractor(HANDLE token, HANDLE job, std::wstring desktop,
     return {};
   }
 
+  if (package &&
+      !::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+                                    &capabilities, sizeof(capabilities), nullptr, nullptr)) {
+    return {};
+  }
+
   // Only absolute file paths, quoted as individual arguments. Leave the
   // trailing separator outside the quotes so it cannot escape the last quote.
   const auto absolute = [](const QString& name) {
     return QDir::toNativeSeparators(QFileInfo(name).absoluteFilePath()).toStdWString();
   };
-  const auto sibling = QFileInfo(winrar).absoluteDir().filePath("UnRAR.exe");
-  ConsoleCandidate candidate;
-  const bool console = candidate.eligible(winrar, sibling, archivePath);
-  const auto program = absolute(console ? sibling : winrar);
+  const auto program = absolute(winrar);
   const auto archive = absolute(archivePath);
   if (console) {
     log::debug("using the verified UnRAR.exe from this WinRAR installation");
   }
-  std::wstring command = L"\"" + program + (console ? L"\" x " : L"\" x -ibck ") +
+  std::wstring command = L"\"" + program + (console ? L"\" x " : L"\" x -cfg- -ibck ") +
                          L"-inul -y -o+ -p- -- \"" + archive + L"\" \"" + folder + L"\"\\";
   wchar_t windows[MAX_PATH]{};
   const UINT n = ::GetSystemWindowsDirectoryW(windows, MAX_PATH);
@@ -473,9 +596,51 @@ env::HandlePtr startExtractor(HANDLE token, HANDLE job, std::wstring desktop,
   PROCESS_INFORMATION process{};
   constexpr DWORD flags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT |
                           EXTENDED_STARTUPINFO_PRESENT;
-  if (!::CreateProcessAsUserW(token, program.c_str(), command.data(), nullptr,
-                              nullptr, FALSE, flags, environment.data(), folder.c_str(),
-                              &startup.StartupInfo, &process)) {
+  if (package) {
+    if (!::CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE,
+                          flags | CREATE_SUSPENDED, environment.data(), folder.c_str(),
+                          &startup.StartupInfo, &process)) {
+      return {};
+    }
+    // Fail closed before letting the worker run. Never start the desktop
+    // extractor as an unrestricted process if the platform rejects the sandbox.
+    HANDLE raw = nullptr;
+    BOOL member = FALSE;
+    DWORD tokenBytes = 0;
+    DWORD isContainer = 0;
+    alignas(TOKEN_APPCONTAINER_INFORMATION)
+        BYTE info[sizeof(TOKEN_APPCONTAINER_INFORMATION) + SECURITY_MAX_SID_SIZE]{};
+    alignas(TOKEN_GROUPS) BYTE groups[sizeof(TOKEN_GROUPS)]{};
+    const auto close = qScopeGuard([&] {
+      if (raw) {
+        ::CloseHandle(raw);
+      }
+    });
+    if (!::OpenProcessToken(process.hProcess, TOKEN_QUERY, &raw) ||
+        !::GetTokenInformation(raw, TokenIsAppContainer, &isContainer, sizeof(isContainer),
+                               &tokenBytes) || !isContainer ||
+        !::GetTokenInformation(raw, TokenAppContainerSid, info, sizeof(info), &tokenBytes) ||
+        !reinterpret_cast<TOKEN_APPCONTAINER_INFORMATION*>(info)->TokenAppContainer ||
+        !::EqualSid(reinterpret_cast<TOKEN_APPCONTAINER_INFORMATION*>(info)->TokenAppContainer,
+                    package) ||
+        !::GetTokenInformation(raw, TokenCapabilities, groups, sizeof(groups), &tokenBytes) ||
+        reinterpret_cast<TOKEN_GROUPS*>(groups)->GroupCount != 0 ||
+        !::IsProcessInJob(process.hProcess, job, &member) || !member ||
+        ::ResumeThread(process.hThread) != 1) {
+      if (!::TerminateProcess(process.hProcess, ERROR_CANCELLED) ||
+          ::WaitForSingleObject(process.hProcess, 10000) != WAIT_OBJECT_0) {
+        ::TerminateJobObject(job, ERROR_CANCELLED);
+        if (::WaitForSingleObject(process.hProcess, 10000) != WAIT_OBJECT_0) {
+          log::warn("could not confirm exit of the unstarted WinRAR worker");
+        }
+      }
+      ::CloseHandle(process.hThread);
+      ::CloseHandle(process.hProcess);
+      return {};
+    }
+  } else if (!::CreateProcessAsUserW(token, program.c_str(), command.data(), nullptr,
+                                     nullptr, FALSE, flags, environment.data(), folder.c_str(),
+                                     &startup.StartupInfo, &process)) {
     return {};
   }
   ::CloseHandle(process.hThread);
@@ -523,6 +688,40 @@ bool insideFolder(const QString& folder, const QString& path)
 
 namespace WinRARFallback
 {
+
+// Keep the names of split archives. Only include consecutive members from
+// the same directory, never a wildcard or contents from a child directory.
+QStringList detail::archiveInputs(const QString& archive)
+{
+  const QFileInfo original(archive);
+  const auto name = original.fileName();
+  QStringList files{original.absoluteFilePath()};
+  const auto append = [&](const QString& prefix, int first, int width, const QString& suffix) {
+    for (int i = first; i <= 9999; ++i) {
+      const auto number = QString::number(i).rightJustified(width, '0');
+      const auto next = original.absoluteDir().absoluteFilePath(prefix + number + suffix);
+      if (!QFileInfo::exists(next)) {
+        return;
+      }
+      files.push_back(next);
+    }
+  };
+  if (name.endsWith(".001", Qt::CaseInsensitive)) {
+    append(name.chopped(3), 2, 3, {});
+  } else if (name.endsWith(".zip", Qt::CaseInsensitive)) {
+    append(name.chopped(3) + "z", 1, 2, {});
+  } else if (name.endsWith(".rar", Qt::CaseInsensitive)) {
+    static const QRegularExpression firstPart(R"((\.part)(0*1)\.rar$)",
+                                               QRegularExpression::CaseInsensitiveOption);
+    const auto m = firstPart.match(name);
+    if (m.hasMatch()) {
+      append(name.left(m.capturedStart(2)), 2, int(m.capturedLength(2)), ".rar");
+    } else {
+      append(name.chopped(3) + "r", 0, 2, {});
+    }
+  }
+  return files;
+}
 
 static QStringList g_testKeys;
 
@@ -634,7 +833,18 @@ bool detail::extractWithSpaceLimit(QWidget* parent, const QString& winrar,
     return false;
   }
   alignas(SID) BYTE sid[SECURITY_MAX_SID_SIZE]{};
-  const auto token = createExtractionFolder(folder, sid);
+  const auto sibling = QFileInfo(winrar).absoluteDir().filePath("UnRAR.exe");
+  ExtractorFiles installed;
+  const bool console = installed.eligible(winrar, sibling, archivePath);
+  // Only copy an authenticated, locally installed WinRAR. Leave older
+  // deployments on the original restricted route if verification is unavailable.
+  const bool container = !console && installed.signedFile(winrar);
+  ExtractionProfile profile;
+  if (container && !profile.create(sid)) {
+    error = manual;
+    return false;
+  }
+  const auto token = createExtractionFolder(folder, sid, container);
   if (!token) {
     log::warn("could not create restricted WinRAR folder (Windows error {})",
               ::GetLastError());
@@ -665,11 +875,122 @@ bool detail::extractWithSpaceLimit(QWidget* parent, const QString& winrar,
     const qint64 bytes = volume.isValid() && volume.isReady() ? volume.bytesAvailable() : -1;
     return spaceLimit ? qMin(bytes, spaceLimit()) : bytes;
   };
-  const Budget budget(available());
+  Budget budget(available());
   auto preflight = budget;
   if (!preflight.admit(0, 1)) {
     error = spaceError;
     return false;
+  }
+
+  QProgressDialog progress(tr("Extracting %1 with WinRAR…")
+                               .arg(QFileInfo(archivePath).fileName()),
+                           tr("Cancel"), 0, 0, parent);
+  progress.setWindowTitle(tr("WinRAR"));
+  progress.setWindowModality(Qt::WindowModal);
+  progress.setMinimumDuration(500);
+
+  QString program = console ? sibling : winrar;
+  QString input = archivePath;
+  QString scratch;
+  const auto retireInput = qScopeGuard([&] {
+    if (!scratch.isEmpty() && !QDir(scratch).removeRecursively()) {
+      log::warn("could not remove private WinRAR inputs {}", scratch);
+    }
+  });
+  env::HandlePtr pinnedInput;
+  ExtractorFiles copies;
+  if (container) {
+    // WinRAR's Explorer integration helper is not needed for extraction and
+    // would require starting a second process. Stage only the signed program.
+    const auto name = folderPrefix() + QUuid::createUuid().toString(QUuid::Id128);
+    const auto path = target.absoluteDir().absoluteFilePath(name);
+    const auto nativePath = QDir::toNativeSeparators(path).toStdWString();
+    if (!canHandle(archivePath) ||
+        !createExtractionFolder(nativePath, sid, true, true)) {
+      error = manual;
+      return false;
+    }
+    scratch = path;
+    pinnedInput = pinExtractionFolder(nativePath);
+    if (!pinnedInput) {
+      scratch.clear();
+      ::RemoveDirectoryW(nativePath.c_str());
+      error = manual;
+      return false;
+    }
+    // WinRAR ships a separate decoder for 7z. Never stage shell extensions
+    // or an arbitrary DLL from the mod's directory.
+    const auto decoder = QFileInfo(winrar).absoluteDir().filePath("7zxa.dll");
+    const auto localDecoder = QDir(path).filePath("7zxa.dll");
+    const bool needDecoder = archivePath.endsWith(".7z", Qt::CaseInsensitive) ||
+                             archivePath.endsWith(".001", Qt::CaseInsensitive);
+    const bool withDecoder = needDecoder && QFileInfo::exists(decoder);
+    if (withDecoder && !installed.signedFile(decoder, false)) {
+      error = manual;
+      return false;
+    }
+    const auto parts = detail::archiveInputs(archivePath);
+    // Staging needs disk space of its own. Preserve the independent 128 GiB
+    // output limit and re-evaluate free space once the input files are closed.
+    auto room = available();
+    const auto reserve = [&](const QString& file) {
+      const qint64 size = QFileInfo(file).size();
+      const auto cost = qMax<qint64>(size, 4096);
+      if (size < 0 || room < cost) {
+        return false;
+      }
+      room -= cost;
+      return room >= qint64(Budget::reserve) + 4096;
+    };
+    if (!reserve(winrar) || (withDecoder && !reserve(decoder))) {
+      error = spaceError;
+      return false;
+    }
+    for (const auto& file : parts) {
+      if (!installed.pin(file)) {
+        error = manual;
+        return false;
+      }
+      if (!reserve(file)) {
+        error = spaceError;
+        return false;
+      }
+    }
+
+    bool lowSpace = false;
+    const auto copy = [&](const QString& from, const QString& to) {
+      return copyInput(from, to, progress, available, lowSpace);
+    };
+    const auto stagingError = [&] {
+      return progress.wasCanceled() ? QString() : (lowSpace ? spaceError : manual);
+    };
+    program = QDir(path).filePath("WinRAR.exe");
+    input = QDir(path).filePath(QFileInfo(archivePath).fileName());
+    if (!copy(winrar, program) || !copies.signedFile(program) ||
+        MOBase::getFileVersion(program) != MOBase::getFileVersion(winrar) ||
+        (withDecoder && (!copy(decoder, localDecoder) ||
+                         !copies.signedFile(localDecoder, false)))) {
+      error = stagingError();
+      return false;
+    }
+    for (const auto& file : parts) {
+      const auto local = QDir(path).filePath(QFileInfo(file).fileName());
+      if (!copy(file, local) || !copies.pin(local) ||
+          QFileInfo(local).size() != QFileInfo(file).size()) {
+        error = stagingError();
+        return false;
+      }
+    }
+    budget = Budget(available());
+    if (budget.remaining < 4096) {
+      error = spaceError;
+      return false;
+    }
+    QCoreApplication::processEvents();
+    if (progress.wasCanceled()) {
+      return false;
+    }
+    log::debug("using the verified WinRAR.exe in a private AppContainer");
   }
 
   std::wstring desktop;
@@ -679,12 +1000,13 @@ bool detail::extractWithSpaceLimit(QWidget* parent, const QString& winrar,
     return false;
   }
   const auto releaseDesktop = qScopeGuard([&] { ::CloseDesktop(workerDesktop); });
-  const env::HandlePtr job(::CreateJobObjectW(nullptr, nullptr));
+  env::HandlePtr job(::CreateJobObjectW(nullptr, nullptr));
   if (!job) {
     error = manual;
     return false;
   }
-  const auto child = startExtractor(token.get(), job.get(), desktop, winrar, archivePath, folder);
+  const auto child = startExtractor(token.get(), container ? sid : nullptr, job.get(),
+                                    console, desktop, program, input, folder);
   if (!child) {
     log::warn("could not start restricted WinRAR (Windows error {})", ::GetLastError());
     error = tr("WinRAR could not be started.") + "\n\n" + manual;
@@ -695,17 +1017,17 @@ bool detail::extractWithSpaceLimit(QWidget* parent, const QString& winrar,
   // Use the original process handle even for the final I/O sample. Process I/O
   // counts writes while the extractor still holds a file open.
   const auto stop = [&] {
-    ::TerminateJobObject(job.get(), ERROR_CANCELLED);
-    ::WaitForSingleObject(child.get(), 10000);
+    if (::WaitForSingleObject(child.get(), 0) != WAIT_OBJECT_0 &&
+        (!::TerminateJobObject(job.get(), ERROR_CANCELLED) ||
+         ::WaitForSingleObject(child.get(), 10000) != WAIT_OBJECT_0)) {
+      job.reset();  // KILL_ON_JOB_CLOSE
+      if (::WaitForSingleObject(child.get(), 10000) != WAIT_OBJECT_0) {
+        log::warn("could not confirm exit of the cancelled WinRAR worker");
+        error = manual;
+      }
+    }
     return false;
   };
-
-  QProgressDialog progress(tr("Extracting %1 with WinRAR…")
-                               .arg(QFileInfo(archivePath).fileName()),
-                           tr("Cancel"), 0, 0, parent);
-  progress.setWindowTitle(tr("WinRAR"));
-  progress.setWindowModality(Qt::WindowModal);
-  progress.setMinimumDuration(500);
 
   for (;;) {
     const DWORD wait = ::WaitForSingleObject(child.get(), 50);
@@ -719,12 +1041,12 @@ bool detail::extractWithSpaceLimit(QWidget* parent, const QString& winrar,
       error = spaceError;
       return stop();
     }
-    if (wait == WAIT_OBJECT_0) {
-      break;
-    }
     QCoreApplication::processEvents();
     if (progress.wasCanceled()) {
       return stop();
+    }
+    if (wait == WAIT_OBJECT_0) {
+      break;
     }
   }
   progress.close();
