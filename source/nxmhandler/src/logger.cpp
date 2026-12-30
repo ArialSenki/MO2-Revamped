@@ -1,5 +1,6 @@
 
 #include "logger.h"
+#include "../../revamped/safeinput.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -13,7 +14,12 @@ static void logHandler(QtMsgType type, const QMessageLogContext &context, const 
   if (!g_File.isOpen())
     return;
 
-  g_File.write(qUtf8Printable(QString("[%1] %2\r\n").arg(QDateTime::currentDateTime().toString()).arg(message)));
+  // The protocol entry point logs only a fixed label. Keep incidental Qt
+  // messages on one line and apply the same URL redaction as the main app.
+  static const QRegularExpression controls(QStringLiteral(R"([\p{Cc}\p{Zl}\p{Zp}])"));
+  const auto text = Revamped::safeLog(message).replace(controls, QStringLiteral(" "));
+  g_File.write(QStringLiteral("[%1] %2\r\n").arg(QDateTime::currentDateTime().toString(),
+                                                text).toUtf8());
 }
 
 void LoggerInit(const QString &fileName)

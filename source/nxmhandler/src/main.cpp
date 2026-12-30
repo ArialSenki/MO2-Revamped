@@ -8,7 +8,6 @@
 #include <QAbstractButton>
 #include <QDesktopServices>
 #include <QRegularExpression>
-#include <QDateTime>
 #include <QStandardPaths>
 #include "logger.h"
 #include "fluentstyle.h"
@@ -26,28 +25,6 @@
 #pragma comment(linker, "/manifestDependency:\"name='dlls' processorArchitecture='x86' version='1.0.0.0' type='win32' \"")
 
 using MOBase::ToWString;
-
-static QString g_LogFileName = "";
-
-void logHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
-{
-  if (g_LogFileName.isEmpty()) {
-    return;
-  }
-
-  QFile file(g_LogFileName);
-
-  // Prevent the log from growing infinitely
-  if (file.size() > 10 * 1024 * 1024) {
-    if (!file.open(QIODevice::WriteOnly)) {
-      return;
-    }
-  } else if (!file.open(QIODevice::Append)) {
-    return;
-  }
-
-  file.write(qUtf8Printable(QString("[%1] %2\n").arg(QDateTime::currentDateTime().toString()).arg(message)));
-}
 
 // false when the link was refused (the user is told)
 bool handleLink(const QString &executable, const QString &arguments, const QString &link)
@@ -104,8 +81,9 @@ HandlerStorage *registerExecutable(const QDir &storagePath,
 // ensure a nxmhandler.exe is registered to handle nxm-links, then load the
 // handler storage for that registered instance
 // (even if it's different from the one actually being run)
-HandlerStorage *loadStorage(bool forceReg, bool startupRegistration)
+HandlerStorage *loadStorage(bool forceReg, bool startupRegistration, bool &confirmedRegistration)
 {
+  confirmedRegistration = false;
   HandlerStorage *storage = nullptr;
 
   QDir globalStorage(
@@ -208,6 +186,7 @@ HandlerStorage *loadStorage(bool forceReg, bool startupRegistration)
         // base dir is either the global dir if it exists or the local application
         // dir
         storage = registerExecutable(baseDir, handlerPath, handlerArgs);
+        confirmedRegistration = true;
         settings.remove("declinedcommand");
       } break;
       case QMessageBox::Save: {
@@ -341,9 +320,7 @@ static bool chooseHandlerFor(HandlerStorage &storage, const QString &game)
   if (dialog.exec() != QDialog::Accepted) {
     return false;
   }
-  storage.registerHandler(dialog.gameIDs(), dialog.executable(), dialog.arguments(), true, false);
-  storage.saveStore();
-  return true;
+  return storage.registerForLink(game, dialog.gameIDs(), dialog.executable(), dialog.arguments());
 }
 
 int main(int argc, char *argv[])
@@ -360,7 +337,8 @@ int main(int argc, char *argv[])
     QStringList args = app.arguments();
 
     const bool registration = args.size() == 4 &&
-        (args[1] == "reg" || args[1] == "forcereg");
+        (args[1] == "reg" || args[1] == "forcereg") &&
+        !args[2].split(",", Qt::SkipEmptyParts).isEmpty() && !args[3].trimmed().isEmpty();
     const QString downloadGame =
         args.size() == 2 ? NxmHandler::gameForDownloadLink(args[1]) : QString{};
     const bool download = !downloadGame.isEmpty();
@@ -373,7 +351,9 @@ int main(int argc, char *argv[])
                     ((args.count() > 1) && args.at(1) == "forcereg");
 
     const bool startupRegistration = (args.count() > 1) && args.at(1) == "reg";
-    std::unique_ptr<HandlerStorage> storage(loadStorage(forceReg, startupRegistration));
+    bool confirmedRegistration = false;
+    std::unique_ptr<HandlerStorage> storage(
+        loadStorage(forceReg, startupRegistration, confirmedRegistration));
     if (storage.get() == nullptr) {
       return 0;
     }
@@ -400,7 +380,8 @@ int main(int argc, char *argv[])
       if ((args.at(1) == "reg") || (args.at(1) == "forcereg")) {
         if (args.count() == 4) {
           if (!storage->registerInstance(args.at(2).split(",", Qt::SkipEmptyParts),
-                                         QDir::toNativeSeparators(args.at(3)))) {
+                                         QDir::toNativeSeparators(args.at(3)),
+                                         forceReg || confirmedRegistration)) {
             return 1;
           }
           if (forceReg) {

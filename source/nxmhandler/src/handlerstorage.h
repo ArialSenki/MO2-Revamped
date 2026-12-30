@@ -1,6 +1,7 @@
 #ifndef HANDLERSTORAGE_H
 #define HANDLERSTORAGE_H
 
+#include <QLockFile>
 #include <QSettings>
 #include <list>
 #include <vector>
@@ -38,9 +39,14 @@ public:
 
   static QStringList stripCall(const QString &call);
   bool saveStore();
-  bool registerInstance(const QStringList &games, const QString &executable);
+  // An automatic startup registration adds games without replacing a user's
+  // selection. Explicit registration can promote the requested installation.
+  bool registerInstance(const QStringList &games, const QString &executable, bool explicitChoice = true);
+  bool registerForLink(const QString &game, const QStringList &games,
+                       const QString &executable, const QString &arguments);
 private:
   bool loadStore();
+  bool reloadForRegistration(QLockFile &lock);
 private:
   QString m_SettingsPath;
   std::list<HandlerInfo> m_Handlers;

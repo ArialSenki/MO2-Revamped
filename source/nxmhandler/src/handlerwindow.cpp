@@ -572,7 +572,8 @@ void HandlerWindow::closeEvent(QCloseEvent* event)
   const auto current = currentHandlers();
   const auto saved = m_Storage->handlers();
   auto same = [](const HandlerInfo& a, const HandlerInfo& b) {
-    return a.games == b.games && a.executable == b.executable && a.arguments == b.arguments;
+    return a.games == b.games && a.executable == QDir::toNativeSeparators(b.executable) &&
+           a.arguments == b.arguments;
   };
   if (!std::equal(current.begin(), current.end(), saved.begin(), saved.end(), same)) {
     m_Storage->clear();

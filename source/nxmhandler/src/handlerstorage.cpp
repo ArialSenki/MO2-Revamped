@@ -8,6 +8,12 @@
 
 static const QRegularExpression invalid_arguments("\"?%[0-9]+\"?");
 
+static bool sameExecutable(const QString &a, const QString &b)
+{
+  return QDir::fromNativeSeparators(a).compare(QDir::fromNativeSeparators(b),
+                                               Qt::CaseInsensitive) == 0;
+}
+
 HandlerStorage::HandlerStorage(const QString &storagePath, QObject *parent)
   : QObject(parent)
   , m_SettingsPath(storagePath + "/nxmhandler.ini")
@@ -48,7 +54,7 @@ void HandlerStorage::registerHandler(const QStringList &games, const QString &ex
     gamesLower.append(game.toLower());
   }
   for (auto iter = m_Handlers.begin(); iter != m_Handlers.end(); ++iter) {
-    if (iter->executable.compare(executable, Qt::CaseInsensitive) == 0) {
+    if (sameExecutable(iter->executable, executable)) {
       // executable already registered, update supported games and move it to top if requested
       if (rereg) {
         HandlerInfo info = *iter;
@@ -97,25 +103,24 @@ QStringList HandlerStorage::getHandler(const QString &game) const
 
 QStringList HandlerStorage::resolveHandler(const std::list<HandlerInfo> &handlers, const QString &game)
 {
-  QString gameKey;
+  QStringList aliases{game};
   QStringList results;
 
-  auto games = knownGames();
-  for (auto known : games) {
-      if (game.compare(std::get<1>(known), Qt::CaseInsensitive) == 0 ||
-          game.compare(std::get<2>(known), Qt::CaseInsensitive) == 0) {
-          gameKey = std::get<1>(known);
-      }
+  // The saved entry may use just the Nexus domain or just MO2's short name.
+  // Both spellings must honour the same list order, even for an offline drive.
+  for (const auto &known : knownGames()) {
+    if (game.compare(std::get<1>(known), Qt::CaseInsensitive) == 0 ||
+        game.compare(std::get<2>(known), Qt::CaseInsensitive) == 0) {
+      aliases << std::get<1>(known) << std::get<2>(known);
+      break;
+    }
   }
-  // look for an explictly registered handler
+  // look for an explicitly registered handler
   for (const HandlerInfo &info : handlers) {
-    for (auto handler : info.games) {
-        if (game.compare(handler, Qt::CaseInsensitive) == 0 ||
-            (!gameKey.isEmpty() && gameKey.compare(handler, Qt::CaseInsensitive) == 0)) {
-            results << info.executable;
-            results << info.arguments;
-            return results;
-        }
+    for (const auto &handler : info.games) {
+      if (aliases.contains(handler, Qt::CaseInsensitive)) {
+        return {info.executable, info.arguments};
+      }
     }
   }
 
@@ -207,25 +212,70 @@ QStringList HandlerStorage::stripCall(const QString &call)
   return results;
 }
 
-bool HandlerStorage::registerInstance(const QStringList &games, const QString &executable)
+bool HandlerStorage::reloadForRegistration(QLockFile &lock)
 {
   // Two instances can start with the same snapshot. QSettings locks each
   // write, but replacing the entire handlers array also needs a fresh read.
   if (!QDir().mkpath(QFileInfo(m_SettingsPath).absolutePath())) {
     return false;
   }
-  QLockFile lock(m_SettingsPath + QStringLiteral(".registration.lock"));
   if (!lock.tryLock(5000)) {
     return false;
   }
   clear();
-  if (!loadStore()) {
+  return loadStore();
+}
+
+bool HandlerStorage::registerInstance(const QStringList &games, const QString &executable,
+                                      bool explicitChoice)
+{
+  QLockFile lock(m_SettingsPath + QStringLiteral(".registration.lock"));
+  if (games.isEmpty() || executable.trimmed().isEmpty() || !reloadForRegistration(lock)) {
     return false;
+  }
+  if (!explicitChoice) {
+    // At startup MO2 supplies several names for one game. Never split the
+    // routing of its aliases or move an existing entry above the user's choice.
+    QStringList additions;
+    for (const auto &game : games) {
+      const auto preferred = getHandler(game).value(0);
+      if (preferred.isEmpty()) {
+        additions.append(game);
+      } else if (!sameExecutable(preferred, executable)) {
+        return true;
+      }
+    }
+    if (additions.isEmpty()) return true;
+    registerHandler(additions, executable, "", false, false);
+    return saveStore();
   }
   // Neither command supplies launch arguments. Keep the ones set in the
   // handler window when another instance registers its game.
   registerHandler(games, executable, "", true, true);
   return saveStore();
+}
+
+bool HandlerStorage::registerForLink(const QString &game, const QStringList &games,
+                                     const QString &executable, const QString &arguments)
+{
+  // A user can uncheck the requested game in the editor. Do not silently
+  // dispatch to a different handler, or save an unrelated edit in that case.
+  const HandlerInfo selected{0, games, executable, arguments};
+  if (!QFileInfo(executable).isFile() ||
+      resolveHandler({selected}, game).value(0).isEmpty()) {
+    return false;
+  }
+  QLockFile lock(m_SettingsPath + QStringLiteral(".registration.lock"));
+  if (!reloadForRegistration(lock)) return false;
+  const auto saved = m_Handlers;
+  registerHandler(games, executable, arguments, true, false);
+  const auto chosen = getHandler(game);
+  if (sameExecutable(chosen.value(0), executable) &&
+      chosen.value(1) == arguments && saveStore()) {
+    return true;
+  }
+  m_Handlers = saved;
+  return false;
 }
 
 bool HandlerStorage::loadStore()
