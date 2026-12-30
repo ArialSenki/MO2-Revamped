@@ -6,7 +6,7 @@ Gestiona los mods de varios juegos desde una sola instalación. Prueba otro orde
 
 **[Windows x64 · 2.0.0 estable](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0)** · **[Linux x86-64 · 1.0.0 RC.1 en pruebas](https://github.com/ArialSenki/MO2-Revamped/releases/tag/linux-v1.0.0-rc.1)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Guía de uso](docs/user-guide/es/README.md)
 
-La candidata para Linux usa Steam nativo y Proton Experimental. Tiene su propio instalador y sus propias actualizaciones. En Nexus la encontrarás en **Optional files**. [Instalación, actualización y restauración en Linux](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/es/linux-wine-proton.md)
+La candidata para Linux usa Steam nativo y Proton Experimental. Tiene su propio instalador y sus propias actualizaciones. En Nexus la encontrarás junto a la versión de Windows en **Main files**. [Instalación, actualización y restauración en Linux](https://github.com/ArialSenki/MO2-Revamped/blob/linux-v1.0.0-rc.1/docs/user-guide/es/linux-wine-proton.md)
 
 ## [Qué cambia en la 2.0.0 para Windows](docs/Windows-2.0.0.es.md)
 
